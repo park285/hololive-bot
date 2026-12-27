@@ -664,6 +664,8 @@ run_migration() {
   chmod 0644 "$migrate_tmp"
   mv -f -- "$migrate_tmp" "$migrate_dropins/50-migrator-image.conf"
   systemctl daemon-reload
+  quadlet_override_origins "$quadlet_dir/hololive-db-migrate.container" --migrator "$migrator_id" ||
+    die "cannot confirm loaded schema-only migrator for $migrator_id"
   assert_no_fence_marker
   for service in "${services[@]}"; do assert_writer_endpoint "$service"; done
   if [[ "$mode" == resume ]]; then

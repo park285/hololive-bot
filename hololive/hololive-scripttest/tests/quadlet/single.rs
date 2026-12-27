@@ -8,6 +8,14 @@ use super::fixture::{
     quadlet_exec_start, read_line, same_file, worker_hex, zeros,
 };
 
+const VAULT_GATE: &str = "[Unit]
+Wants=iris-vault-gate@hololive-db-migrate.service
+After=iris-vault-gate@hololive-db-migrate.service
+
+[Service]
+ExecCondition=+/bin/sh -c '/usr/bin/systemctl start --no-ask-password iris-vault-gate@hololive-db-migrate.service || exit 255'
+";
+
 const POOL_FIVE: &str = "[Container]\nEnvironment=ADMIN_API_POSTGRES_POOL_MAX_CONNS=5\n";
 
 const UNSUPPORTED_DEPLOY_ORIGINS: &[&str] = &[
@@ -51,6 +59,7 @@ const SUCCESS_ORDER: &[&str] = &[
     "pair verify-source hololive-api candidate",
     "pair check-templates hololive-api candidate",
     "systemctl daemon-reload",
+    "migrator-command",
     "systemctl start hololive-db-migrate.service",
     "writer-sql hololive_runtime",
     "pair activate hololive-api candidate",
@@ -63,6 +72,7 @@ const FIRST_ADOPTION_ORDER: &[&str] = &[
     "pair prepare hololive-alarm-worker previous",
     "systemctl daemon-reload",
     "pair candidate hololive-alarm-worker candidate",
+    "migrator-command",
     "systemctl start hololive-db-migrate.service",
     "pair activate hololive-alarm-worker candidate",
     "systemctl restart hololive-alarm-worker.service",
@@ -82,6 +92,25 @@ const APPROVED_ROLLBACK_ORDER: &[&str] = &[
 fn deploy_migrates_with_the_candidate_before_activation() {
     let h = Harness::new();
     let c = DeployCase::new(&h, API, true, REVISION);
+    put(
+        c.quadlet("hololive-db-migrate.container.d/50-iris-vault-gate.conf"),
+        VAULT_GATE,
+    );
+    put(
+        c.quadlet("hololive-db-migrate.container.d/80-mcs.conf"),
+        "[Container]\nSecurityLabelLevel=s0:c900,c901\n",
+    );
+    if has_quadlet() {
+        put(
+            c.quadlet("hololive-db-migrate.container.d/50-migrator-image.conf"),
+            format!("[Container]\nImage=sha256:{}\n", api_hex()),
+        );
+        let cmd = generated_migrator(&h, &c);
+        put(
+            c.state("generated-command"),
+            cmd.strip_prefix("ExecStart=").expect("ExecStart"),
+        );
+    }
     succeeds("tag removed after resolution", &c.deploy("api_untagged"));
     c.assert_order("success", SUCCESS_ORDER);
     c.assert_no_call("success", r"^pair (prepare|activate hololive-api previous)");
@@ -100,9 +129,7 @@ fn deploy_migrates_with_the_candidate_before_activation() {
         "3",
         "NRestarts baseline was not recorded"
     );
-    if has_quadlet() {
-        assert_card_migrator(&h, &c);
-    }
+
     c.clear_calls();
     succeeds(
         "rollback check",
@@ -118,7 +145,7 @@ fn deploy_migrates_with_the_candidate_before_activation() {
     c.assert_no_call("rollback check", r"^(pair activate |systemctl )");
 }
 
-fn assert_card_migrator(h: &Harness, c: &DeployCase<'_>) {
+fn generated_migrator(h: &Harness, c: &DeployCase<'_>) -> String {
     let units = h.temp_dir().join("units");
     copy_dir(
         h,
@@ -130,14 +157,66 @@ fn assert_card_migrator(h: &Harness, c: &DeployCase<'_>) {
         &c.quadlet("hololive-db-migrate.container.d"),
         &format!("{}/", units.display()),
     );
-    let exec_start = quadlet_exec_start(h, &units, "hololive-db-migrate");
-    let suffix = format!(" sha256:{} --schema-only", api_hex());
-    assert!(
-        exec_start
-            .as_deref()
-            .is_some_and(|line| line.ends_with(&suffix)),
-        "card migrator image or mode differs: {exec_start:?}"
+    quadlet_exec_start(h, &units, "hololive-db-migrate").expect("generated migrator command")
+}
+
+#[test]
+fn migrator_rejects_late_image_override_before_start() {
+    let h = Harness::new();
+    let c = DeployCase::new(&h, API, true, REVISION);
+    put(
+        c.quadlet("hololive-db-migrate.container.d/80-image.conf"),
+        format!("[Container]\nImage=sha256:{}\n", worker_hex()),
     );
+    let out = c.deploy("success");
+    fails("late migrator override", &out);
+    c.assert_output(&out, r"^\[OUTCOME\] not_activated .*stage=migration");
+    if has_quadlet() {
+        assert!(
+            generated_migrator(&h, &c)
+                .ends_with(&format!(" sha256:{} --schema-only", worker_hex()))
+        );
+    }
+    c.assert_output(&out, "cannot confirm loaded schema-only migrator");
+    c.assert_no_call(
+        "late override",
+        r"^(pair activate |systemctl (start|restart))",
+    );
+}
+
+#[test]
+fn migrator_rejects_modified_vault_gate() {
+    let h = Harness::new();
+    let c = DeployCase::new(&h, API, true, REVISION);
+    put(
+        c.quadlet("hololive-db-migrate.container.d/50-iris-vault-gate.conf"),
+        VAULT_GATE.replace("exit 255", "exit 0"),
+    );
+    let out = c.deploy("success");
+    fails("modified vault gate", &out);
+    c.assert_output(&out, "cannot confirm loaded schema-only migrator");
+    c.assert_no_call(
+        "modified vault gate",
+        r"^(pair activate |systemctl (start|restart))",
+    );
+}
+
+#[test]
+fn migrator_rejects_unverified_loaded_command() {
+    for reason in [
+        "earlier_tag",
+        "stale_image",
+        "wrong_entrypoint",
+        "bootstrap",
+        "missing_command",
+        "multiple_commands",
+    ] {
+        let h = Harness::new();
+        let c = DeployCase::new(&h, API, true, REVISION);
+        fails(reason, &c.deploy(reason));
+        c.assert_order(reason, &["systemctl daemon-reload", "migrator-command"]);
+        c.assert_no_call(reason, r"^(pair activate |systemctl (start|restart))");
+    }
 }
 
 #[test]

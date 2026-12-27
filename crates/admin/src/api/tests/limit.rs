@@ -120,22 +120,24 @@ async fn denied_requests_are_rejected_before_the_body_is_read() {
 }
 
 #[tokio::test]
-async fn denied_without_wait_omits_retry_after() {
-    let limiter = scripted(Some(Decision {
-        allowed: false,
-        retry_after: Duration::ZERO,
-        current: 60,
-        limit: 60,
-    }));
-    let harness = Harness::with(Setup {
-        limiter,
-        ..Setup::default()
-    })
-    .await;
-    let answer = harness.get("/api/holo/stats").await;
-    assert_eq!(answer.status, 429);
-    assert_eq!(answer.header("retry-after"), "");
-    harness.stop().await;
+async fn denied_requests_omit_zero_wait_and_truncate_subsecond_wait() {
+    for (retry_after, expected) in [(Duration::ZERO, ""), (Duration::from_millis(999), "0")] {
+        let limiter = scripted(Some(Decision {
+            allowed: false,
+            retry_after,
+            current: 60,
+            limit: 60,
+        }));
+        let harness = Harness::with(Setup {
+            limiter,
+            ..Setup::default()
+        })
+        .await;
+        let answer = harness.get("/api/holo/stats").await;
+        assert_eq!(answer.status, 429);
+        assert_eq!(answer.header("retry-after"), expected);
+        harness.stop().await;
+    }
 }
 
 #[tokio::test]

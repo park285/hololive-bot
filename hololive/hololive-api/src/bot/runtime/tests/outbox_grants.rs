@@ -72,7 +72,7 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
         Arc::new(FakeBot::succeed()),
         iris,
     );
-    let id = seed_granted_reply(&state, &store).await;
+    let (id, _) = seed_granted_reply(&state, &store).await;
     let stop = CancellationToken::new();
     state
         .iris
@@ -116,39 +116,42 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
             Arc::new(FakeIris::new(vec![], vec![])),
         );
         let stop = CancellationToken::new();
-        if official {
+        let first_attempt = if official {
             stage_official_rows(
                 &state,
                 &[("message:kakao:stopped", "kakao:stopped", "cb-token-0001")],
             )
             .await;
             if granted {
-                grant_staged_reply(&store).await;
+                Some(grant_staged_reply(&store).await.1)
+            } else {
+                None
             }
         } else {
-            seed_granted_reply(&state, &store).await;
+            let (_, first) = seed_granted_reply(&state, &store).await;
             assert_eq!(
                 outbox::process_next(&state, &stop, &state.wakeups.outbox).await,
                 Step::Probing
             );
-        }
+            Some(first)
+        };
         cancel_before_write(&store, &state, &stop, official).await;
         cancel_after_selection(&state).await;
         let expected = if granted { (2, 1, 1) } else { (0, 0, 0) };
-        assert_eq!(pending_grant(&store).await, expected);
+        assert_eq!(pending_grant(&store, first_attempt).await, expected);
         store.close().await.expect("close");
     }
 }
 
-async fn pending_grant(store: &Store) -> (i64, i64, i64) {
-    fixture::read(store, |db| {
+async fn pending_grant(store: &Store, first_attempt: Option<i64>) -> (i64, i64, i64) {
+    fixture::read(store, move |db| {
             db.query_row(
                 "SELECT attempts, operator_replay_grants,
                     (SELECT count(*) FROM bot_reply_outbox_replay_audit WHERE event_type='granted')
                  FROM bot_reply_outbox WHERE status='pending' AND claim_token IS NULL
-                    AND lease_until IS NULL AND first_attempt_at IS NULL AND payload IS NOT NULL
+                    AND lease_until IS NULL AND first_attempt_at IS ?1 AND payload IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM bot_reply_outbox_replay_audit WHERE event_type='replayed')",
-                [],
+                [first_attempt],
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
@@ -178,7 +181,7 @@ async fn expired_readiness_during_renewal_preserves_the_unused_grant() {
         Arc::new(FakeBot::succeed()),
         Arc::new(iris),
     );
-    seed_granted_reply(&state, &store).await;
+    let (_, first) = seed_granted_reply(&state, &store).await;
     let stop = CancellationToken::new();
     let wake = &state.wakeups.outbox;
     assert_eq!(
@@ -196,10 +199,16 @@ async fn expired_readiness_during_renewal_preserves_the_unused_grant() {
         tokio::time::sleep(IRIS_PING_INTERVAL).await;
         assert_eq!(state.iris.probes.load(Ordering::Relaxed), 2);
         assert_eq!(outbox::process_next(&state, &stop, wake).await, Step::Idle);
-        assert_eq!(pending_grant(&store).await, (2, 1, 1));
-        resume.notify_one();
+        assert_eq!(pending_grant(&store, Some(first)).await, (2, 1, 1));
     };
-    tokio::join!(biased; refresh(), check);
+    let renewal = refresh();
+    tokio::pin!(renewal);
+    tokio::select! {
+        biased;
+        () = &mut renewal => panic!("renewal completed before the probe was released"),
+        () = check => resume.notify_one(),
+    }
+    renewal.await;
     store.close().await.expect("close");
 }
 
@@ -264,7 +273,7 @@ async fn cancel_before_write(
     result.expect("release writer");
 }
 
-async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Store) -> i64 {
+async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Store) -> (i64, i64) {
     let entry = ReplyOutboxEntry {
         message_id: message_identity("m-granted"),
         phase: "reply".to_owned(),
@@ -278,12 +287,13 @@ async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Sto
     grant_staged_reply(store).await
 }
 
-async fn grant_staged_reply(store: &Store) -> i64 {
-    let id = fixture::write(store, |tx, _| {
+async fn grant_staged_reply(store: &Store) -> (i64, i64) {
+    let (id, first) = fixture::write(store, |tx, now| {
             tx.query_row(
-                "UPDATE bot_reply_outbox SET row_version = row_version + 1, status = 'manual_review', attempts = 2 RETURNING id",
-                [],
-                |row| row.get::<_, i64>(0),
+                "UPDATE bot_reply_outbox SET row_version = row_version + 1, status = 'manual_review', attempts = 2,
+                 first_attempt_at = ?1 RETURNING id, first_attempt_at",
+                [now],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
             )
         })
         .await
@@ -297,5 +307,5 @@ async fn grant_staged_reply(store: &Store) -> i64 {
         store.grant_manual_replay(&decision).await.expect("grant"),
         ManualReviewOutcome::Replayed
     );
-    id
+    (id, first)
 }

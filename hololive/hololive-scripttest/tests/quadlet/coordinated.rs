@@ -30,6 +30,8 @@ const QUIESCE_ORDER: &[&str] = &[
 ];
 
 const RESUME_ORDER: &[&str] = &[
+    "systemctl daemon-reload",
+    "migrator-command",
     "writers-gate",
     "systemctl start hololive-db-migrate.service",
     "writer-sql hololive_alarm_worker",
@@ -430,6 +432,25 @@ fn failed_gate_or_migration_keeps_the_pair_held() {
         ),
         "the hold was released before the final infrastructure check"
     );
+}
+
+#[test]
+fn resume_rejects_stale_migrator_before_writers_gate_and_receipt() {
+    let h = Harness::new();
+    let mut c = DeployCase::coordinated(&h);
+    let (api_release, worker_release) = c.quiesce();
+    c.server_epoch = EPOCH_NEW.to_owned();
+    c.clear_calls();
+    let out = c.resume("stale_image", &api_release, &worker_release);
+    fails("stale migrator", &out);
+    c.assert_output(&out, r"^\[OUTCOME\] quiescence_failed .*stage=migration");
+    c.assert_order("resume", &["systemctl daemon-reload", "migrator-command"]);
+    c.assert_no_call(
+        "resume",
+        r"^(writers-gate|pair activate |systemctl (start|unmask))",
+    );
+    assert!(!exists(api_release.join("migration")));
+    c.assert_held_pair();
 }
 
 fn failed_gate_or_migration_case(reason: &str) {
