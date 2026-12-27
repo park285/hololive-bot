@@ -275,6 +275,18 @@ async fn partial_mark_sent_mismatch_leaves_all_rows_sending_and_handoff_unset() 
         .await
         .expect_err("partial mismatch must fail");
     assert!(matches!(error, Error::Fence(_)), "{error}");
+    let error = worker
+        .cancel_absent_room(unit.id, &claimed, None)
+        .await
+        .expect_err("changed member prevents room pause");
+    assert!(matches!(error, Error::Fence(_)), "{error}");
+    let rows = fixture
+        .rows(
+            "SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id = 'room-a')",
+            &[],
+        )
+        .await;
+    assert!(!rows[0].get::<_, bool>(0));
     assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
     assert_eq!(fixture.status(claimed[1].id).await, Status::Sending.label());
     let rows = fixture

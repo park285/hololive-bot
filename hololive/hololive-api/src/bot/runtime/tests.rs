@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::future::Future;
 use std::num::NonZeroU32;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -25,7 +24,7 @@ use hyper::body::{Body, Frame};
 use iris_client::webhooksign::sign_request;
 use iris_client::{
     Error as IrisError, ErrorKind, HEADER_IRIS_MESSAGE_ID, HEADER_IRIS_NONCE, HttpError,
-    ReplyAcceptedResponse, ReplyFile, ReplyMeta, ReplyState, ReplyStatusSnapshot, TextOptions,
+    ReplyAcceptedResponse, ReplyMeta, ReplyPayload, ReplyReceipt, ReplyState, ReplyStatusSnapshot,
     TransportError,
 };
 use kakaotalk_bot::SendReceipt;
@@ -152,55 +151,23 @@ impl FakeIris {
 }
 
 impl ReplyClient for FakeIris {
-    fn send_message(
+    fn send_reply(
         &self,
-        _room: &str,
-        _message: &str,
-        _options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> {
-        std::future::ready(
-            self.send_results
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop_front()
-                .expect("send result"),
-        )
-    }
-
-    fn send_rich_text(
-        &self,
-        _room: &str,
-        _markdown: &str,
-        _options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(Ok(ReplyAcceptedResponse::default()))
-    }
-
-    fn send_image(
-        &self,
-        _room: &str,
-        _image: Bytes,
-        _options: &iris_client::ImageOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(Ok(ReplyAcceptedResponse::default()))
-    }
-
-    fn send_multiple_images(
-        &self,
-        _room: &str,
-        _images: &[Bytes],
+        room: &str,
+        payload: ReplyPayload<'_>,
         _meta: &ReplyMeta,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(Ok(ReplyAcceptedResponse::default()))
-    }
-
-    fn send_file(
-        &self,
-        _room: &str,
-        _file: &ReplyFile,
-        _options: &iris_client::FileOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(Ok(ReplyAcceptedResponse::default()))
+    ) -> impl Future<Output = Result<ReplyReceipt, IrisError>> + Send {
+        let response = self
+            .send_results
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .expect("send result");
+        std::future::ready(response.and_then(|mut response| {
+            response.room = room.to_owned();
+            response.kind = payload.kind_str().to_owned();
+            ReplyReceipt::from_response(202, response, room, payload.kind_str())
+        }))
     }
 }
 
@@ -271,12 +238,12 @@ fn test_durable_config() -> DurableConfig {
     }
 }
 
-fn build_state(
+fn build_state<I>(
     store: &Store,
     config: DurableConfig,
     bot: Arc<FakeBot>,
-    iris: Arc<FakeIris>,
-) -> TestState {
+    iris: Arc<I>,
+) -> Arc<DurableState<FakeBot, I>> {
     let outbox = ReplyOutboxRepository::new(store.clone(), default_policy());
     let repos = DurableRepos::new(store, outbox);
     DurableState::new(DurableStateInit {
@@ -656,7 +623,11 @@ fn sample_text_reply_json() -> String {
     .expect("json")
 }
 
-async fn process_next_outbox(state: &TestState, stop: &CancellationToken, wake: &Notify) -> bool {
+async fn process_next_outbox<I: ReplyDeliveryClient + 'static>(
+    state: &Arc<DurableState<FakeBot, I>>,
+    stop: &CancellationToken,
+    wake: &Notify,
+) -> bool {
     loop {
         match outbox::process_next(state, stop, wake).await {
             Step::Idle => return false,
@@ -672,7 +643,11 @@ async fn process_next_outbox(state: &TestState, stop: &CancellationToken, wake: 
     }
 }
 
-async fn stage_handoff(state: &TestState, stop: &CancellationToken, i: usize) {
+async fn stage_handoff<I: ReplyDeliveryClient + 'static>(
+    state: &Arc<DurableState<FakeBot, I>>,
+    stop: &CancellationToken,
+    i: usize,
+) {
     let entry = ReplyOutboxEntry {
         message_id: message_identity(&format!("m-{i}")),
         phase: "reply".to_owned(),
@@ -954,7 +929,7 @@ fn handoff_decision_covers_retries_exhaustion_and_horizon() {
             last_error: "handoff_failed",
         })
     );
-    let pending = status_snapshot("req-1", ReplyState::InFlight, None);
+    let pending = status_snapshot("req-1", ReplyState::Sending, None);
     assert_eq!(
         decide_handoff(
             &base_claim,

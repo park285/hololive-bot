@@ -401,6 +401,15 @@ fn classify_transport_error(
             Reason::detail("invalid_reply", "dispatch_failed"),
             AttemptOutcome::OutcomeUnknown,
         ),
+        TransportError::Iris(error)
+            if error.reply_conflict() == Some(iris_client::ReplyConflict::RoomNotJoined) =>
+        {
+            (
+                SubmitStatus::Dead,
+                Reason::fixed("handoff_room_not_joined"),
+                AttemptOutcome::Failed,
+            )
+        }
         TransportError::Iris(error) => {
             let status = if error.is_permanent() {
                 SubmitStatus::PermanentConflict

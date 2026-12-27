@@ -266,10 +266,44 @@ impl Worker {
         if admitted.iris_request_id.is_empty() {
             return Err(Invalid::IrisRequestId.into());
         }
+        self.settle_send(
+            unit_id,
+            claims,
+            Some(&admitted.iris_request_id),
+            Some(millis(admitted.first_check)?),
+        )
+        .await
+    }
+
+    pub async fn cancel_absent_room(
+        &self,
+        unit_id: i64,
+        claims: &[Claim],
+        receipt: Option<&iris_client::RequestId>,
+    ) -> Result<(), Error> {
+        self.settle_send(
+            unit_id,
+            claims,
+            receipt.map(iris_client::RequestId::as_str),
+            None,
+        )
+        .await
+    }
+
+    async fn settle_send(
+        &self,
+        unit_id: i64,
+        claims: &[Claim],
+        receipt: Option<&str>,
+        first_check: Option<i64>,
+    ) -> Result<(), Error> {
         let ids = unique_ids(claims.iter().map(|claim| claim.id))?;
-        let first_check = millis(admitted.first_check)?;
         let step = Step {
-            action: Action::MarkSent,
+            action: if first_check.is_some() {
+                Action::MarkSent
+            } else {
+                Action::HandoffRoomPause
+            },
             statement: &MARK_SENT,
         };
         let db = self.settlement_lease().await?;
@@ -277,13 +311,7 @@ impl Worker {
             &db,
             step,
             &ids,
-            &[
-                &Json(claims),
-                &self.id(),
-                &unit_id,
-                &admitted.iris_request_id,
-                &first_check,
-            ],
+            &[&Json(claims), &self.id(), &unit_id, &receipt, &first_check],
         )
         .await
     }

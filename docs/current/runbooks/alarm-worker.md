@@ -74,7 +74,7 @@ worker가 새 표를 쓰게 되면 그 migration에서 필요한 동사만 GRANT
 
 일반 텍스트는 `kakaoformat::render`를 거칩니다.
 방 resolver는 오픈채팅 여부만 제공합니다.
-텍스트·RichText sender는 Iris `202` admission만 확인하고(증명하지 못하면 `SendError::NotQueued`·`SendError::NoRequestId`(`Outcome::OutcomeUnknown`)) `/reply-status`를 기다리지 않으므로, sender 성공은 durable admission만 뜻합니다.
+텍스트·RichText 발송은 SDK가 검증한 Iris `202 queued` 영수증을 받으면 끝납니다. 성공은 접수만 뜻하며, 영수증이 잘못된 경우에는 이미 접수됐을 수 있으므로 결과 불명으로 처리합니다.
 handoff 확인은 alarm dispatch·youtube handoff reconciler만 합니다.
 저장된 `text`·`richtext` 고정 요청은 저장한 형식 그대로 재생합니다.
 `markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절됩니다.

@@ -8,7 +8,7 @@ use crate::runner::fake_iris::{ACCEPTED, Reply};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_before_begin_releases_rows_for_the_next_owner() {
-    let fixture = Fixture::new([Reply::Json(200, ACCEPTED)]).await;
+    let fixture = Fixture::new([Reply::Json(202, ACCEPTED)]).await;
     fixture.publish(delivery("vecRelease1", &[])).await;
     let token = CancellationToken::new();
     token.cancel();
@@ -48,7 +48,7 @@ async fn an_empty_poll_waits_until_the_publisher_wakes_the_runner() {
     let mut policy = policy();
     policy.idle_backoff_min = Duration::from_mins(1);
     policy.idle_backoff_max = Duration::from_mins(2);
-    let fixture = Fixture::with_policy([Reply::Json(200, ACCEPTED)], policy).await;
+    let fixture = Fixture::with_policy([Reply::Json(202, ACCEPTED)], policy).await;
     let token = CancellationToken::new();
     let drive = async {
         eventually(|| async { fixture.runner.metrics.empty_polls.get() >= 1 }).await;

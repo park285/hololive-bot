@@ -62,7 +62,7 @@ async fn reviewing_a_legacy_submission_keeps_the_worker_busy_until_the_queue_is_
 }
 
 #[tokio::test]
-async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_failure() {
+async fn a_granted_reply_keeps_its_extra_attempt_after_an_uncertain_dispatch() {
     let (_dir, store) = open_store().await;
     let unavailable = IrisError::http(HttpError::new(503, "/reply", "unavailable"));
     let iris = Arc::new(FakeIris::new(vec![Err(unavailable)], Vec::new()));
@@ -95,7 +95,7 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
         })
         .await
         .expect("read row");
-    assert_eq!((status.as_str(), attempts), ("retryable_pre_dispatch", 3));
+    assert_eq!((status.as_str(), attempts), ("outcome_unknown", 3));
     tokio::time::timeout(Duration::from_secs(5), state.wakeups.outbox.notified())
         .await
         .expect("a retry wakes the outbox without an incoming reply");

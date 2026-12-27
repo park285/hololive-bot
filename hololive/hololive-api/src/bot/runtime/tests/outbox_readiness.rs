@@ -370,6 +370,50 @@ async fn a_fenced_dead_settlement_never_increments_the_committed_dead_count() {
 }
 
 #[tokio::test]
+async fn replayed_failure_never_reissues_an_absent_room_or_an_unrecognized_reason() {
+    use hololive_api_shared::gemini::fixture::{Reply, serve};
+
+    for (reason, status, cleared) in [
+        ("room_not_joined", "dead", true),
+        ("future_failure", "outcome_unknown", false),
+    ] {
+        let response = serde_json::json!({"code":"CLIENT_REQUEST_ID_FAILED", "reason":reason, "requestId":"iris-previous"});
+        let server = serve(vec![
+            Reply::json(200, r#"{"status":"ready"}"#),
+            Reply::json(200, r#"{"epoch":"000102030405060708090a0b0c0d0e0f"}"#),
+            Reply::json(409, response.to_string()),
+        ])
+        .await;
+        let client = iris_client::Client::builder()
+            .base_url(&server.url)
+            .bot_token("test-token")
+            .unrestricted_http1_for_tests()
+            .build()
+            .expect("client");
+        let (_dir, store) = open_store().await;
+        let state = build_state(
+            &store,
+            test_durable_config(),
+            Arc::new(FakeBot::succeed()),
+            Arc::new(client),
+        );
+        stage_handoff(&state, &CancellationToken::new(), 0).await;
+        assert_eq!(
+            outbox_row(&store, "message:m-0").await,
+            (status.to_owned(), cleared)
+        );
+        let requests = server.seen();
+        let mut sends = requests.iter().filter(|request| request.path == "/reply");
+        let sent: serde_json::Value =
+            serde_json::from_slice(&sends.next().expect("reply").body).expect("payload");
+        assert_eq!(sent["clientRequestId"], "req_out_0000");
+        assert!(sends.next().is_none());
+        state.iris.close().await;
+        store.close().await.expect("close");
+    }
+}
+
+#[tokio::test]
 async fn dispatch_failure_invalidates_readiness_but_does_not_stop_handoff_reconciliation() {
     let (_dir, store) = open_store().await;
     let iris = FakeIris::new(
@@ -396,10 +440,7 @@ async fn dispatch_failure_invalidates_readiness_but_does_not_stop_handoff_reconc
     let stop = CancellationToken::new();
     stage_handoff(&state, &stop, 0).await;
     stage_handoff(&state, &stop, 1).await;
-    assert_eq!(
-        outbox_row(&store, "message:m-1").await.0,
-        "retryable_pre_dispatch"
-    );
+    assert_eq!(outbox_row(&store, "message:m-1").await.0, "outcome_unknown");
     state.iris.unavailable.store(true, Ordering::Relaxed);
     enqueue(&state, "paused").await;
     assert!(!process_next_outbox(&state, &stop, &Notify::new()).await);

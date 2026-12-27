@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::Bytes;
@@ -12,9 +11,8 @@ use hololive_bot_commands::messaging::ErrorKey;
 use hololive_store::messagestrings::MessageStrings;
 use hololive_store::template::Format;
 use iris_client::{
-    AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, FileOptions, HttpError,
-    ImageOptions as IrisImageOptions, MediaContentType, REPLY_REISSUE_MAX_GENERATIONS,
-    ReissueError, ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, TransportError,
+    AUTH_EPOCH_MISMATCH_CODE, Error as IrisError, HttpError, REPLY_REISSUE_MAX_GENERATIONS,
+    ReissueError, ReplyAcceptedResponse, ReplyMeta, ReplyPayload, ReplyReceipt, TransportError,
 };
 
 use super::support::{FakeRoomDir, MemoryOutbox};
@@ -42,14 +40,6 @@ struct FakeReplyClient {
     calls: Mutex<Vec<RecordedCall>>,
 }
 
-#[derive(Clone, Copy)]
-struct CallSpec<'a> {
-    kind: &'static str,
-    room: &'a str,
-    meta: &'a ReplyMeta,
-    content_type: &'a str,
-}
-
 impl FakeReplyClient {
     fn with_responses(items: Vec<Result<ReplyAcceptedResponse, IrisError>>) -> Self {
         Self {
@@ -57,109 +47,45 @@ impl FakeReplyClient {
             calls: Mutex::new(Vec::new()),
         }
     }
+}
 
-    fn next(&self, spec: CallSpec<'_>) -> Result<ReplyAcceptedResponse, IrisError> {
+impl ReplyClient for FakeReplyClient {
+    fn send_reply(
+        &self,
+        room: &str,
+        payload: ReplyPayload<'_>,
+        meta: &ReplyMeta,
+    ) -> impl Future<Output = Result<ReplyReceipt, IrisError>> + Send {
+        let kind = payload.kind_str();
+        let content_type = match &payload {
+            ReplyPayload::Image {
+                content_type: Some(mime),
+                ..
+            } => mime.as_str(),
+            _ => "",
+        };
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(RecordedCall {
-                kind: spec.kind,
-                room: spec.room.to_owned(),
-                client_request_id: spec
-                    .meta
+                kind,
+                room: room.to_owned(),
+                client_request_id: meta
                     .client_request_id
                     .as_deref()
-                    .unwrap_or_default()
+                    .expect("client id")
                     .to_owned(),
-                thread_id: spec
-                    .meta
-                    .thread_id
-                    .as_deref()
-                    .unwrap_or_default()
-                    .to_owned(),
-                content_type: spec.content_type.to_owned(),
+                thread_id: meta.thread_id.clone().unwrap_or_default(),
+                content_type: content_type.to_owned(),
             });
-        self.responses
+        let result = self
+            .responses
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
             .expect("queued fake response")
-    }
-}
-
-impl ReplyClient for FakeReplyClient {
-    fn send_message(
-        &self,
-        room: &str,
-        _msg: &str,
-        opt: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(self.next(CallSpec {
-            kind: "text",
-            room,
-            meta: &opt.meta,
-            content_type: "",
-        }))
-    }
-
-    fn send_rich_text(
-        &self,
-        room: &str,
-        _md: &str,
-        opt: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(self.next(CallSpec {
-            kind: "richtext",
-            room,
-            meta: &opt.meta,
-            content_type: "",
-        }))
-    }
-
-    fn send_image(
-        &self,
-        room: &str,
-        _img: Bytes,
-        opt: &IrisImageOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        let mime = opt
-            .content_type
-            .as_ref()
-            .map_or("", MediaContentType::as_str);
-        std::future::ready(self.next(CallSpec {
-            kind: "image",
-            room,
-            meta: &opt.meta,
-            content_type: mime,
-        }))
-    }
-
-    fn send_multiple_images(
-        &self,
-        room: &str,
-        _imgs: &[Bytes],
-        meta: &ReplyMeta,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(self.next(CallSpec {
-            kind: "images",
-            room,
-            meta,
-            content_type: "",
-        }))
-    }
-
-    fn send_file(
-        &self,
-        room: &str,
-        _file: &ReplyFile,
-        opt: &FileOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        std::future::ready(self.next(CallSpec {
-            kind: "text_file",
-            room,
-            meta: &opt.meta,
-            content_type: "",
-        }))
+            .and_then(|response| ReplyReceipt::from_response(202, response, room, kind));
+        std::future::ready(result)
     }
 }
 
@@ -243,6 +169,8 @@ async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknow
         "success": true,
         "delivery": "queued",
         "requestId": "iris-req-42",
+        "room": "room-1",
+        "type": "image",
     }))
     .expect("reply accepted");
     let client = FakeReplyClient::with_responses(vec![Err(conflict), Ok(accepted)]);

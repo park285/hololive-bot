@@ -213,7 +213,7 @@ fallback singleton의 request 준비·고정 실패는 기존 SENDING 보류와 
 
 두 발송 경로는 최초 외부 발송 전에 최종 본문·경로·요청 ID 관계를 저장하고 재시도에서 재사용합니다.
 alarm과 YouTube의 묶음은 membership도 고정합니다.
-`CLIENT_REQUEST_ID_FAILED`의 확정 pre-handoff 실패와 alarm dispatch·YouTube handoff reconciler가 확인한 `failed`만 SDK의 결정적 r1/r2 generation을 허용하며, 기존 attempt·시간 상한을 유지합니다.
+`409 CLIENT_REQUEST_ID_FAILED`와 상태 조회의 `failed` 모두 별도 사유가 없을 때만 SDK의 결정적 r1/r2 generation을 허용하며, 기존 attempt·시간 상한을 유지합니다. `room_not_joined`면 재발급 없이 방 발송을 중지합니다.
 unknown·payload mismatch·already exists·code 없는 409·transport 오류에는 새 ID를 발급하지 않습니다.
 
 새 Markdown lane은 `Sender::send`(`crates/store/src/iris/sender.rs`)의 `send_rich_text`와 저장 route `richtext`를 사용하며 기존 `BOT_MARKDOWN_REPLIES`·오픈채팅 판정을 유지합니다.
@@ -224,10 +224,9 @@ unknown·payload mismatch·already exists·code 없는 409·transport 오류에�
 저장 경로 제약은 epoch-5 기준선에 포함되어 있으며, 새 RichText 요청 저장 후 구형 writer 롤백은 하지 않습니다.
 
 텍스트 lane은 `iris_client`의 `send_message`, RichText lane은 `send_rich_text`(`Sender::send`, `crates/store/src/iris/sender.rs`)로 202를 받습니다.
-두 lane 모두 `admitted_request_id`가 `success`·`delivery=queued`·비어 있지 않은 requestId를 모두 요구합니다.
-같은 `Sender`를 쓰는 alarm dispatch·youtube 발송 모두에 적용되어, 이 조건을 채우지 못한 202는 성공이 아니라 결과 불명입니다(alarm dispatch 격리, youtube 결과 불명 실패).
-두 lane 모두 202가 admission을 증명하면 `/reply-status`를 조회하지 않고 requestId를 바로 돌려주므로, sender 성공은 durable admission만 뜻합니다.
-admission을 증명하지 못한 202는 `SendError::NotQueued`·`SendError::NoRequestId`(`Outcome::OutcomeUnknown`)입니다.
+SDK가 두 경우 모두 `202`, `success=true`, `delivery=queued`, 요청과 같은 방·종류와 유효한 requestId를 확인합니다.
+잘못된 성공 응답은 결과 불명입니다. 일반 알림은 격리하고 YouTube 알림은 `SENDING`으로 보류합니다.
+sender는 `/reply-status`를 기다리지 않고 requestId를 반환하므로 성공은 접수만 뜻합니다.
 handoff 확인은 아래 두 reconciler(alarm dispatch·youtube)만 각자의 원장에서 하며, 각 executor `attempt_timeout`은 handoff 확인이 아니라 발송 호출에 걸립니다.
 발송 호출은 Iris 방에서는 admission이고 `kakao:` 방에서는 공식 봇 발송입니다.
 공식 봇 발송이 이 시한을 넘기면 다시 보내지 않고 격리합니다([카카오톡 공식 봇 방](#카카오톡-공식-봇-방)).

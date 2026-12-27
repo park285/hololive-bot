@@ -39,6 +39,7 @@ impl Rule {
 pub enum Failure {
     Retryable { retry_after: Duration },
     Permanent,
+    RoomNotJoined,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +208,9 @@ pub fn evaluate_failure(
     let next_attempt = owner.attempt_count.saturating_add(1);
     let exhausted = i64::from(next_attempt) >= i64::from(policy.max_retries);
     let (rule, status, due) = match failure {
-        Failure::Permanent => (Rule::PermanentFailure, DeliveryStatus::Failed, Due::Keep),
+        Failure::Permanent | Failure::RoomNotJoined => {
+            (Rule::PermanentFailure, DeliveryStatus::Failed, Due::Keep)
+        }
         Failure::Retryable { .. } if exhausted => {
             (Rule::RetryExhausted, DeliveryStatus::Failed, Due::Keep)
         }

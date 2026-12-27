@@ -1,6 +1,6 @@
-use iris_client::{Client, ReplyAcceptedResponse};
+use iris_client::Client;
 
-use super::{Outcome, Prepared, Route, SendError, Sender, admitted_request_id};
+use super::{Outcome, Prepared, Route, SendError, Sender};
 use crate::iris::testiris::{ACCEPTED, Script, serve, unreachable};
 
 const OUTCOME_UNKNOWN: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_OUTCOME_UNKNOWN"}"#;
@@ -42,34 +42,11 @@ fn markdown_rooms_get_the_rich_variant_verbatim() {
     assert_eq!(Prepared::new(false, "plain", "**rich**").route, Route::Text);
 }
 
-#[test]
-fn admission_requires_a_queued_success_with_a_request_id() {
-    let accepted = |success, delivery: &str, request_id: &str| {
-        let mut response = ReplyAcceptedResponse::default();
-        response.success = success;
-        response.delivery = delivery.to_owned();
-        response.request_id = request_id.to_owned();
-        response
-    };
-    assert_eq!(
-        admitted_request_id(&accepted(true, " Queued ", " reply-1 ")).ok(),
-        Some("reply-1".to_owned())
-    );
-    for rejected in [
-        accepted(false, "queued", "reply-1"),
-        accepted(true, "sent", "reply-1"),
-        accepted(true, "queued", "  "),
-    ] {
-        let error = admitted_request_id(&rejected).expect_err("rejected admission");
-        assert_eq!(error.outcome(), Outcome::OutcomeUnknown, "{rejected:?}");
-        assert!(!error.reissuable());
-    }
-}
-
 #[tokio::test]
-async fn accepted_replies_return_the_trimmed_request_id() {
-    for route in [Route::Text, Route::RichText] {
-        let client = serve(Script::Json(200, ACCEPTED)).await;
+async fn queued_receipts_require_the_requested_type_and_exact_http_status() {
+    let rich = r#"{"success":true,"delivery":"queued","requestId":"reply-123","room":"room-a","type":"richtext"}"#;
+    for (route, response) in [(Route::Text, ACCEPTED), (Route::RichText, rich)] {
+        let client = serve(Script::Json(202, response)).await;
         assert_eq!(
             send_through(client, route).await.ok(),
             Some("reply-123".to_owned())
@@ -86,10 +63,34 @@ async fn send_failures_classify_like_the_dispatch_ledger_expects() {
             false,
         ),
         (Script::Json(409, PRE_HANDOFF), Outcome::Failed, true),
+        (Script::Json(409, "{}"), Outcome::OutcomeUnknown, false),
+        (Script::Json(200, ACCEPTED), Outcome::OutcomeUnknown, false),
+        (
+            Script::Json(202, NOT_SUCCESS),
+            Outcome::OutcomeUnknown,
+            false,
+        ),
+        (Script::Json(202, "{"), Outcome::OutcomeUnknown, false),
+        (
+            Script::Json(
+                202,
+                r#"{"success":true,"delivery":"queued","requestId":"r","room":"room-b","type":"text"}"#,
+            ),
+            Outcome::OutcomeUnknown,
+            false,
+        ),
+        (
+            Script::Json(
+                202,
+                r#"{"success":true,"delivery":"queued","requestId":"r","room":"room-a","type":"richtext"}"#,
+            ),
+            Outcome::OutcomeUnknown,
+            false,
+        ),
         (Script::Json(409, MISMATCH), Outcome::Failed, false),
         (
             Script::Json(500, r#"{"message":"boom"}"#),
-            Outcome::Failed,
+            Outcome::OutcomeUnknown,
             false,
         ),
         (
@@ -123,7 +124,7 @@ async fn unreachable_iris_is_known_unsent() {
 
 #[tokio::test]
 async fn official_rooms_never_reach_iris() {
-    let sender = Sender::<Client>::new(serve(Script::Json(200, ACCEPTED)).await, None);
+    let sender = Sender::<Client>::new(serve(Script::Json(202, ACCEPTED)).await, None);
     let prepared = sender
         .prepare("kakao:group-1", "**plain**", "**rich**")
         .await;

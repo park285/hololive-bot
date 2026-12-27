@@ -491,7 +491,8 @@ Stable request ID의 존재만으로 retry-safe가 되지는 않습니다. Provi
 
 Provider 호출 전에 발송 경로가 요청을 거절한 오류는 `ProviderKnownNotDeliveredPermanent`입니다. 대상은 빈 room·본문·dedupe key, 저장 요청이 없거나 route가 `text`·`richtext`가 아닌 요청, 빈 client request ID입니다. 요청이 나가지 않았으므로 outcome unknown으로 남기지 않고, owner/group을 `invalid_send_request` 사유의 permanent 실패로 전이합니다. 이 오류는 Iris `ErrPermanent`가 아니므로 grouped fallback의 trigger가 아닙니다. 저장 요청 table CHECK가 아직 허용하는 구형 route(`markdown`, `sender`)도 이 경로로 거절합니다.
 
-`CLIENT_REQUEST_ID_FAILED`의 확정 pre-handoff 실패만 SDK r1/r2 재발급을 허용합니다. generation과 owner/group retry는 한 transaction으로 저장하고 다음 정규 attempt에서 전송합니다. 기존 MaxRetries·freshness·시간 한도를 확장하지 않으며 unknown·payload mismatch·already exists·code 없는 409에는 재발급하지 않습니다. generation 소진은 terminal 처리하고 revive로 초기화하지 않습니다.
+`409 CLIENT_REQUEST_ID_FAILED`에 실패 사유가 없을 때만 SDK r1/r2 재발급을 허용합니다. generation과 owner/group retry는 한 transaction으로 저장하고 다음 정규 attempt에서 전송합니다. 기존 MaxRetries·freshness·시간 한도를 확장하지 않으며 unknown·payload mismatch·already exists·code 없는 409에는 재발급하지 않습니다. generation 소진은 terminal 처리하고 revive로 초기화하지 않습니다.
+`room_not_joined`는 묶음 전체의 실패와 방 중지를 함께 기록합니다. 개별 발송으로 전환하지 않으며 방을 재개해도 이 실패를 되살리지 않습니다. 알 수 없는 사유는 결과 불명으로 보류합니다.
 
 ### Grouped fallback
 

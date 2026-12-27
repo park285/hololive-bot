@@ -4,13 +4,13 @@ EXTENDS Naturals, FiniteSets, TLC
 CONSTANTS Mutation, Workers, Members, NoWorker, LastTick, LeaseTTL, StaleAfter
 VARIABLES clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
           pc, claimClock, unitLock, calls, invalidBegin, invalidSettlement,
-          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease
+          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease, roomPaused
 
 vars == <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
           pc, claimClock, unitLock, calls, invalidBegin, invalidSettlement,
-          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+          version, nextAt, snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 
-rowVars == <<version, nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+rowVars == <<version, nextAt, snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 Sym == Permutations(Workers) \cup Permutations(Members)
 
 Init == /\ clock = 0
@@ -30,6 +30,7 @@ Init == /\ clock = 0
         /\ snapVersion = [w \in Workers |-> [m \in Members |-> 0]]
         /\ futureRetryClaimed = FALSE
         /\ invalidRelease = FALSE
+        /\ roomPaused = FALSE
 
 ClockTick == /\ clock < LastTick /\ clock' = clock + 1
              /\ UNCHANGED <<status, lockedBy, expiresAt, sendingStartedAt, sentAtSet, pc,
@@ -43,7 +44,7 @@ BumpMemberFuture(m) ==
     /\ nextAt' = [nextAt EXCEPT ![m] = LastTick + 1]
     /\ UNCHANGED <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet, pc,
                    claimClock, unitLock, calls, invalidBegin, invalidSettlement,
-                   snapVersion, futureRetryClaimed, invalidRelease>>
+                   snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 
 ClaimSnapshot(w) == /\ pc[w] = "ready"
                     /\ \A m \in Members : status[m] \in {"pending", "retry"}
@@ -52,7 +53,7 @@ ClaimSnapshot(w) == /\ pc[w] = "ready"
                     /\ snapVersion' = [snapVersion EXCEPT ![w] = version]
                     /\ UNCHANGED <<clock, status, lockedBy, expiresAt, sendingStartedAt, sentAtSet,
                                    claimClock, unitLock, calls, invalidBegin, invalidSettlement>>
-                    /\ UNCHANGED <<version, nextAt, futureRetryClaimed, invalidRelease>>
+                    /\ UNCHANGED <<version, nextAt, futureRetryClaimed, invalidRelease, roomPaused>>
 
 SampleClaimClock(w) == /\ pc[w] = "snapshot"
                        /\ claimClock' = [claimClock EXCEPT ![w] = clock]
@@ -102,7 +103,7 @@ ClaimDue(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ClaimableAt(w)
                /\ version' = [m \in Members |-> IF WillClaim(w, m) THEN version[m] + 1 ELSE version[m]]
                /\ futureRetryClaimed' = (futureRetryClaimed \/ (\A m \in Members : nextAt[m] > claimClock[w]))
                /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, calls, invalidBegin, invalidSettlement>>
-               /\ UNCHANGED <<nextAt, snapVersion, invalidRelease>>
+               /\ UNCHANGED <<nextAt, snapVersion, invalidRelease, roomPaused>>
 
 SkipUnclaimable(w) == /\ pc[w] = "picked" /\ unitLock = w /\ ~ClaimableAt(w)
                       /\ unitLock' = NoWorker /\ pc' = [pc EXCEPT ![w] = "done"]
@@ -120,7 +121,7 @@ BeginSendRequest(w) == /\ pc[w] = "claimed" /\ unitLock = NoWorker
                        /\ invalidBegin' = (\E m \in Members : lockedBy[m] # w \/ expiresAt[m] <= clock \/ status[m] # "leased")
                        /\ UNCHANGED <<clock, lockedBy, sentAtSet, claimClock, unitLock, calls, invalidSettlement>>
                        /\ version' = [m \in Members |-> version[m] + 1]
-                       /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+                       /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 
 SendPinnedRequest(w) == /\ pc[w] = "authorized" /\ calls' = calls \cup {w}
                         /\ pc' = [pc EXCEPT ![w] = "sentRequest"]
@@ -128,17 +129,20 @@ SendPinnedRequest(w) == /\ pc[w] = "authorized" /\ calls' = calls \cup {w}
                                        claimClock, unitLock, invalidBegin, invalidSettlement>>
                         /\ UNCHANGED rowVars
 
-MarkSent(w) == /\ pc[w] = "sentRequest" /\ unitLock = NoWorker
-               /\ Mutation = "SettleWithoutSendingFence" \/ (\A m \in Members : status[m] = "sending" /\ lockedBy[m] = w)
-               /\ status' = [m \in Members |-> "sent"]
-               /\ sentAtSet' = [m \in Members |-> TRUE]
-               /\ lockedBy' = [m \in Members |-> NoWorker]
-               /\ expiresAt' = [m \in Members |-> 0]
-               /\ pc' = [pc EXCEPT ![w] = "done"]
-               /\ invalidSettlement' = (\E m \in Members : lockedBy[m] # w \/ status[m] # "sending")
-               /\ UNCHANGED <<clock, sendingStartedAt, claimClock, unitLock, calls, invalidBegin>>
-               /\ version' = [m \in Members |-> version[m] + 1]
-               /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+SettleSend(w) ==
+    /\ pc[w] = "sentRequest" /\ unitLock = NoWorker
+    /\ Mutation = "SettleWithoutSendingFence" \/ (\A m \in Members : status[m] = "sending" /\ lockedBy[m] = w)
+    /\ \E result \in {"sent", "cancelled"} :
+         /\ status' = [m \in Members |-> result]
+         /\ sentAtSet' = [m \in Members |-> result = "sent"]
+         /\ roomPaused' = (result = "cancelled" /\ Mutation # "SkipRoomPause")
+    /\ lockedBy' = [m \in Members |-> NoWorker]
+    /\ expiresAt' = [m \in Members |-> 0]
+    /\ pc' = [pc EXCEPT ![w] = "done"]
+    /\ invalidSettlement' = (\E m \in Members : lockedBy[m] # w \/ status[m] # "sending")
+    /\ UNCHANGED <<clock, sendingStartedAt, claimClock, unitLock, calls, invalidBegin>>
+    /\ version' = [m \in Members |-> version[m] + 1]
+    /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
 
 HeldBy(w, m) == status[m] = "leased" /\ (lockedBy[m] = w \/ Mutation = "ReleaseWithoutOwner")
 
@@ -152,7 +156,7 @@ ReleaseLeased(w) == /\ pc[w] = "claimed"
                     /\ invalidRelease' = (invalidRelease \/ \E m \in Members : HeldBy(w, m) /\ lockedBy[m] # w)
                     /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, claimClock, unitLock,
                                    calls, invalidBegin, invalidSettlement>>
-                    /\ UNCHANGED <<snapVersion, futureRetryClaimed>>
+                    /\ UNCHANGED <<snapVersion, futureRetryClaimed, roomPaused>>
 
 RecoverExpiredLeased == /\ unitLock = NoWorker /\ \E m \in Members : status[m] = "leased" /\ expiresAt[m] < clock
                         /\ status' = [m \in Members |-> IF status[m] = "leased" /\ expiresAt[m] < clock THEN "retry" ELSE status[m]]
@@ -162,7 +166,7 @@ RecoverExpiredLeased == /\ unitLock = NoWorker /\ \E m \in Members : status[m] =
                         /\ version' = [m \in Members |-> IF status[m] = "leased" /\ expiresAt[m] < clock THEN version[m] + 1 ELSE version[m]]
                         /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, pc, claimClock, unitLock,
                                        calls, invalidBegin, invalidSettlement>>
-                        /\ UNCHANGED <<snapVersion, futureRetryClaimed, invalidRelease>>
+                        /\ UNCHANGED <<snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 
 QuarantineStaleSending == /\ unitLock = NoWorker
                           /\ \E m \in Members : status[m] = "sending" /\ clock > sendingStartedAt[m] + StaleAfter
@@ -172,12 +176,12 @@ QuarantineStaleSending == /\ unitLock = NoWorker
                           /\ version' = [m \in Members |-> IF status[m] = "sending" THEN version[m] + 1 ELSE version[m]]
                           /\ UNCHANGED <<clock, sendingStartedAt, sentAtSet, pc, claimClock, unitLock,
                                          calls, invalidBegin, invalidSettlement>>
-                          /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease>>
+                          /\ UNCHANGED <<nextAt, snapVersion, futureRetryClaimed, invalidRelease, roomPaused>>
 
 Next == \/ ClockTick \/ RecoverExpiredLeased \/ QuarantineStaleSending
         \/ \E m \in Members : BumpMemberFuture(m)
         \/ \E w \in Workers : ClaimSnapshot(w) \/ SampleClaimClock(w) \/ LockSendUnit(w) \/ SkipLocked(w)
-                              \/ ClaimDue(w) \/ SkipUnclaimable(w) \/ BeginSendRequest(w) \/ SendPinnedRequest(w) \/ MarkSent(w)
+                              \/ ClaimDue(w) \/ SkipUnclaimable(w) \/ BeginSendRequest(w) \/ SendPinnedRequest(w) \/ SettleSend(w)
                               \/ ReleaseLeased(w)
         \/ UNCHANGED vars
 
@@ -185,6 +189,7 @@ Spec == Init /\ [][Next]_vars
 SendNeedsLiveLease == ~invalidBegin
 SettlementNeedsSendingOwner == ~invalidSettlement
 SettledStaysSent == \A m \in Members : sentAtSet[m] => status[m] = "sent"
+RoomPauseMatchesCancellation == \A m \in Members : roomPaused <=> status[m] = "cancelled"
 AtMostOneTransportCall == Cardinality(calls) <= 1
 StaleClaimLeavesFutureRetry == ~futureRetryClaimed
 ReleaseNeedsLeaseOwner == ~invalidRelease

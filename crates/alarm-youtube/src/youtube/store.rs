@@ -47,6 +47,7 @@ pub use sweep::{
 };
 pub use terminal::{TerminalResult, Tracking};
 
+const ROOM_PAUSE: Statement = Statement::asset(include_str!("queries/handoff_room_pause.sql"));
 const STORE_DEADLINE: Duration = Duration::from_secs(30);
 const SETTLEMENT_DEADLINE: Duration = Duration::from_secs(5);
 const ERROR_CHARS: usize = 500;

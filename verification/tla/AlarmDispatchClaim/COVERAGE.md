@@ -11,14 +11,14 @@
 `quarantine_stale_sending.sql`은 `send_unit_id`가 `NOT NULL`이라 항상 비어 있던 단위 없는 행의 분기만 지웠고 단위 경로는 그대로다.
 같은 이유로 `quarantine_stale_sending.sql`과 `recover_expired_leased.sql`에서 항상 참이던 `send_unit_id IS NOT NULL` 조건도 지웠다. 고르는 행은 같다.
 `runner.rs`는 공식 봇 방의 발송이 `attempt_timeout`을 넘기면 재시도 대신 격리하고, 쓰이지 않던 `run` 함수를 지웠다.
-모델은 취소되지 않고 성공한 발송만 다루므로 이 실패 정산은 모델 밖이다.
+전송 시간 초과의 재시도·격리 정책은 모델 밖이다. 모델은 접수와 직접 409 방 미참여를 구분한다.
 
 실패를 저장할 때 전달한 행 목록을 그대로 지표 집계에 사용합니다. 선점 상태와 발송 상태에 따른 저장 경로와 실패 시 대체 재대기열, 일부만 반영된 경우의 집계·해제 조건은 동일합니다. 메모리 복사와 지표 수치는 모델 밖입니다.
 
 epoch 4와 epoch 5 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit key의 유일성, 상태 제약을 보존한다.
 `ClaimDue`의 최종 UPDATE는 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`)과 멤버 행 잠금(`FOR UPDATE OF d`) 아래 대상 단위의 모든 멤버가 `pending`·`retry`이고(전원 준비) 단위 내 최소 한 멤버가 DB 시각 기준 due일 때만 단위 내 전원을 `leased`로 갱신한다.
 이로써 다중 소비자 사이의 오래된 스냅샷 경합(H1)과 함께 다중 멤버 단위의 부분 분할 선점 및 전원이 미래 시각으로 재예약된 단위의 조기 선점을 모두 막는다.
-기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`을 포함한 일곱 속성을 모두 검사하며, 상태 수는 아래 실행 결과에 적는다.
+기본 설정(`AlarmDispatchClaim.cfg`)과 다중 멤버 대칭 설정(`AlarmDispatchClaimUnitAtomicity.cfg`, `Members = {m1, m2}`, `SYMMETRY Sym`)은 `UnitAtomic`과 `RoomPauseMatchesCancellation`을 포함한 여덟 속성을 모두 검사한다.
 
 **H1 (해소됨).** 한 소비자가 `ClaimDue`의 조회 스냅샷을 얻고 잠시 멈춘 사이 다른 소비자가 같은 delivery를 선점하고 성공 정산할 수 있다.
 재검사 전에는 앞의 소비자가 재개하면서 `sent_at`이 있는 행을 다시 `leased`로 바꾸고 발송 진입까지 할 수 있었다.
@@ -30,7 +30,8 @@ epoch 4와 epoch 5 기준선은 delivery/send-unit의 PK·FK, 요청 ID와 unit 
 | 설정 | 속성 | 검증하는 약속과 피해 |
 |---|---|---|
 | 기본·다중 멤버 | `SendNeedsLiveLease` | 발송 진입 시 `leased`인 행의 현재 소유자이고 미만료여야 한다. 아니면 권한을 잃은 작업자가 외부 발송을 시작한다. |
-| 기본·다중 멤버 | `SettlementNeedsSendingOwner` | 성공 정산은 현재 `sending` 행의 소유자만 적용한다. 아니면 다른 작업자의 시도를 자신의 결과로 확정한다. |
+| 기본·다중 멤버 | `SettlementNeedsSendingOwner` | 접수나 방 미참여 정산은 현재 `sending` 행의 소유자만 적용한다. 아니면 다른 작업자의 시도를 자신의 결과로 확정한다. |
+| 기본·다중 멤버 | `RoomPauseMatchesCancellation` | 방 미참여로 단위 전체를 취소할 때만 같은 전이에서 방을 중지한다. 한쪽만 반영하면 같은 방에 새 알림을 계속 보내거나 정상 방을 중지할 수 있다. |
 | 기본·다중 멤버 | `SettledStaysSent` | 같은 성공 세대에서 한번 `sent_at`이 기록된 행은 선점으로 `sent`에서 벗어나지 않아야 한다. 아니면 전달 기록과 다음 작업의 판단이 어긋난다. |
 | 기본·다중 멤버 | `StaleClaimLeavesFutureRetry` | 선점 시점의 최신 행에서 단 한 명도 기한이 되지 않은 단위를 가져가면 재시도가 앞당겨진다. 버전 변경 여부와 관계없이 검사한다. 다른 멤버가 기한에 도달했다면 미래 시각인 멤버도 함께 선점한다. |
 | 기본·다중 멤버 | `UnitAtomic` | 같은 `send_unit`에 속한 멤버들은 선점 뒤에도 항상 동일한 `status`와 `lockedBy`를 유지해야 한다. 아니면 한 단위의 일부 멤버만 `leased`로 쪼개진다. |
@@ -53,8 +54,8 @@ B는 문장 스냅샷에서 행을 아직 `pending`으로 보고 시계 샘플�
 | `LockSendUnit`, `SkipLocked` | 같은 문장의 `locked_units`가 `FOR UPDATE OF u SKIP LOCKED`로 **단위 행**을 잠그거나 건너뛴다. A가 이미 커밋했다면 건너뛸 잠금이 없다. |
 | `ClaimDue`, `SkipUnclaimable` | 단위 잠금 뒤 `locked_deliveries`가 단위 전원을 `FOR UPDATE OF d`로 잠근다. 이 잠금은 건너뛰지 않고 기다리며, 기다린 뒤에는 최신 행 버전을 돌려준다. `eligible_units`가 그 최신 상태와 DB 시각(`clock.now`)으로 `HAVING bool_and(ld.status IN ('pending', 'retry')) AND bool_or(ld.next_attempt_at <= clock.now)`를 판정하고 `updated`가 단위 전원을 `leased`로 쓴다. 행별 분기는 없다. 따라서 스냅샷 뒤 회수되어 전원이 미래로 다시 예약된 단위나 비어 있는 `sent` 단위(`handoff_claim_due.sql`)를 잘못 건드리지 않으며 다중 멤버 단위를 분할하지도 않는다. 임의 크기 `List Member`에 대한 수학적 증명은 `verification/lean/SendUnitClaimAtomicity/`가 담당한다. |
 | `BeginSendRequest` | `crates/alarm-dispatch/src/runner.rs`의 `Runner::begin` → `crates/alarm-core/src/ledger/request.rs`의 `Worker::begin_request` → `send_request_begin.sql`. 단위와 멤버를 잠근 뒤 DB 시각으로 전원을 검사하고 `sending`으로 바꾼다. 모델에서는 요청 ID·멤버·attempt가 고정되어 그 비교는 항상 참이다. |
-| `SendPinnedRequest` | `crates/alarm-dispatch/src/runner.rs`의 `dispatch` → `send_prepared` → `transmit`의 `deliver`(고정된 경로가 `kakaocard`면 `sender.send_kakao_card`, 그 밖은 `sender.send`). 발송 진입이나 그 뒤의 DB 정산과는 별개인 외부 호출 지점이다. 취소되지 않고 성공으로 돌아오는 경로만 택한다. |
-| `MarkSent` | `crates/alarm-dispatch/src/runner.rs`의 `Runner::mark_sent` → `crates/alarm-core/src/ledger/request.rs`의 `Worker::mark_sent` → `mark_sent.sql`. 단위 행과 단위 전원을 잠그고, 현재 `sending`이며 소유자·attempt가 일치하고 넘긴 멤버 집합이 단위 멤버(고정된 경우 `request_delivery_ids`)와 같을 때만 전원과 단위를 한꺼번에 바꾼다(`all_valid`). 모델은 멤버십을 고정하므로 이 집합 비교는 항상 참이다. 이미 성공한 외부 호출의 정산이므로 만료 여부는 검사하지 않는다. |
+| `SendPinnedRequest` | `crates/alarm-dispatch/src/runner.rs`의 `send_prepared` → `transmit` → `deliver`에서 고정된 요청을 보낸다. 발송 진입이나 그 뒤의 DB 정산과는 별개인 외부 호출 지점이다. |
+| `SettleSend` | `Worker::mark_sent`와 `Worker::cancel_absent_room`은 `crates/alarm-core/src/ledger/request.rs`의 `settle_send`와 `mark_sent.sql`을 공유한다. 단위 행과 전원을 잠그고 `sending`·소유자·attempt·멤버 집합이 일치할 때만 전원과 단위를 바꾼다(`all_valid`). 이미 한 외부 호출의 정산이므로 만료 여부는 검사하지 않는다. SDK가 검증한 영수증은 `sent`, 동일 요청의 409 방 미참여는 전원 `cancelled`와 `roomPaused`를 함께 기록한다. |
 | `ReleaseLeased` | 발송 진입 전 선점을 돌려주는 경로. `crates/alarm-dispatch/src/runner.rs`의 `release_unbegun`(종료 신호를 받았을 때 아직 발송에 들어가지 않은 묶음)과 발송 진입이 멤버십 변경으로 빗나간 뒤의 반납, `crates/alarm-core/src/ledger/claim.rs`의 `release_after`(이벤트 적재나 DLQ 이동 실패)가 `crates/alarm-core/src/ledger/transition.rs`의 `Worker::release_leased`를 부른다. SQL은 `release_leased.sql`이며 delivery 행만 잠그고 `status = 'leased'`, 소유자, `attempt_count`가 모두 맞을 때 `retry`로 바꾸고 `next_attempt_at`을 그 시각으로 다시 예약한다. 단위 행은 잠그지 않는다. 조건은 행마다 보므로 모델도 조건이 맞는 행만 바꾼다. |
 | `RecoverExpiredLeased`, `QuarantineStaleSending`, `ClockTick` | `crates/alarm-dispatch/src/maintenance/recovery.rs`의 `Recovery::maybe_run` → `crates/alarm-core/src/ledger/transition.rs`의 `Store::{recover_expired_leased, quarantine_stale_sending}`과 `{recover_expired_leased,quarantine_stale_sending}.sql`: `leased`는 `expires_at < now`에 `retry`로 바꾸고 `next_attempt_at`을 그 시각으로 다시 예약하며, 오래된 `sending`은 단위 잠금(`FOR UPDATE OF u SKIP LOCKED`) + 전원 잠금(`FOR UPDATE OF d`) 뒤 stale 재검사를 거쳐 단위 전체를 결과 불명으로 격리한다. `recover_expired_leased.sql`도 단위를 잠그고 만료되지 않은 멤버가 있는 단위를 제외한다. 모델의 정상 선점에서는 전원이 같은 만료 시각을 받는다. 반납은 단위 행을 잠그지 않는다. 시계는 이산적으로 진행한다. |
 
@@ -67,9 +68,7 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh tlc "$m.tla" verification/tla/Alar
 TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 ```
 
-고정 TLC 2.19에서 기본 설정은 생성 4,008개, 고유 1,488개, 깊이 15로 통과했다.
-다중 멤버 설정은 생성 12,730개, 고유 4,493개, 깊이 17로 통과했다.
-두 경우 대기 상태는 0개다.
+기본 설정은 생성 4,458개, 고유 1,660개, 깊이 15로 통과했다. 다중 멤버는 생성 14,034개, 고유 4,993개, 깊이 17로 통과했다. 두 경우 모두 대기 상태는 0개다.
 단위 행을 잠근 뒤의 재예약을 추가하고, 스냅샷부터 전원이 탐색 구간 밖에 예약된 경우를 후보에서 제외했다.
 이 기준은 실제 `due_window`의 전원 준비·기한 도래 요건과 대응한다.
 
@@ -79,6 +78,7 @@ TLC_WORKERS=2 bash scripts/ci/verify-tools.sh formal
 |---|---|---|
 | `BeginAtExpiry` | `SendNeedsLiveLease` | 만료 시각과 같은 시각에 발송을 시작한다. |
 | `SettleWithoutSendingFence` | `SettlementNeedsSendingOwner` | 이미 격리한 발송을 이전 소비자가 성공으로 확정한다. |
+| `SkipRoomPause` | `RoomPauseMatchesCancellation` | 방 미참여를 취소로 정산하면서 방 중지를 빠뜨린다. |
 | `SkipStatusRecheck` | `SettledStaysSent` | 오래된 후보가 성공 행을 다시 선점한다. |
 | `DuplicateTransport` | `AtMostOneTransportCall` | 같은 상태 재검사 누락으로 두 소비자가 같은 요청을 전송한다. |
 | `ReleaseWithoutOwner` | `ReleaseNeedsLeaseOwner` | 만료된 소유자가 새 소비자의 선점을 되돌린다. |
@@ -107,6 +107,7 @@ DB 시각 0~2, TTL과 격리 간격은 각각 1틱이다.
 특히 `crates/alarm-youtube/src/youtube/queries/{transition_claim_pending,delivery_ready_predicate}.sql`은 다른 `youtube_notification_delivery` 테이블의 `row_version`·상태 판정·delivery 자체 행 잠금을 사용하는 별도 경로다.
 이 발견이나 통과 결과를 그 코드에 일반화하면 안 된다.
 
-봇 계정이 없는 방의 처리(`handoff_room_not_joined.sql`, `insert_delivery_batch.sql`의 `kakao_room_delivery_pauses` 조회)는 delivery를 `cancelled`로 끝낸다.
+`roomPaused`는 다른 발송 단위나 운영자 개입이 없는 한 방에서 이번 단위의 409가 일으킨 중지만 나타낸다. 이미 중지된 방과 재개, 별도 인계 조회 후 취소(`handoff_room_not_joined.sql`)는 모델 밖이다.
+`a_lost_admission_with_room_failure_cancels_the_unit_and_pauses_the_room`은 이전 요청 ID, 방 중지와 종료를, `partial_mark_sent_mismatch_leaves_all_rows_sending_and_handoff_unset`은 멤버 하나의 attempt가 달라지면 방 중지도 반영하지 않는다는 점을 PostgreSQL에서 확인한다.
 `claim_due.sql`은 `pending`·`retry`만 선점하므로 이 행은 `sent`와 같이 다시 선점되지 않는다.
 handoff 정산 자체는 위와 같이 모델 밖이다.

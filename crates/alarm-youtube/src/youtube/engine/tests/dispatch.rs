@@ -14,6 +14,8 @@ use crate::youtube::store::ReviveCursor;
 const RATE_LIMITED: &str = r#"{"message":"slow down"}"#;
 const REJECTED: &str = r#"{"message":"bad request"}"#;
 const PRE_HANDOFF: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_FAILED"}"#;
+const ROOM_NOT_JOINED: &str =
+    r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined","requestId":"reply-123"}"#;
 const ALREADY_EXISTS: &str = r#"{"message":"x","code":"CLIENT_REQUEST_ID_ALREADY_EXISTS"}"#;
 const RESUME: Statement =
     Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
@@ -241,6 +243,48 @@ async fn a_pre_handoff_conflict_reissues_a_new_client_request_id() {
     assert_ne!(sent[0].client_request_id, sent[1].client_request_id);
 }
 
+#[tokio::test]
+async fn a_room_failure_after_lost_admission_never_splits_or_revives_the_group() {
+    let fx = Fixture::new().await;
+    fx.subscribe("room-a", OutboxKind::NewShort).await;
+    fx.iris.script([Reply::Json(409, ROOM_NOT_JOINED)]);
+    let first = fx.video(OutboxKind::NewShort, "absent00123", "one").await;
+    let second = fx.video(OutboxKind::NewShort, "absent00456", "two").await;
+    fx.process().await;
+    let paused = Statement::asset(
+        "SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id='room-a' AND reason='room_not_joined')",
+    );
+    assert!(fx.scalar::<bool>(&paused, &[]).await);
+    fx.run(&RESUME, &[&"room-a"]).await;
+    fx.engine.revive_once(&mut ReviveCursor::default()).await;
+    for id in [first, second] {
+        assert_eq!(fx.deliveries(id).await, ["room-a:FAILED"]);
+        assert!(
+            fx.scalar::<String>(&DELIVERY_ERROR, &[&id])
+                .await
+                .starts_with("handoff_room_not_joined:")
+        );
+    }
+    assert_eq!(fx.iris.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn gateway_errors_hold_the_frozen_group_for_stale_quarantine() {
+    for status in [502, 503] {
+        let fx = Fixture::new().await;
+        fx.subscribe("room-a", OutboxKind::NewShort).await;
+        fx.iris.script([Reply::Json(status, REJECTED)]);
+        let first = fx.video(OutboxKind::NewShort, "unknow00123", "one").await;
+        let second = fx.video(OutboxKind::NewShort, "unknow00456", "two").await;
+        fx.process().await;
+        fx.process().await;
+        for id in [first, second] {
+            assert_eq!(fx.deliveries(id).await, ["room-a:SENDING"]);
+        }
+        assert_eq!(fx.iris.sent().len(), 1);
+    }
+}
+
 async fn answered(room: &str, reply: Reply) -> SendState {
     let iris = FakeIris::start().await;
     iris.script([reply]);
@@ -268,6 +312,11 @@ async fn a_refused_send_counts_as_unsent_only_when_nothing_can_have_arrived() {
         ("room-a", Reply::Json(400, REJECTED), SendState::NotSent),
         ("room-a", Reply::Json(429, RATE_LIMITED), SendState::NotSent),
         ("room-a", Reply::Json(409, PRE_HANDOFF), SendState::NotSent),
+        (
+            "room-a",
+            Reply::Json(409, ROOM_NOT_JOINED),
+            SendState::NotSent,
+        ),
         (
             "room-a",
             Reply::Json(409, ALREADY_EXISTS),

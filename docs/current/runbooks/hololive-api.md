@@ -444,11 +444,11 @@ Iris 발송 후보가 생기면 `/ready`를 확인합니다. 확인 기한은 3�
 기동 후 선점 단계에서 발견한 불일치는 원본을 보존해 `invalid_reply_media`로 분리합니다.
 
 `bot_webhook_inbox`의 `pending`/`retry`와 `bot_reply_outbox`의 `pending`/`retryable_pre_dispatch`가 지속 증가하면 SQLite 저장소, command handler, Iris 상태를 함께 확인합니다.
-`dead`는 poison payload 또는 bounded retry 소진, `outcome_unknown`은 부수 효과 결과를 확정할 수 없어 자동 재실행하지 않은 상태입니다.
+`dead`는 재시도 한도 소진이나 방 미참여 등으로 종료한 상태입니다. `outcome_unknown`은 부수 효과를 확인할 수 없는 상태입니다. Iris 답장의 경우 아래 한도 안에서만 같은 ID로 재확인합니다.
 `accepted`는 Iris `202` admission과 `requestId` 저장을 마치고 lease 없이 handoff 확인을 기다리는 상태입니다.
 lease heartbeat가 살아 있는 command는 reclaim 대상이 아닙니다.
 
-Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하지 않습니다.
+발송은 SDK가 요청 방·종류와 유효한 ID까지 확인한 `202 queued` 영수증을 받으면 끝납니다. 잘못된 성공 응답, 미인식 충돌과 5xx는 결과 불명입니다. 접수 응답 유실 후 같은 요청에 `409 CLIENT_REQUEST_ID_FAILED`와 `reason: room_not_joined`가 오면 재발급하지 않고 `handoff_room_not_joined`로 종료합니다.
 같은 API process의 `durable-reply-handoff-reconciler`가 `accepted` 행을 단일 writer 트랜잭션에서 batch로 골라 저장된 `iris_request_id`의 `/reply-status`를 조회합니다.
 확인 간격은 봇 전용 250ms→500ms→1s→2s→5s→15s→60s이며 지평은 `bot_reply_outbox` executor `attempt_timeout`입니다(새 설정 key 없음).
 알림 워커의 5s→15s→60s→5min과 다른 이유는 같은 방 순서(`accepted` 선행 행이 후속 응답을 막는 권고안 A)를 유지하기 때문입니다.
@@ -459,8 +459,9 @@ Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하�
 |---|---|---|
 | `handoff_completed` | `handoff_completed`(payload 제거) | 빈 값 |
 | `failed`, `reason: room_not_joined` | 예산과 관계없이 `dead`(payload 제거). 봇 계정이 없는 방이라 재발송하지 않음 | `handoff_room_not_joined` |
-| `failed`, attempt·144시간 예산 남음 | `retryable_pre_dispatch`. 다음 발송의 SDK ladder가 409 `CLIENT_REQUEST_ID_FAILED`를 지나 `:r1`/`:r2`로 보내며 세대 상한 2를 넘지 않음. 세 세대 모두 409이면 `permanent_conflict` | `handoff_failed` |
-| `failed`, 예산 소진 | `dead`(payload 제거) | `handoff_failed` |
+| `failed`, 알 수 없는 사유 | `manual_review`(payload 보존) | `handoff_outcome_unknown` |
+| 사유 없는 `failed`, attempt·144시간 예산 남음 | `retryable_pre_dispatch`. 다음 발송에서 사유 없는 409 `CLIENT_REQUEST_ID_FAILED`에만 `:r1`/`:r2`로 재발급. 세 세대가 모두 같은 이유로 실패하면 `permanent_conflict` | `handoff_failed` |
+| 사유 없는 `failed`, 예산 소진 | `dead`(payload 제거) | `handoff_failed` |
 | `outcome_unknown`, 알 수 없는 상태, 빈 응답, 다른 `requestId` | `manual_review`(payload 보존) | `handoff_outcome_unknown` |
 | `404` | `manual_review`(payload 보존) | `handoff_status_missing` |
 | 진행 중 상태, 지평 전 | 전이 없이 다음 확인 예약 | 변경 없음 |

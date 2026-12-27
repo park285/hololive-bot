@@ -465,17 +465,26 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
         cause: &Cause,
     ) -> Result<(), Error> {
         let official = kakaobot::is_room(&request.room_id);
-        if cause.outcome() == Outcome::OutcomeUnknown || (official && cause.ambiguous_retryable()) {
-            return self.post_send_quarantine(group, &cause.stored()).await;
+        let uncertain = cause.outcome() != Outcome::Failed;
+        if cause.retryable_post_send() && !(official && uncertain) {
+            return self.retry_sending_failure(group, cause, uncertain).await;
+        }
+        if let Cause::Send(iris::SendError::Iris(error)) = cause
+            && error.reply_conflict() == Some(iris_client::ReplyConflict::RoomNotJoined)
+        {
+            let receipt = error
+                .http_error()
+                .and_then(iris_client::HttpError::failed_request_id);
+            return self
+                .observed(
+                    self.state
+                        .cancel_absent_room(group.unit.id, &group.claims(), receipt)
+                        .await,
+                )
+                .map_err(state("cancel alarm dispatch for absent room"));
         }
         if cause.reissuable() {
             return self.reissue(group, request, cause).await;
-        }
-        if cause.ambiguous_retryable() {
-            return self.retry_sending_failure(group, cause, true).await;
-        }
-        if cause.not_admitted_retryable() {
-            return self.retry_sending_failure(group, cause, false).await;
         }
         self.post_send_quarantine(group, &cause.stored()).await
     }

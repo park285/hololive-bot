@@ -14,15 +14,14 @@ use crate::youtube::store::groups::{Requested, member_key};
 use crate::youtube::store::ledger::{LedgerRecord, LedgerWrite, load_ledger, record_ledger};
 use crate::youtube::store::send_request::MAX_GENERATION;
 use crate::youtube::store::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, Store, StoreError, column,
+    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, ROOM_PAUSE, Store,
+    StoreError, column,
 };
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 
 const MEMBERS: Statement = Statement::asset(include_str!("../../queries/handoff_members.sql"));
 const DELETE_SENT: Statement =
     Statement::asset(include_str!("../../queries/handoff_ledger_delete_sent.sql"));
-const ROOM_PAUSE: Statement =
-    Statement::asset(include_str!("../../queries/handoff_room_pause.sql"));
 const REISSUE: Statement =
     Statement::asset(include_str!("../../queries/handoff_request_reissue.sql"));
 const CLOSE: Statement = Statement::asset(include_str!("../../queries/handoff_request_close.sql"));

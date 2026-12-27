@@ -3,7 +3,7 @@ use std::time::Duration;
 use hololive_shared::kakaobot;
 use hololive_store::iris::{Outcome, SendError};
 use hololive_store::kakaosender;
-use iris_client::Error as IrisError;
+use iris_client::{Error as IrisError, ReplyConflict};
 use thiserror::Error;
 
 use super::metrics::Metrics;
@@ -116,17 +116,16 @@ const fn retry(reason: &'static str, retry_after: Duration) -> Verdict {
 const fn iris(error: &SendError) -> Option<&IrisError> {
     match error {
         SendError::Iris(error) => Some(error),
-        SendError::NotQueued | SendError::NoRequestId | SendError::Kakao(_) => None,
+        SendError::Kakao(_) => None,
     }
 }
 
 fn conflicted(error: &IrisError) -> bool {
-    error.http_error().is_some_and(|http| http.status() == 409)
+    error.reply_conflict().is_some()
 }
 
 fn known_unsent(error: &SendError) -> bool {
     match error {
-        SendError::NotQueued | SendError::NoRequestId => false,
         SendError::Kakao(error) => {
             !error.outcome_unknown()
                 && !matches!(error, kakaosender::SendError::Incomplete(receipt) if receipt.sent > 0)
@@ -134,7 +133,10 @@ fn known_unsent(error: &SendError) -> bool {
         SendError::Iris(error) => {
             error.is_not_sent()
                 || error.is_rate_limited()
-                || error.is_pre_handoff_client_request_id_conflict()
+                || matches!(
+                    error.reply_conflict(),
+                    Some(ReplyConflict::FailedBeforeHandoff | ReplyConflict::RoomNotJoined)
+                )
                 || (error.is_permanent() && !conflicted(error))
         }
     }
@@ -170,6 +172,12 @@ fn kakao(error: &kakaosender::SendError, metrics: &Metrics) -> Verdict {
 fn provider(error: &SendError, metrics: &Metrics) -> Verdict {
     if let SendError::Kakao(error) = error {
         return kakao(error, metrics);
+    }
+    if error.room_not_joined() {
+        return fail(
+            Failure::RoomNotJoined,
+            "handoff_room_not_joined: bot account is not in the room",
+        );
     }
     let Some(error) = iris(error).filter(|_| error.outcome() == Outcome::Failed) else {
         metrics.outcome_unknown(UNKNOWN_TRANSPORT);

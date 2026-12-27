@@ -16,7 +16,7 @@ const CODE_HTTP_5XX: &str = "http_5xx";
 const CODE_NETWORK: &str = "network";
 const CODE_PG: &str = "pg";
 pub(super) const CODE_UNKNOWN: &str = "unknown";
-const NOT_ADMITTED_RETRYABLE: [u16; 3] = [429, 502, 503];
+const SAME_REQUEST_RETRYABLE: [u16; 3] = [429, 502, 503];
 
 #[derive(Debug, Error)]
 pub(super) enum Cause {
@@ -66,12 +66,12 @@ impl Cause {
         matches!(self, Self::Send(error) if error.reissuable())
     }
 
-    pub(super) fn not_admitted_retryable(&self) -> bool {
+    fn same_request_retryable(&self) -> bool {
         match self {
             Self::Send(SendError::Kakao(error)) => error.retryable(),
             _ => self
                 .http_status()
-                .is_some_and(|status| NOT_ADMITTED_RETRYABLE.contains(&status)),
+                .is_some_and(|status| SAME_REQUEST_RETRYABLE.contains(&status)),
         }
     }
 
@@ -80,7 +80,7 @@ impl Cause {
     }
 
     pub(super) fn retryable_post_send(&self) -> bool {
-        self.not_admitted_retryable() || self.ambiguous_retryable()
+        self.same_request_retryable() || self.ambiguous_retryable()
     }
 
     pub(super) fn retry_after(&self) -> Option<Duration> {
@@ -129,7 +129,6 @@ fn send_code(error: &SendError) -> &'static str {
             error.is_transport() || error.is_not_sent(),
         ),
         SendError::Kakao(error) => (error.http_status(), error.not_sent()),
-        SendError::NotQueued | SendError::NoRequestId => return CODE_UNKNOWN,
     };
     match status {
         Some(500..) => CODE_HTTP_5XX,
