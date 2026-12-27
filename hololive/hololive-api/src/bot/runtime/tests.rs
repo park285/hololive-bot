@@ -39,7 +39,7 @@ use super::durable::handoff::{
     HandoffDecision, HandoffOutcome, decide_handoff, next_step, reconcile_batch,
 };
 use super::durable::maintenance::maintain_once;
-use super::durable::outbox::process_next as process_next_outbox;
+use super::durable::outbox::{self, Step};
 use super::durable::retry::retry_delay;
 use super::durable::{
     DurableConfig, DurableRepos, DurableState, DurableStateInit, Inbound, MessageProcessor,
@@ -58,6 +58,7 @@ const WEBHOOK_TOKEN: &str = "secret-webhook-token";
 mod inbox_ownership;
 mod official_images;
 mod outbox_grants;
+mod outbox_readiness;
 mod shortlink_scrapers;
 mod shutdown_drain;
 mod stream_pages;
@@ -126,6 +127,9 @@ struct ObservedStatus {
 }
 
 struct FakeIris {
+    unavailable: AtomicBool,
+    probes: AtomicUsize,
+    probe_wait: Option<Arc<Notify>>,
     send_results: SendResultQueue,
     status_results: StatusResultQueue,
     observe_status: Option<tokio::sync::mpsc::UnboundedSender<ObservedStatus>>,
@@ -137,6 +141,9 @@ impl FakeIris {
         statuses: Vec<Result<ReplyStatusSnapshot, IrisError>>,
     ) -> Self {
         Self {
+            unavailable: AtomicBool::new(false),
+            probes: AtomicUsize::new(0),
+            probe_wait: None,
             send_results: Mutex::new(VecDeque::from(sends)),
             status_results: Mutex::new(VecDeque::from(statuses)),
             observe_status: None,
@@ -198,6 +205,21 @@ impl ReplyClient for FakeIris {
 }
 
 impl ReplyDeliveryClient for FakeIris {
+    async fn probe_ready(&self) -> Result<(), IrisError> {
+        self.probes.fetch_add(1, Ordering::Relaxed);
+        if let Some(wait) = &self.probe_wait {
+            wait.notified().await;
+        }
+        if self.unavailable.load(Ordering::Relaxed) {
+            return Err(IrisError::http(HttpError::new(
+                503,
+                "/ready",
+                "unavailable",
+            )));
+        }
+        Ok(())
+    }
+
     async fn get_reply_status(&self, request_id: &str) -> Result<ReplyStatusSnapshot, IrisError> {
         if let Some(observe) = &self.observe_status {
             let (finish, resume) = tokio::sync::oneshot::channel();
@@ -632,6 +654,22 @@ fn sample_text_reply_json() -> String {
         image_content_type: String::new(),
     })
     .expect("json")
+}
+
+async fn process_next_outbox(state: &TestState, stop: &CancellationToken, wake: &Notify) -> bool {
+    loop {
+        match outbox::process_next(state, stop, wake).await {
+            Step::Idle => return false,
+            Step::Progress => return true,
+            Step::Probing => {
+                wake.notify_one();
+                state
+                    .iris_gate
+                    .refresh(state.iris.as_ref(), stop, &state.metrics)
+                    .await;
+            }
+        }
+    }
 }
 
 async fn stage_handoff(state: &TestState, stop: &CancellationToken, i: usize) {
@@ -1072,6 +1110,12 @@ async fn official_outbox_settles_callback_receipts_without_iris() {
             "{message_id}"
         );
     }
+    assert_eq!(state.iris.probes.load(Ordering::Relaxed), 0);
+    let mut families = Families::default();
+    state.metrics.export(&mut families);
+    let text = String::from_utf8(families.render()).expect("metrics");
+    assert!(text.contains(r#"bot_reply_outbox_dead_total{route="kakao",stage="dispatch"} 1"#));
+    assert!(text.contains(r#"bot_reply_outbox_dead_total{route="iris",stage="dispatch"} 0"#));
     let callbacks = mock.recorded_callbacks();
     assert_eq!(callbacks.len(), 3);
     assert_eq!(

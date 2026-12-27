@@ -7,6 +7,7 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement,
     SubmitStatus,
 };
+use hololive_shared::privacylog;
 use hololive_store::iris::{Check, Code, Decision, Lookup, decide};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
@@ -291,7 +292,10 @@ async fn settle_handoff_decision<B: Send + Sync, I: Send + Sync>(
         .await
     {
         Ok(true) => {
-            log_handoff_settlement(claim.attempts, outcome);
+            if outcome.status == HandoffStatus::Dead {
+                state.metrics.record_handoff_dead();
+            }
+            log_handoff_settlement(claim, outcome);
             if outcome.status == HandoffStatus::RetryablePreDispatch {
                 state.wakeups.schedule_outbox(retry_after, shutdown);
             } else {
@@ -303,13 +307,18 @@ async fn settle_handoff_decision<B: Send + Sync, I: Send + Sync>(
     }
 }
 
-fn log_handoff_settlement(attempts: u32, outcome: HandoffOutcome) {
+fn log_handoff_settlement(claim: &ReplyHandoffClaim, outcome: HandoffOutcome) {
+    let attempts = claim.attempts;
+    let handoff_ref = privacylog::pseudonym(&claim.iris_request_id);
     match outcome.status {
-        HandoffStatus::HandoffCompleted => {}
+        HandoffStatus::HandoffCompleted => {
+            tracing::info!(attempts, handoff_ref, "Iris reply handoff completed");
+        }
         HandoffStatus::RetryablePreDispatch => {
             tracing::warn!(
                 status = outcome.status.as_str(),
                 reason = outcome.last_error,
+                handoff_ref,
                 attempts,
                 "reply handoff failed; requeued for reissue"
             );
@@ -318,6 +327,7 @@ fn log_handoff_settlement(attempts: u32, outcome: HandoffOutcome) {
             tracing::error!(
                 status = outcome.status.as_str(),
                 reason = outcome.last_error,
+                handoff_ref,
                 attempts,
                 "reply handoff reached non-success terminal state"
             );

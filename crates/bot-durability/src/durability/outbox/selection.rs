@@ -1,11 +1,19 @@
-use sqlitedb::rusqlite::{self, Rows};
+use hololive_shared::kakaobot::ROOM_PREFIX;
+use sqlitedb::rusqlite::{self, Rows, params};
 
 use super::super::{Tx, sql};
+use super::IrisAvailability;
 
-pub(super) fn candidate(tx: &Tx<'_>, now: i64) -> rusqlite::Result<Option<i64>> {
+pub(super) fn candidate(
+    tx: &Tx<'_>,
+    now: i64,
+    iris: IrisAvailability,
+) -> rusqlite::Result<Option<i64>> {
     let mut ordered = tx.prepare_cached(&sql::REPLY_OUTBOX_CLAIM_CANDIDATE)?;
     let mut heads = tx.prepare_cached(&sql::REPLY_OUTBOX_ROOM_HEADS)?;
-    first_ready(&mut ordered.query([now])?, &mut heads.query([now])?)
+    let required_prefix = (iris == IrisAvailability::Unavailable).then_some(ROOM_PREFIX);
+    let args = params![now, required_prefix];
+    first_ready(&mut ordered.query(args)?, &mut heads.query(args)?)
 }
 
 pub(in super::super) fn first_ready(

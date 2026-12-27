@@ -319,8 +319,18 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
 | 대상 | 일정 포스터 후보와 변경 글을 읽는 `GET /2/profile/id:<id>/statuses?with_replies=1` 요청에만 적용합니다. HTTP 500에 `Retry-After` 헤더가 없을 때만 같은 커서로 재조회합니다. 다른 상태 코드, 연결·디코딩 오류, 이미지 조회, 모델 호출과 발송은 대상에서 제외합니다. |
 | 한도 | 후보 수집과 변경 감지는 각각 한 주기에 계정당 최대 5회, 페이지당 최대 2회 재시도합니다. 연속 오류가 발생한 직후에 시도를 모두 소진하지 않도록 첫 재시도 전에는 2.5초 이상 4초 미만, 두 번째는 5초 이상 6.5초 미만을 무작위로 기다립니다. 최초 요청부터 대기와 재시도를 모두 합쳐 페이지당 30초를 넘기지 않습니다. 후보 수집과 변경 감지 모두 서로 다른 페이지를 20개까지만 읽습니다. |
 | 종단 | 계정의 재시도 한도를 다 쓴 뒤에도 다음 페이지의 최초 요청은 보냅니다. 제한 시간이 지나거나 더 이상 재시도할 수 없는 오류가 발생하면 해당 계정의 이번 수집을 중단합니다. 읽은 글은 저장하고 변경 감지의 마지막 완전 수집 지점은 유지합니다. 다음 주기에 후보는 기존 8일 범위, 변경 글은 기존 완료 지점을 기준으로 다시 읽습니다. |
-| 관측 | `hololive_schedule_poster_x_pages_total`은 시도별 성공과 실패를 셉니다. `Schedule poster timeline page eligible for retry`는 재조회 조건 충족을 뜻하며 남은 시간이 부족하면 요청하지 않습니다. 재조회에 성공하면 `Schedule poster timeline page recovered after retry`를 기록합니다. 두 로그에 커서와 본문은 포함되지 않습니다. |
+| 중복 조회 | 같은 프로세스에서 후보 수집과 변경 감지가 같은 계정·커서의 페이지를 동시에 읽을 때만 먼저 시작한 쪽의 결과를 함께 씁니다. 재조회 대기 중에도 합류할 수 있습니다. 먼저 시작한 쪽만 자기 한도에서 재조회하며, 기다리는 쪽은 자기 한도를 쓰지 않고 실패해도 추가로 요청하지 않습니다. 먼저 시작한 쪽이 취소되면 기다리던 쪽도 불완전 수집으로 끝납니다. 성공·실패·취소 직후 결과를 버리므로 조금 뒤에 시작한 조회나 다른 인스턴스의 조회는 줄지 않습니다. |
+| 관측 | `hololive_schedule_poster_x_pages_total{channel_id,result}`는 실제 페이지 요청을 성공(`succeeded`), 실패(`failed`), 요청 도중 취소(`cancelled`)로 나눠 한 번씩만 셉니다. `hololive_schedule_poster_x_attempts_total{task,result}`는 같은 시도를 요청한 작업별로 셉니다. 재조회 대기 중 취소하거나 다른 작업의 결과를 기다리다 취소하면 두 지표 모두 늘지 않습니다. `task`는 후보 수집(`collect`) 또는 변경 감지(`changes`)입니다. `Schedule poster timeline page eligible for retry`는 재조회 조건 충족을, `Schedule poster timeline page recovered after retry`는 그 페이지의 복구를 뜻합니다. |
 | 담당 및 재검토 | `hololive-api`의 일정 포스터 수집기가 관리합니다. FxTwitter가 장애 해소를 공지하거나 30일 동안 해당 경고가 없으면 재조회 제거 여부를 검토합니다. |
+
+`hololive_schedule_poster_x_page_episodes_total{channel_id,result}`는 재조회를 마친 뒤 페이지마다 최종 결과만 한 번 셉니다. 재조회로 복구하면 성공(`succeeded`), 끝내 받지 못하면 실패(`failed`)입니다. 다른 작업의 결과를 기다린 쪽과 취소된 조회는 세지 않습니다.
+X 수집 정체 경고는 최근 1시간 또는 3시간 동안 같은 채널에서 페이지 조회가 두 번 이상 실패하고 한 번도 성공하지 않은 상태가 15분간 이어질 때 울립니다. 페이지 요청 실패율은 계속 `x_pages_total`의 실제 시도 중 취소를 뺀 값으로 계산합니다.
+
+`hololive_schedule_poster_x_scans_total{task,result}`는 저장 전에 각 작업이 계정별로 어디까지 읽었는지 셉니다(`completed`, `max_pages`, `cursor_loop`, `source_error`).
+한 요청을 같이 써도 두 작업의 중단 기준과 수집 결과는 따로 계산합니다. 변경 글 저장 뒤의 기존 `hololive_schedule_poster_collection_total`과는 집계 시점이 다릅니다.
+`hololive_schedule_poster_x_events_total{task,event}`에서 `joined`는 진행 중인 조회에 합류한 횟수, `cancelled`는 먼저 시작한 작업의 페이지 조회 취소 횟수입니다.
+`eligible`은 재조회 조건 충족, `retried`는 실제 재요청, `deadline_skipped`는 시간 부족으로 생략한 재요청, `recovered`는 재조회로 복구한 페이지 수입니다.
+`partial`은 한 페이지 이상 읽고도 끝까지 읽지 못한 계정 수집 횟수입니다. 페이지 복구만으로 전체 범위를 읽었거나 글을 저장했다고 판단할 수 없습니다.
 
 ## 일정표 행 추출·번역 재시도 예외 계약
 

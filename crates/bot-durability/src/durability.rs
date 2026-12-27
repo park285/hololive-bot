@@ -37,10 +37,10 @@ pub use ledger::{DurableLedgerMaintenance, DurableLedgerRepository};
 pub use nonce::WebhookNonceStore;
 pub(crate) use outbox::ManualReviewDelivery;
 pub use outbox::{
-    HandoffStatus, MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision,
-    ReplyAcceptance, ReplyClaimStep, ReplyHandoffClaim, ReplyHandoffSettlement, ReplyInsertOutcome,
-    ReplyOutboxClaim, ReplyOutboxEntry, ReplyOutboxManualReviewStats, ReplyOutboxReclaim,
-    ReplyOutboxRepository, ReplyOutboxSettlement, ReplyPolicy, SubmitStatus,
+    HandoffStatus, IrisAvailability, MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow,
+    OperatorDecision, ReplyAcceptance, ReplyClaimStep, ReplyHandoffClaim, ReplyHandoffSettlement,
+    ReplyInsertOutcome, ReplyOutboxClaim, ReplyOutboxEntry, ReplyOutboxManualReviewStats,
+    ReplyOutboxReclaim, ReplyOutboxRepository, ReplyOutboxSettlement, ReplyPolicy, SubmitStatus,
 };
 pub use sqlitedb::{Priority, WriteOptions};
 

@@ -7,6 +7,11 @@ Iris 방은 접수·상태 조회와 재발송 한도를 확인합니다.
 
 동기화 커밋: 57b482e34d32f06ac357deb5db58ce29ac6baca0
 
+`ProbeIris`는 준비 확인이 필요한 후보를 발견하고 쓰기 트랜잭션을 끝내는 무변화 단계입니다.
+`RT/readiness.rs`가 DB 밖에서 준비 상태를 확인한 뒤 `claim_step`은 방별 선두와 재발송 창을 다시 확인합니다. 준비 실패나 확인 중에는 두 후보 탐색 경로 모두 공식 방만 선택합니다.
+임대·첫 시도·허가를 변경하는 전이와 상한은 동일합니다. 모델은 경로별 안전성을 검사하며 준비 시간이나 경로 간 진행성은 다루지 않습니다.
+`D/tests/outbox_order.rs`와 `hololive/hololive-api/src/bot/runtime/tests/{outbox_readiness,outbox_grants}.rs`에서 혼합 대기열, 확인 중 취소·기한, 첫 재개 순서와 기존 허가 보존을 대조합니다.
+
  재발송 창 판정(`WindowClosed`)은 `reply_replay_window_closed.sql` 조각과 이를 각 SQL에 끼우는 `sql.rs`에, 허가 수를 더한 발송 결과 한도는 `classify_dispatch_failure`에 대응하며 두 파일도 seal로 봉인한다.
  handoff 판정표를 소유하는 `crates/store/src/iris/handoff.rs`도 봉인한다.
 

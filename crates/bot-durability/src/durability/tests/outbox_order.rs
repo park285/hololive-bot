@@ -8,6 +8,7 @@ const REFERENCE: &str = "
     FROM bot_reply_outbox AS candidate
     WHERE candidate.status IN ('pending', 'retryable_pre_dispatch', 'outcome_unknown')
       AND candidate.available_at <= ?1
+      AND (?2 IS NULL OR substr(candidate.room_id, 1, length(?2)) = ?2)
       AND NOT EXISTS (
           SELECT 1 FROM bot_reply_outbox AS earlier
           WHERE earlier.room_id = candidate.room_id AND earlier.id < candidate.id
@@ -23,13 +24,17 @@ fn queue() -> Connection {
 }
 
 fn candidate(db: &Connection, now: i64) -> (Option<i64>, i32, i32) {
+    candidate_for(db, now, None)
+}
+
+fn candidate_for(db: &Connection, now: i64, prefix: Option<&str>) -> (Option<i64>, i32, i32) {
     let mut ordered = db
         .prepare(&sql::REPLY_OUTBOX_CLAIM_CANDIDATE)
         .expect("candidate");
     let mut heads = db.prepare(&sql::REPLY_OUTBOX_ROOM_HEADS).expect("heads");
     let actual = selection::first_ready(
-        &mut ordered.query([now]).expect("due"),
-        &mut heads.query([now]).expect("rooms"),
+        &mut ordered.query(params![now, prefix]).expect("due"),
+        &mut heads.query(params![now, prefix]).expect("rooms"),
     )
     .expect("find ready reply");
     let mut policy = db.prepare(&sql::REPLY_OUTBOX_CLAIM_POLICY).expect("policy");
@@ -42,7 +47,7 @@ fn candidate(db: &Connection, now: i64) -> (Option<i64>, i32, i32) {
     }
     let mut reference = db.prepare(REFERENCE).expect("reference query");
     let expected: Option<i64> = reference
-        .query_row([now], |row| row.get(0))
+        .query_row(params![now, prefix], |row| row.get(0))
         .optional()
         .expect("reference");
     assert_eq!(actual, expected, "now={now}");
@@ -127,6 +132,38 @@ fn mixed_room_heads_match_reference_when_processing_and_accepted_rows_block_foll
         for now in 0..=37 {
             candidate(&db, now);
         }
+    }
+}
+
+#[test]
+fn official_only_selection_checks_both_candidate_paths_and_keeps_room_heads() {
+    for blocked in [0, 1024] {
+        let db = queue();
+        backlog(&db, blocked, 4);
+        db.execute(
+            "UPDATE bot_reply_outbox SET room_id =
+                CASE WHEN id = ?1 THEN 'KAKAO:upper'
+                     WHEN id = ?1 + 1 THEN 'not-kakao:embedded'
+                     ELSE 'kakao:group' END,
+                row_version = row_version + 1
+             WHERE id >= ?1",
+            [blocked + 2],
+        )
+        .expect("routes");
+        assert_eq!(
+            candidate_for(&db, 20, Some(ROOM_PREFIX)).0,
+            Some(blocked + 4)
+        );
+        db.execute(
+            "UPDATE bot_reply_outbox SET available_at=21, row_version=row_version+1 WHERE id=?1",
+            [blocked + 4],
+        )
+        .expect("defer official head");
+        assert_eq!(candidate_for(&db, 20, Some(ROOM_PREFIX)).0, None);
+        assert_eq!(
+            candidate_for(&db, 21, Some(ROOM_PREFIX)).0,
+            Some(blocked + 4)
+        );
     }
 }
 

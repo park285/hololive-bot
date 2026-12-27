@@ -112,6 +112,7 @@ impl Pipeline {
         let shared = Shared {
             store,
             sources: Sources::rewritten(&server.url),
+            flights: crate::service::timeline::Flights::default(),
             models,
             judge,
             members,

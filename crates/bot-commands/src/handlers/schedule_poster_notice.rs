@@ -139,7 +139,14 @@ where
             poster_id = notice.poster_id,
             channel_id = notice.channel_id,
             rooms = rooms.len(),
-            "schedule poster notice sent"
+            result = if rooms.is_empty() {
+                "no_targets"
+            } else if diverged {
+                "earlier_payload"
+            } else {
+                "recorded"
+            },
+            "schedule poster notice settled"
         );
         Ok(())
     }
@@ -215,7 +222,16 @@ where
                 headline,
                 attachment: reply.attachment(),
             };
-            match self.sink.stage_notice(room, notice).await {
+            let result = self.sink.stage_notice(room, notice).await;
+            if let Ok(stage) = &result {
+                tracing::info!(
+                    notice_id,
+                    message_ref = %privacylog::pseudonym(&identity),
+                    earlier_payload = matches!(stage, NoticeStage::EarlierPayload),
+                    "schedule poster notice recorded in reply outbox"
+                );
+            }
+            match result {
                 Ok(NoticeStage::EarlierPayload) => {
                     diverged = true;
                     tracing::warn!(

@@ -30,6 +30,17 @@
 | 카카오톡 공식 봇 API | no (`KAKAO_BOT_TOKEN` 설정 시) | 공식 봇 방의 명령 수신·callback 응답이 멈춥니다. gateway는 1~30초 백오프로 다시 접속합니다 |
 | `alarm-worker` | partial | alarm API and proactive delivery drain depend on alarm-worker |
 
+## Admin API 요청 제한
+
+`/api/holo/*`의 IP별 한도는 1분에 60건입니다. 한도를 넘으면 429로 거절합니다.
+Valkey가 `LOADING`으로 실행을 거절하면 100ms 뒤에 같은 요청을 한 번 더 판정합니다. 연결이 끊기면 재연결 후 처음 요청한 시각과 식별자로 차감 기록만 확인합니다.
+이미 차감한 기록이 있으면 허용합니다. 기록이 없고 아직 한도가 차 있으면 429, 빈자리가 생겨 원래 판정을 확인할 수 없으면 503을 반환합니다. 연결 복구 중에는 새로 차감하지 않습니다.
+첫 판정과 추가 확인 1회를 합쳐 최대 3초입니다.
+권한 오류나 시간 초과는 재시도하지 않습니다. 판정을 얻지 못하면 요청을 처리하지 않고 503과 `Retry-After: 1`을 보냅니다.
+
+`sliding_window_retry`의 `cause`로 연결 끊김과 로딩을 구분합니다. `api_rate_limit_check_failed`의 `cause`와 `hololive_admin_rate_limit_check_failures_total` 증가량은 최종 실패를 나타냅니다.
+503이 반복되면 Valkey 재시작·로딩 시간, TLS 연결 상태와 API 역할의 권한을 확인합니다. Admin API 담당자는 재시도 뒤에도 503이 줄지 않거나 응답 지연이 커지면 재시도 정책 유지 여부를 재검토합니다.
+
 ## DB unit 재시작 주의
 
 `holo-postgres.container`의 `Exec=` 인자를 바꿔도 `sync-opt-current.sh`의 unit 설치와 `daemon-reload`는 실행 중인 DB에 반영하지 않습니다.
@@ -381,6 +392,14 @@ Rollback:
 선두가 재시도 대기 중이거나 `submitting`·`accepted`라면 같은 방의 후속 답장은 기다립니다.
 `manual_review`는 뒤 답장을 막지 않습니다.
 선점할 때는 예정 시각 순서와 방별 선두를 함께 확인하며, 발송 가능한 행 중 `(available_at, id)`가 가장 작은 행을 고릅니다.
+
+Iris 발송 후보가 있을 때만 `/ready`를 확인합니다. 확인 기한은 3초, 결과를 공유하는 시간은 2초입니다. 발송 오류 뒤에는 이전 성공 기록을 쓰지 않습니다.
+갱신 중에도 직전 성공 기록이 유효하면 발송할 수 있습니다. 유효한 성공 기록 없이 준비 확인 중이거나 확인에 실패하면 Iris 방의 신규 발송을 선점하지 않습니다. 시도 횟수·첫 시도 시각·운영자 재발송 허가는 그대로이며 기존 만료 시각을 연장하지 않습니다.
+카카오 공식 봇 발송, 웹훅 저장과 이미 접수한 Iris 답장의 상태 조회는 계속합니다. `bot_reply_outbox_iris_probe_failures_total`은 발송 전 준비 확인 실패 횟수이며 발송 실패 건수가 아닙니다.
+
+`schedule poster notice settled`의 `no_targets`는 대상 없음, `recorded`는 발송함 등록 확인, `earlier_payload`는 앞서 등록된 내용 유지입니다. 방 수는 발송 성공 건수가 아닙니다.
+같은 프로세스에서 `message_ref`로 방별 등록과 `ordinal`별 발송을, `handoff_ref`로 Iris 접수와 인계 확인을 연결합니다. 재시작하면 비식별 키가 바뀝니다.
+`bot_reply_outbox_dead_total{route,stage}`는 발송(`dispatch`) 또는 인계 확인(`handoff`)에서 `dead`로 정산한 건수입니다. `reason`과 `attempts`를 확인하고 수신 여부가 불분명한 답장을 임의로 재전송하지 마십시오.
 
 재시도 시각은 SQLite의 `available_at`에 저장합니다. 발송과 인계 확인을 깨우는 보조 타이머는 런타임당 합계 1,024개까지 허용합니다. 한도에 닿거나 재시작으로 타이머가 사라져도 주기 조회는 계속됩니다. 종료하면 남은 타이머를 취소합니다.
 

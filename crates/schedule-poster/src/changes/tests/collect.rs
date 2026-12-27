@@ -256,6 +256,97 @@ async fn recovery_reads_past_a_page_ending_at_the_last_completed_second() {
     assert!(!state.incomplete);
 }
 
+async fn shared_poll(fx: &Pipeline, state: &mut ChangesLoop, observed: &tokio::sync::Notify) {
+    let changes = fx.shared.detect_changes(state);
+    tokio::pin!(changes);
+    tokio::select! {
+        biased;
+        () = observed.notified() => {}
+        result = &mut changes => panic!("changes ended before shared page: {result:?}"),
+    }
+    let (collect, changes) = tokio::join!(biased; fx.shared.collect(), changes);
+    changes.expect("change poll");
+    let error = collect.expect_err("candidate continuation failed");
+    assert!(hololive_shared::failure::render(&error).contains("unexpected status 503"));
+}
+
+async fn shared_timeline(signal: std::sync::Arc<tokio::sync::Notify>) -> Pipeline {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let poll = AtomicUsize::new(0);
+    Pipeline::new(false, move |seen| {
+        if seen.uri.ends_with("&cursor=recover") {
+            let results = [
+                status(602, 1_794_300_000, "missed"),
+                status(600, 1_794_279_599, "before mark"),
+            ];
+            let page = json!({"results": results, "cursor": {"bottom": "beyond"}});
+            return Reply::json(200, page.to_string());
+        }
+        if !seen.uri.ends_with("/statuses?with_replies=1") {
+            return Reply::json(503, "");
+        }
+        signal.notify_one();
+        let (results, bottom) = match poll.fetch_add(1, Ordering::Relaxed) {
+            0 => {
+                let mut poster = status(599, 1_794_100_000, "Weekly schedule");
+                poster["media"] = json!({"photos": [{
+                    "type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"
+                }]});
+                (vec![status(601, 1_794_279_600, "initial"), poster], "older")
+            }
+            1 => (vec![status(604, 1_794_366_000, "recent")], "partial"),
+            _ => (vec![status(603, 1_794_350_000, "middle")], "recover"),
+        };
+        let page = json!({"results": results, "cursor": {"bottom": bottom}});
+        Reply::json(200, page.to_string())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn timeline_shared_page_keeps_independent_cutoffs_prefixes_and_recovery() {
+    use std::sync::Arc;
+
+    let observed = Arc::new(tokio::sync::Notify::new());
+    let fx = shared_timeline(Arc::clone(&observed)).await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    shared_poll(&fx, &mut state, &observed).await;
+    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    assert_eq!(fx.server.requests("&cursor=older").len(), 1);
+    assert_eq!(fx.texts(BODIES).await, ["initial"]);
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters ORDER BY schedule_posters.id")
+            .await,
+        ["7", "599"]
+    );
+    assert!(!state.incomplete);
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="completed",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_attempts_total{result="failed",task="collect"} 1"#));
+
+    shared_poll(&fx, &mut state, &observed).await;
+    assert!(state.incomplete);
+    assert_eq!(fx.texts(BODIES).await, ["initial", "recent"]);
+    assert_eq!(fx.server.requests("/statuses").len(), 4);
+    assert_eq!(fx.server.requests("&cursor=partial").len(), 1);
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("recovery");
+    assert!(!state.incomplete);
+    assert_eq!(fx.server.requests("&cursor=recover").len(), 1);
+    assert!(fx.server.requests("&cursor=beyond").is_empty());
+    assert_eq!(
+        fx.texts(BODIES).await,
+        ["before mark", "initial", "missed", "middle", "recent"]
+    );
+}
+
 #[tokio::test]
 async fn next_poll_recovers_older_changes_after_a_second_page_500() {
     use std::sync::atomic::Ordering;
@@ -274,6 +365,10 @@ async fn next_poll_recovers_older_changes_after_a_second_page_500() {
     assert_saved_prefix(&fx, "recent").await;
     assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 3);
     require_incomplete_metrics(&fx, &state, "source_error");
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="partial",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="collect"} 0"#));
     assert!(fx.server.requests("/v1beta/decisions").is_empty());
     recovered.store(true, Ordering::Relaxed);
     fx.shared

@@ -24,6 +24,14 @@ const COMMAND_OUTCOME_UNKNOWN: Metric<'static> = Metric::counter(
     "bot_durable_command_outcome_unknown_total",
     "Durable command executions closed without a confirmed side-effect outcome.",
 );
+const IRIS_PROBE_FAILURES: Metric<'static> = Metric::counter(
+    "bot_reply_outbox_iris_probe_failures_total",
+    "Failed readiness probes before taking an Iris reply claim.",
+);
+const OUTBOX_DEAD: Metric<'static> = Metric::counter(
+    "bot_reply_outbox_dead_total",
+    "Committed dead reply outbox transitions by route and stage.",
+);
 const MANUAL_REVIEW_BACKLOG: Metric<'static> = Metric::gauge(
     "bot_reply_outbox_manual_review_backlog",
     "Reply outbox rows requiring manual review.",
@@ -138,6 +146,10 @@ pub struct DurableMetrics {
     ownership_lost: AtomicU64,
     ownership_unconfirmed: AtomicU64,
     command_outcome_unknown: AtomicU64,
+    iris_probe_failures: AtomicU64,
+    iris_dispatch_dead: AtomicU64,
+    iris_handoff_dead: AtomicU64,
+    kakao_dispatch_dead: AtomicU64,
     manual_review_failures: AtomicU64,
     manual_review: Mutex<ManualReviewSnapshot>,
 }
@@ -163,6 +175,23 @@ impl DurableMetrics {
     pub fn inc_command_outcome_unknown(&self, delta: u64) {
         self.command_outcome_unknown
             .fetch_add(delta, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_iris_probe_failure(&self) {
+        self.iris_probe_failures.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_dispatch_dead(&self, official: bool) {
+        let counter = if official {
+            &self.kakao_dispatch_dead
+        } else {
+            &self.iris_dispatch_dead
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_handoff_dead(&self) {
+        self.iris_handoff_dead.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn record_manual_review_success(
@@ -216,6 +245,22 @@ impl DurableMetrics {
             &[],
             self.command_outcome_unknown.load(Ordering::Relaxed),
         );
+        families.add_count(
+            IRIS_PROBE_FAILURES,
+            &[],
+            self.iris_probe_failures.load(Ordering::Relaxed),
+        );
+        for (route, stage, counter) in [
+            ("iris", "dispatch", &self.iris_dispatch_dead),
+            ("iris", "handoff", &self.iris_handoff_dead),
+            ("kakao", "dispatch", &self.kakao_dispatch_dead),
+        ] {
+            families.add_count(
+                OUTBOX_DEAD,
+                &[("route", route), ("stage", stage)],
+                counter.load(Ordering::Relaxed),
+            );
+        }
         families.add_count(
             MANUAL_REVIEW_FAILURES,
             &[],

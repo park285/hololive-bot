@@ -18,21 +18,20 @@ use super::changes::ChangesLoop;
 use super::collected::CollectedBackoff;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::{CollectionResult, Metrics, XPage};
+use super::metrics::{CollectionResult, Metrics, TimelineTask};
 use super::models::Models;
-use super::retry::{self, Hooks, Policy, TRANSLATION, X_TIMELINE};
+use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
 use super::source::{
-    FetchError, IMAGE_HOST, REQUEST_TIMEOUT, SourceError, Sources, Status, StatusPage,
-    THUMBNAIL_HOST, https_host,
+    IMAGE_HOST, SourceError, Sources, Status, StatusPage, THUMBNAIL_HOST, https_host,
 };
 use super::vertex::{Vertex, base_url};
 
 #[cfg(test)]
 mod tests;
+pub mod timeline;
 
 pub const MAX_TIMELINE_PAGES: usize = 20;
-const MAX_TIMELINE_RETRIES_PER_ACCOUNT: u32 = 5;
 pub const LOOKBACK: Duration = Duration::from_hours(8 * 24);
 pub const RETENTION: Duration = Duration::from_hours(60 * 24);
 pub const PURGE_BATCH: i64 = 100;
@@ -52,7 +51,7 @@ pub enum PageEnd {
     Completed,
     MaxPages,
     CursorLoop,
-    SourceError(SourceError),
+    SourceError(Arc<SourceError>),
 }
 
 impl PageEnd {
@@ -65,11 +64,11 @@ impl PageEnd {
         }
     }
 
-    fn into_error(self) -> Option<SourceError> {
+    fn into_error(self) -> Option<Arc<SourceError>> {
         match self {
             Self::Completed => None,
             Self::MaxPages | Self::CursorLoop => {
-                Some(SourceError::Incomplete(self.result().label()))
+                Some(Arc::new(SourceError::Incomplete(self.result().label())))
             }
             Self::SourceError(error) => Some(error),
         }
@@ -106,6 +105,7 @@ pub struct Shared {
     pub config: Config,
     pub store: Store,
     pub sources: Sources,
+    pub(crate) flights: timeline::Flights,
     pub models: Models,
     pub judge: Option<Judge>,
     pub members: Members,
@@ -212,6 +212,7 @@ impl Service {
                 config,
                 store,
                 sources,
+                flights: timeline::Flights::default(),
                 models,
                 judge,
                 members,
@@ -429,7 +430,7 @@ impl Shared {
         {
             let mut candidates = Vec::new();
             let end = self
-                .collect_pages(target, MAX_TIMELINE_PAGES, |page| {
+                .collect_pages(TimelineTask::Collect, target, MAX_TIMELINE_PAGES, |page| {
                     take_page(page, target, cutoff, &mut candidates)
                 })
                 .await;
@@ -518,83 +519,6 @@ impl Shared {
             );
         }
         Ok(())
-    }
-
-    async fn statuses(
-        &self,
-        target: &Target,
-        cursor: &str,
-        deadline: Instant,
-    ) -> Result<StatusPage, FetchError> {
-        if Instant::now() >= deadline {
-            return Err(SourceError::Incomplete("page deadline elapsed").into());
-        }
-        let request = self.sources.statuses(&target.x_user_id, cursor);
-        let page = tokio::time::timeout_at(deadline, request)
-            .await
-            .unwrap_or_else(|_| Err(SourceError::Incomplete("page deadline elapsed").into()));
-        let result = if page.is_ok() {
-            XPage::Succeeded
-        } else {
-            XPage::Failed
-        };
-        self.metrics.x_page(&target.channel_id, result);
-        page
-    }
-
-    pub(super) async fn collect_pages(
-        &self,
-        target: &Target,
-        max_pages: usize,
-        mut take: impl FnMut(&StatusPage) -> bool,
-    ) -> PageEnd {
-        let mut cursor = String::new();
-        let mut cursors = std::collections::HashSet::new();
-        let mut retries_left = MAX_TIMELINE_RETRIES_PER_ACCOUNT;
-        for number in 1..=max_pages {
-            let deadline = Instant::now() + REQUEST_TIMEOUT;
-            let mut policy = X_TIMELINE;
-            policy.max_attempts = policy.max_attempts.min(1 + retries_left);
-            let mut page_retries = 0;
-            let hooks = Hooks {
-                should_retry: |error: &FetchError| error.retryable,
-                on_retry: |attempt: u32, _: &FetchError| {
-                    page_retries = attempt;
-                    tracing::warn!(
-                        channel_id = target.channel_id,
-                        page = number,
-                        attempt,
-                        status = 500,
-                        "Schedule poster timeline page eligible for retry"
-                    );
-                },
-            };
-            let result = retry::retry(&policy, deadline, hooks, || {
-                self.statuses(target, &cursor, deadline)
-            })
-            .await;
-            let page = match result {
-                Ok(page) => page,
-                Err(error) => return PageEnd::SourceError(error.source),
-            };
-            if page_retries > 0 {
-                retries_left -= page_retries;
-                tracing::info!(
-                    channel_id = target.channel_id,
-                    page = number,
-                    page_retries,
-                    "Schedule poster timeline page recovered after retry"
-                );
-            }
-            if page.results.is_empty() || take(&page) || page.cursor.bottom.is_empty() {
-                return PageEnd::Completed;
-            }
-            if !cursors.insert(page.cursor.bottom.clone()) {
-                return PageEnd::CursorLoop;
-            }
-            cursor = page.cursor.bottom;
-        }
-        PageEnd::MaxPages
     }
 
     async fn collect_thumbnails(

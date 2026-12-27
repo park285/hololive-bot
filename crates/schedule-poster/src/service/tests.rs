@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -8,7 +9,8 @@ use tokio::time::{Instant, advance, pause, resume, sleep, timeout_at};
 
 use super::{purge_cutoff, take_page};
 use crate::config::Target;
-use crate::source::decode_status_page;
+use crate::metrics::TimelineTask::{Changes, Collect};
+use crate::source::{REQUEST_TIMEOUT, SourceError, decode_status_page};
 use crate::tests::harness::{date, go_testdata};
 use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline, now};
 use crate::tests::server::Reply;
@@ -99,6 +101,14 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
     assert!(hololive_shared::failure::render(&error).contains("unexpected status 500"));
     assert_eq!(fx.texts(ids).await, [POSTER_ID.to_string()]);
     assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 3);
+    let metrics = fx.metrics();
+    assert_page_episodes(&metrics, 1, 1);
+    assert!(metrics.contains(&format!(
+        r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed"}} 3"#
+    )));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 0"#));
     recovered.store(true, Ordering::Relaxed);
     fx.shared.collect().await.expect("next poll");
     assert_eq!(
@@ -145,27 +155,39 @@ async fn timeline_does_not_start_a_request_after_the_page_deadline() {
     })
     .await;
     let target = &fx.shared.config.targets[0];
+    let cursor = Arc::<str>::default();
+    let mut budget = 5;
     let expired = fx
         .shared
-        .statuses(target, "", Instant::now())
+        .timeline_page(Collect, target, &cursor, 1, Instant::now(), &mut budget)
         .await
         .expect_err("expired deadline");
-    assert!(!expired.retryable);
+    assert_matches_deadline(&expired);
     assert!(fx.server.requests("/statuses").is_empty());
 
     pause();
     let deadline = Instant::now() + Duration::from_secs(1);
     let slow = fx
         .shared
-        .statuses(target, "", deadline)
+        .timeline_page(Collect, target, &cursor, 1, deadline, &mut budget)
         .await
         .expect_err("time limit");
-    std::assert_matches!(
-        slow.source,
-        super::SourceError::Incomplete("page deadline elapsed")
-    );
-    assert!(!slow.retryable);
+    assert_matches_deadline(&slow);
     resume();
+    assert_page_episodes(&fx.metrics(), 0, 1);
+}
+
+fn assert_page_episodes(metrics: &str, succeeded: u64, failed: u64) {
+    for (result, count) in [("succeeded", succeeded), ("failed", failed)] {
+        let want = format!(
+            r#"hololive_schedule_poster_x_page_episodes_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+        );
+        assert!(metrics.lines().any(|line| line == want), "{metrics}");
+    }
+}
+
+fn assert_matches_deadline(error: &SourceError) {
+    std::assert_matches!(error, SourceError::Incomplete("page deadline elapsed"));
 }
 
 async fn wait_for_failed_page(fx: &Pipeline) {
@@ -182,7 +204,7 @@ async fn timeline_backoff_is_cancelled_with_the_scan() {
     let fx = Pipeline::new(false, |_| Reply::json(500, "")).await;
     let target = &fx.shared.config.targets[0];
     tokio::select! {
-        _ = fx.shared.collect_pages(target, 1, |_| false) => panic!("scan ended before cancellation"),
+        _ = fx.shared.collect_pages(Collect, target, 1, |_| false) => panic!("scan ended before cancellation"),
         () = wait_for_failed_page(&fx) => {}
     }
     pause();
@@ -190,6 +212,55 @@ async fn timeline_backoff_is_cancelled_with_the_scan() {
     tokio::task::yield_now().await;
     resume();
     assert_eq!(fx.server.requests("/statuses").len(), 1);
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_events_total{event="cancelled",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_attempts_total{result="cancelled",task="collect"} 0"#));
+    assert_page_episodes(&metrics, 0, 0);
+    assert!(metrics.contains(r#"x_attempts_total{result="failed",task="collect"} 1"#));
+}
+
+#[tokio::test(start_paused = true)]
+async fn timeline_response_ready_at_thirty_seconds_is_too_late() {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let error = super::timeline::before_deadline(deadline, async {
+        sleep(Duration::from_secs(30)).await;
+        decode_status_page(b"{}").expect("page")
+    })
+    .await
+    .expect_err("response at deadline");
+    assert_matches_deadline(&error);
+    assert_eq!(Instant::now(), deadline);
+}
+
+#[tokio::test]
+async fn timeline_waiter_cannot_consume_a_buffered_success_at_its_deadline() {
+    let fx = Pipeline::new(false, |_| Reply::json(200, "{}")).await;
+    let target = &fx.shared.config.targets[0];
+    let cursor = Arc::<str>::default();
+    let mut owner_budget = 5;
+    let mut waiter_budget = 5;
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let owner = fx
+        .shared
+        .timeline_page(Collect, target, &cursor, 1, deadline, &mut owner_budget);
+    let waiter = fx
+        .shared
+        .timeline_page(Changes, target, &cursor, 1, deadline, &mut waiter_budget);
+    tokio::pin!(owner, waiter);
+    tokio::select! {
+        biased;
+        _ = &mut owner => panic!("owner finished before the waiter joined"),
+        _ = &mut waiter => panic!("waiter finished before the owner"),
+        () = std::future::ready(()) => {}
+    }
+    owner.await.expect("owner received page");
+    pause();
+    advance(deadline - Instant::now()).await;
+    let error = waiter.await.expect_err("late waiter");
+    resume();
+    assert_matches_deadline(&error);
+    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_page_episodes(&fx.metrics(), 1, 0);
 }
 
 #[tokio::test]
@@ -205,25 +276,205 @@ async fn timeline_retry_uses_the_original_page_deadline() {
     .await;
     let start = Instant::now();
     let target = &fx.shared.config.targets[0];
-    let scan = fx.shared.collect_pages(target, 1, |_| false);
+    let scan = fx.shared.collect_pages(Collect, target, 1, |_| false);
     tokio::pin!(scan);
     tokio::select! {
         _ = &mut scan => panic!("scan ended before retry"),
         () = wait_for_failed_page(&fx) => {}
     }
     pause();
-    let end = timeout_at(
-        start + super::REQUEST_TIMEOUT + Duration::from_millis(500),
-        scan,
-    )
-    .await
-    .expect("retry must not get a new time budget");
+    let end = timeout_at(start + REQUEST_TIMEOUT + Duration::from_millis(500), scan)
+        .await
+        .expect("retry must not get a new time budget");
     resume();
     assert!(matches!(
         end,
-        super::PageEnd::SourceError(super::SourceError::Incomplete("page deadline elapsed"))
+        super::PageEnd::SourceError(error) if matches!(*error, SourceError::Incomplete("page deadline elapsed"))
     ));
     assert!(fx.metrics().contains(r#"result="failed"} 2"#));
+}
+
+#[tokio::test]
+async fn timeline_late_wake_skips_the_retry_without_counting_a_request() {
+    let fx = Pipeline::new(false, |_| Reply::json(500, "")).await;
+    let target = &fx.shared.config.targets[0];
+    let scan = fx.shared.collect_pages(Collect, target, 1, |_| false);
+    tokio::pin!(scan);
+    tokio::select! {
+        _ = &mut scan => panic!("scan ended before retry"),
+        () = wait_for_failed_page(&fx) => {}
+    }
+    pause();
+    advance(Duration::from_secs(30)).await;
+    let end = scan.await;
+    resume();
+    assert!(matches!(end, super::PageEnd::SourceError(_)));
+    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    let metrics = fx.metrics();
+    assert_page_episodes(&metrics, 0, 1);
+    for (event, count) in [("eligible", 1), ("retried", 0), ("deadline_skipped", 1)] {
+        assert!(metrics.contains(&format!(
+            r#"x_events_total{{event="{event}",task="collect"}} {count}"#
+        )));
+    }
+}
+
+#[tokio::test]
+async fn timeline_overlap_shares_one_retry_but_not_the_scans_or_next_poll() {
+    let first = AtomicBool::new(true);
+    let fx = Pipeline::new(false, move |_| {
+        if first.swap(false, Ordering::Relaxed) {
+            Reply::json(500, "")
+        } else {
+            Reply::json(200, "{}")
+        }
+    })
+    .await;
+    let target = &fx.shared.config.targets[0];
+    let (collect, changes) = tokio::join!(
+        biased;
+        fx.shared.collect_pages(Collect, target, 1, |_| false),
+        fx.shared.collect_pages(Changes, target, 1, |_| false),
+    );
+    assert!(matches!(collect, super::PageEnd::Completed));
+    assert!(matches!(changes, super::PageEnd::Completed));
+    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    let metrics = fx.metrics();
+    for task in ["collect", "changes"] {
+        assert!(metrics.contains(&format!(
+            r#"x_scans_total{{result="completed",task="{task}"}} 1"#
+        )));
+    }
+    for result in ["succeeded", "failed"] {
+        assert!(metrics.contains(&format!(
+            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} 1"#
+        )));
+        assert!(metrics.contains(&format!(
+            r#"x_attempts_total{{result="{result}",task="collect"}} 1"#
+        )));
+        assert!(metrics.contains(&format!(
+            r#"x_attempts_total{{result="{result}",task="changes"}} 0"#
+        )));
+    }
+    assert!(metrics.contains(r#"x_events_total{event="retried",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="recovered",task="collect"} 1"#));
+    assert_page_episodes(&metrics, 1, 0);
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 1"#));
+    let next = fx.shared.collect_pages(Changes, target, 1, |_| false).await;
+    assert!(matches!(next, super::PageEnd::Completed));
+    assert_eq!(fx.server.requests("/statuses").len(), 3);
+}
+
+#[tokio::test]
+async fn timeline_shared_500_does_not_borrow_the_waiters_retry_budget() {
+    let fx = Pipeline::new(false, |_| Reply::json(500, "")).await;
+    let target = &fx.shared.config.targets[0];
+    let cursor = Arc::<str>::default();
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let mut exhausted = 0;
+    let mut available = 5;
+    let pages: [_; 2] = tokio::join!(
+        biased;
+        fx.shared.timeline_page(Collect, target, &cursor, 1, deadline, &mut exhausted),
+        fx.shared.timeline_page(Changes, target, &cursor, 1, deadline, &mut available),
+    )
+    .into();
+    for page in pages {
+        std::assert_matches!(*page.expect_err("terminal 500"), SourceError::Status(500));
+    }
+    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_eq!(available, 5);
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="retried",task="changes"} 0"#));
+    assert_page_episodes(&metrics, 0, 1);
+}
+
+#[tokio::test]
+async fn timeline_distinct_cursors_and_accounts_do_not_join() {
+    let fx = Pipeline::new(false, |_| Reply::json(200, "{}")).await;
+    let target = &fx.shared.config.targets[0];
+    let other = Target {
+        x_user_id: "1234".to_owned(),
+        ..Target::default()
+    };
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
+    let a = Arc::<str>::from("a");
+    let b = Arc::<str>::from("b");
+    let (mut one, mut two, mut three) = (5, 5, 5);
+    let (first, second, third) = tokio::join!(
+        fx.shared
+            .timeline_page(Collect, target, &a, 1, deadline, &mut one),
+        fx.shared
+            .timeline_page(Changes, target, &b, 1, deadline, &mut two),
+        fx.shared
+            .timeline_page(Changes, &other, &a, 1, deadline, &mut three),
+    );
+    first.expect("first cursor");
+    second.expect("second cursor");
+    third.expect("other account");
+    assert_eq!(fx.server.requests("&cursor=a").len(), 2);
+    assert_eq!(fx.server.requests("&cursor=b").len(), 1);
+    assert_eq!(fx.server.requests("id:1234/statuses").len(), 1);
+}
+
+#[tokio::test]
+async fn timeline_cancelled_owner_releases_waiters_and_the_next_read_is_fresh() {
+    let observed = Arc::new(tokio::sync::Notify::new());
+    let signal = Arc::clone(&observed);
+    let first = AtomicBool::new(true);
+    let fx = Pipeline::new(false, move |_| {
+        if first.swap(false, Ordering::Relaxed) {
+            signal.notify_one();
+            Reply::json(200, "{}").delayed(REQUEST_TIMEOUT)
+        } else {
+            Reply::json(200, "{}")
+        }
+    })
+    .await;
+    let target = &fx.shared.config.targets[0];
+    let mut owner = Box::pin(fx.shared.collect_pages(Collect, target, 1, |_| false));
+    let waiter = fx.shared.collect_pages(Changes, target, 1, |_| false);
+    tokio::pin!(waiter);
+    tokio::select! {
+       biased;
+        _ = &mut owner => panic!("owner completed before cancellation"),
+        _ = &mut waiter => panic!("waiter completed before cancellation"),
+        _ = fx.shared.collect_pages(Changes, target, 1, |_| false) => panic!("extra waiter ended"),
+        () = observed.notified() => {}
+    }
+    let requests = fx.server.requests("/statuses");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "GET");
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 2"#));
+    assert!(metrics.contains(r#"x_events_total{event="cancelled",task="changes"} 0"#));
+    drop(owner);
+    let end = waiter.await;
+    assert!(matches!(
+        end,
+        super::PageEnd::SourceError(error) if matches!(*error, SourceError::Incomplete("page owner cancelled"))
+    ));
+    let metrics = fx.metrics();
+    assert_page_episodes(&metrics, 0, 0);
+    for (result, count) in [("cancelled", 1), ("succeeded", 0), ("failed", 0)] {
+        assert!(metrics.contains(&format!(
+            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+        )));
+        assert!(metrics.contains(&format!(
+            r#"x_attempts_total{{result="{result}",task="collect"}} {count}"#
+        )));
+        assert!(metrics.contains(&format!(
+            r#"x_attempts_total{{result="{result}",task="changes"}} 0"#
+        )));
+    }
+    let next = fx.shared.collect_pages(Changes, target, 1, |_| false).await;
+    assert!(matches!(next, super::PageEnd::Completed));
+    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"x_events_total{event="cancelled",task="collect"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_attempts_total{result="succeeded",task="changes"} 1"#));
 }
 
 #[tokio::test]
