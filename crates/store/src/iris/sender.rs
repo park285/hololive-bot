@@ -9,6 +9,7 @@ use iris_client::{
 };
 
 use crate::kakaoroom::{Catalog, RoomLister};
+use crate::kakaosender;
 
 #[cfg(test)]
 mod tests;
@@ -82,7 +83,7 @@ pub enum SendError {
     #[error("iris reply admission outcome unknown: admission response has no request id")]
     NoRequestId,
     #[error(transparent)]
-    Kakao(#[from] kakaobot::SendError),
+    Kakao(#[from] kakaosender::SendError),
 }
 
 impl SendError {
@@ -122,7 +123,7 @@ pub fn admitted_request_id(accepted: &ReplyAcceptedResponse) -> Result<String, S
 pub struct Sender<L> {
     client: Client,
     markdown_rooms: Option<Arc<Catalog<L>>>,
-    kakao: Option<kakaobot::Sender>,
+    kakao: Option<kakaosender::Sender>,
 }
 
 impl<L: RoomLister> Sender<L> {
@@ -135,7 +136,7 @@ impl<L: RoomLister> Sender<L> {
     }
 
     #[must_use]
-    pub fn with_kakao(mut self, kakao: Option<kakaobot::Sender>) -> Self {
+    pub fn with_kakao(mut self, kakao: Option<kakaosender::Sender>) -> Self {
         self.kakao = kakao;
         self
     }
@@ -181,8 +182,10 @@ impl<L: RoomLister> Sender<L> {
             .await?)
     }
 
-    fn kakao(&self) -> Result<&kakaobot::Sender, kakaobot::SendError> {
-        self.kakao.as_ref().ok_or(kakaobot::SendError::Unconfigured)
+    fn kakao(&self) -> Result<&kakaosender::Sender, kakaosender::SendError> {
+        self.kakao
+            .as_ref()
+            .ok_or(kakaosender::SendError::Unconfigured)
     }
 
     pub async fn reply_status(&self, request_id: &str) -> Result<ReplyStatusSnapshot, Error> {

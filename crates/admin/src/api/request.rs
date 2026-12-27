@@ -24,10 +24,7 @@ impl Call {
     }
 
     pub(super) fn json_media(&self) -> bool {
-        self.content_type
-            .as_deref()
-            .and_then(mediatype::essence)
-            .is_some_and(|media| media == "application/json")
+        self.content_type.as_deref().is_some_and(mediatype::is_json)
     }
 
     pub(super) fn body<T: DeserializeOwned>(&self) -> Body<T> {

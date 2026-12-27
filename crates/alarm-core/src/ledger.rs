@@ -7,6 +7,8 @@ use hololive_model::contracts::sourceobservation::sha256_hex;
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::keys;
+
 mod claim;
 mod fence;
 mod handoff;
@@ -23,7 +25,7 @@ mod upcoming;
 mod tests;
 
 pub use claim::{Claimed, Drained, Leased, Ready, Rejected};
-pub use fence::{Action, Miss, Reason, RowMiss};
+pub use fence::{Action, Checks, Miss, Reason, RowMiss};
 pub use handoff::HandoffClaim;
 pub use maintenance::{Backlog, RETENTION_LOCK_KEY, Retention, Swept};
 pub use publish::{
@@ -222,9 +224,9 @@ pub fn releasable(claim_keys: &[String]) -> Vec<String> {
         .map(|key| key.trim())
         .filter(|key| {
             [
-                hololive_alarm_youtube::keys::CLAIM,
-                hololive_alarm_youtube::keys::ROOM_TRANSITION,
-                hololive_alarm_youtube::keys::SCHEDULE_TRANSITION,
+                keys::CLAIM,
+                keys::ROOM_TRANSITION,
+                keys::SCHEDULE_TRANSITION,
             ]
             .iter()
             .any(|prefix| key.starts_with(prefix))

@@ -25,7 +25,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros"] }
 tokio-util.workspace = true
 tracing.workspace = true

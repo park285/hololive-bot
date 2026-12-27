@@ -5,7 +5,7 @@ use bytes::Bytes;
 use hololive_bot_commands::handlers::{
     ImageOptions, ListEntry, ListReply, ReplySink, SendError, TextFile,
 };
-use hololive_shared::kakaobot::{cap_outputs, push_text};
+use hololive_store::kakaosender::{cap_outputs, push_text};
 use hololive_store::template::Format;
 use kakaotalk_bot::model::limits::{MAX_CAROUSEL_ITEMS, MAX_LIST_CARD_ITEMS, MAX_OUTPUTS};
 use kakaotalk_bot::model::{

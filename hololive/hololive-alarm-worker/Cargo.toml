@@ -16,7 +16,7 @@ hololive-alarm-dispatch.workspace = true
 hololive-alarm-checker.workspace = true
 hololive-alarm-sources.workspace = true
 hololive-db.workspace = true
-hololive-store.workspace = true
+hololive-store = { workspace = true, features = ["sender", "templates"] }
 hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 hololive-http.workspace = true
@@ -39,7 +39,6 @@ templates-sqlite.workspace = true
 hololive-alarm-dispatch = { workspace = true, features = ["test-support"] }
 hololive-valkey = { workspace = true, features = ["test-support"] }
 bytes.workspace = true
-hololive-alarm-youtube = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 http-body-util.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }

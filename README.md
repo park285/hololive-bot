@@ -82,6 +82,14 @@ bash scripts/ci/rust-gate.sh
 
 `rust-gate.sh`는 `cargo fmt --check`, 패키지별 기본 기능과 전체 기능의 `cargo clippy --all-targets --locked -- -D warnings`, 일회용 PostgreSQL·Valkey를 사용하는 `cargo test --locked --workspace --exclude hololive-scripttest`를 차례로 실행합니다. 패키지 목록은 `jq`로 Cargo metadata에서 읽습니다. `RUST_GATE_PACKAGES="hololive-api hololive-shared"`처럼 crate를 고를 수 있습니다. DB가 필요한 시험은 이 스크립트 밖에서 `HOLOLIVE_TEST_POSTGRES_URL is required`로 실패합니다.
 
+공통 패키지는 필요한 기능을 명시해 빌드합니다. 단독 검사에서도 관련 시험이 빠지지 않도록 Rust 게이트는 선택한 패키지에 맞춰 아래 기능을 켭니다.
+
+| 패키지 | 시험에서 켜는 기능 |
+| --- | --- |
+| `hololive-shared` | `iris` |
+| `hololive-store` | `sender`(Iris 포함), `templates` |
+| `hololive-collector-core` | `helper-process`, `provider-http` |
+
 * 아키텍처 가드레일 정적 검사:
   ```bash
   ./scripts/architecture/ci-boundary-gate.sh

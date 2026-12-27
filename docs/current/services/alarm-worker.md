@@ -264,13 +264,13 @@ SENT/QUARANTINED 및 진행 중인 SENDING 증거를 우선하며, 만료로 unk
 
 YouTube 부모 집계는 READ COMMITTED transaction에서 부모를 ID 오름차순 `FOR NO KEY UPDATE`로 잠근 뒤 **다음 statement**의 snapshot으로 자식을 집계합니다.
 Project·ProjectPending이 같은 순서를 쓰며, revive/발송 완료 transaction은 commit 뒤 별도로 Project합니다.
-handoff 실패 정산만 같은 잠금 문장을 자식 잠금 전에, 같은 집계 문장을 전이 뒤 자기 트랜잭션 끝에서 실행해(부모 재잠금 없음) 자식 전이와 함께 commit하거나 되돌립니다.
+handoff 정산은 세 경로 모두 자식보다 부모를 먼저 잠급니다. 실패 정산은 자식 전이 뒤 같은 트랜잭션에서 부모를 다시 잠그지 않고 집계까지 마친 후 함께 커밋하거나 되돌립니다.
 집계는 자식 행을 잠그지 않습니다.
 상태 우선순위·`sent_at`/`terminal_at`·no-op UPDATE 억제·SENT ledger와 immutable request는 유지하며, 집계 snapshot 이후 확정된 자식은 그 변경의 후속 Project가 반영합니다.
 
 ### 카카오톡 공식 봇 방
 
-`kakao:`로 시작하는 방은 `Sender::send`(`crates/store/src/iris/sender.rs`)가 Iris 대신 공식 봇 `send_message`(`hololive/hololive-shared/src/kakaobot.rs`)로 보냅니다.
+`kakao:`로 시작하는 방은 `Sender::send`(`crates/store/src/iris/sender.rs`)가 Iris 대신 공식 봇 `send_message`(`crates/store/src/kakaosender.rs`)로 보냅니다. 방 ID와 저장된 발송 영수증 형식은 `hololive/hololive-shared/src/kakaobot.rs`가 관리합니다.
 기념일·X Spaces·이벤트 등급 알림의 서식은 `text` 변형이고, 본문은 말풍선 1000자 단위로 최대 3개까지 나뉘며 넘치면 `(이하 생략)`을 붙입니다.
 전체보기 패딩이 있으면 머리 줄을 500자로 채워 접습니다.
 dedupe·묶음·세대·격리 규칙은 Iris 방과 같은 원장을 씁니다.

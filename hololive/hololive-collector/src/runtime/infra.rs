@@ -13,7 +13,7 @@ use hololive_collector_youtubejs::{
 use hololive_db::database::{self, DatabaseError, RuntimePool};
 use hololive_db::postgres::Pool;
 use hololive_model::contracts::sourceobservation::Provider;
-use hololive_shared::failure::{Context, Failure};
+use hololive_shared::failure::{Context, Failure, render};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::config::{Config, RuntimeConfig};
@@ -52,33 +52,35 @@ impl Infrastructure {
         env: &Env,
         wait: &DatabaseWait,
     ) -> Result<Self, Failure> {
+        let (holodex, official) = provider_clients(config)?;
         let pool = open_database(config, env, wait).await?;
         let collector = &config.collector;
-        let (helper, rpc, rpc_metrics) = match start_helper(collector).await {
+        let (helper, rpc, rpc_metrics) = match start_helper(collector, wait.deadline).await {
             Ok(started) => started,
             Err(error) => {
-                pool.close();
-                return Err(error);
+                return Err(with_cleanup(error, close_pool(&pool, wait.deadline).await));
             }
         };
-        let partial = Partial { pool, helper };
-        let clients = match provider_clients(config) {
-            Ok(clients) => clients,
-            Err(error) => return Err(partial.abandon(error, wait.deadline).await),
-        };
-        let event_grade = match open_event_grade(&partial.pool, collector).await {
-            Ok(event_grade) => event_grade,
-            Err(error) => return Err(partial.abandon(error, wait.deadline).await),
-        };
-        Ok(Self {
-            pool: partial.pool,
-            helper: partial.helper,
+        let mut infra = Self {
+            pool,
+            helper,
             rpc,
             rpc_metrics,
-            holodex: clients.0,
-            official: clients.1,
-            event_grade,
-        })
+            holodex,
+            official,
+            event_grade: None,
+        };
+        match open_event_grade(&infra.pool, collector, wait.deadline).await {
+            Ok(event_grade) => {
+                infra.event_grade = event_grade;
+                Ok(infra)
+            }
+            Err(error) => Err(infra.abandon(error, wait.deadline).await),
+        }
+    }
+
+    pub(crate) async fn abandon(&self, error: Failure, deadline: Instant) -> Failure {
+        with_cleanup(error, self.close(deadline).await)
     }
 
     pub async fn close(&self, deadline: Instant) -> Result<(), Failure> {
@@ -90,14 +92,12 @@ impl Infrastructure {
                 .err()
         };
         let event_grade = async {
-            match &self.event_grade {
-                Some(event_grade) => event_grade
-                    .close_before(deadline)
-                    .await
-                    .context("close event grade helper")
-                    .err(),
-                None => None,
-            }
+            self.event_grade
+                .as_ref()?
+                .close_before(deadline)
+                .await
+                .context("close event grade helper")
+                .err()
         };
         let pool = async { close_pool(&self.pool, deadline).await.err() };
         let closed = <[Option<Failure>; 3]>::from(tokio::join!(helper, event_grade, pool));
@@ -105,23 +105,10 @@ impl Infrastructure {
     }
 }
 
-struct Partial {
-    pool: Pool,
-    helper: Arc<Helper>,
-}
-
-impl Partial {
-    async fn abandon(self, error: Failure, deadline: Instant) -> Failure {
-        let cleanup = [
-            self.helper
-                .close()
-                .await
-                .context("close youtube.js helper")
-                .err(),
-            close_pool(&self.pool, deadline).await.err(),
-        ];
-        Failure::join(std::iter::once(error).chain(cleanup.into_iter().flatten()))
-            .unwrap_or_else(|| Failure::new("build collector infra"))
+fn with_cleanup(error: Failure, cleanup: Result<(), Failure>) -> Failure {
+    match cleanup {
+        Ok(()) => error,
+        Err(cleanup) => error.with_note(render(&cleanup)),
     }
 }
 
@@ -149,15 +136,25 @@ pub async fn open_database(
             "database startup wait requires a deadline of at most 90s",
         ));
     }
+    let expired = || Failure::new("initialize collector database: startup deadline exceeded");
     loop {
+        if Instant::now() >= wait.deadline {
+            return Err(expired());
+        }
         let opened = timeout_at(
             wait.deadline,
             database::open_runtime(&config.postgres, DATABASE_POOL, env),
         )
         .await
-        .map_err(|_| Failure::new("initialize collector database: startup deadline exceeded"))?;
+        .map_err(|_| expired())?;
         let error = match opened {
-            Ok(pool) => return Ok(pool),
+            Ok(pool) if Instant::now() < wait.deadline => return Ok(pool),
+            Ok(pool) => {
+                return Err(with_cleanup(
+                    expired(),
+                    close_pool(&pool, wait.deadline).await,
+                ));
+            }
             Err(error) if wait.enabled && timed_out(&error) => error,
             Err(error) => return Err(Failure::wrap("initialize collector database", error)),
         };
@@ -174,6 +171,12 @@ pub async fn open_database(
             ));
         }
         sleep_until(retry).await;
+        if Instant::now() >= wait.deadline {
+            return Err(Failure::wrap(
+                "initialize collector database: startup deadline exceeded",
+                error,
+            ));
+        }
     }
 }
 
@@ -183,7 +186,10 @@ const fn timed_out(error: &DatabaseError) -> bool {
 
 type Started = (Arc<Helper>, Arc<Rpc>, Arc<RpcMetrics>);
 
-pub async fn start_helper(collector: &Config) -> Result<Started, Failure> {
+pub(super) async fn start_helper(
+    collector: &Config,
+    deadline: Instant,
+) -> Result<Started, Failure> {
     let limits = &collector.limits;
     let max_inflight = u16::try_from(collector.policy.youtubejs_max_inflight)
         .map_err(|_| Failure::new("youtube.js max inflight exceeds the helper limit"))?;
@@ -200,9 +206,16 @@ pub async fn start_helper(collector: &Config) -> Result<Started, Failure> {
         max_inflight,
         limiter: Some(Arc::new(RateLimiter::new(limits.request_interval))),
     };
-    let (helper, rpc) = Helper::start(&config)
+    let (helper, rpc) = Helper::start_before(&config, deadline)
         .await
-        .map_err(|error| Failure::new(error.to_string()))?;
+        .map_err(|error| {
+            let (cause, cleanup) = error.into_parts();
+            let failure = Failure::wrap("start youtube.js helper", cause);
+            match cleanup {
+                Some(cleanup) => failure.with_note(format!("cleanup: {cleanup}")),
+                None => failure,
+            }
+        })?;
     let metrics = RpcMetrics::new(limits.request_interval);
     let rpc = rpc.with_metrics(Arc::clone(&metrics));
     Ok((Arc::new(helper), Arc::new(rpc), metrics))
@@ -256,17 +269,25 @@ fn provider_clients(config: &RuntimeConfig) -> Result<Clients, Failure> {
 async fn open_event_grade(
     pool: &Pool,
     collector: &Config,
+    deadline: Instant,
 ) -> Result<Option<Arc<eventgrade::Helper>>, Failure> {
     if !collector.policy.event_grade_enabled {
         return Ok(None);
     }
-    eventgrade::verify_session(pool)
+    if Instant::now() >= deadline {
+        return Err(Failure::new(
+            "verify event grade session: startup deadline exceeded",
+        ));
+    }
+    timeout_at(deadline, eventgrade::verify_session(pool))
         .await
+        .context("verify event grade session: startup deadline exceeded")?
         .context("verify event grade session")?;
-    let helper = eventgrade::Helper::open(
+    let helper = eventgrade::Helper::open_before(
         Path::new(&collector.limits.youtubejs_node_path),
         Path::new(EVENT_GRADE_SCRIPT),
         Path::new(&collector.limits.event_grade_secret_file),
+        deadline,
     )
     .await
     .context("open event grade helper")?;

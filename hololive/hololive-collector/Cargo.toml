@@ -11,7 +11,7 @@ name = "hololive_collector"
 path = "src/lib.rs"
 
 [dependencies]
-hololive-collector-core.workspace = true
+hololive-collector-core = { workspace = true, features = ["provider-http"] }
 hololive-collector-youtubejs.workspace = true
 hololive-collector-providers.workspace = true
 hololive-collector-lease.workspace = true
@@ -29,7 +29,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -41,7 +41,8 @@ hololive-collector-youtubejs = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 
 [lints]
 workspace = true

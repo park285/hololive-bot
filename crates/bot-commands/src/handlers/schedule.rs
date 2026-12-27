@@ -191,7 +191,7 @@ impl<S: StreamProvider, C: CollabMembersReader, L: MemberLookup> ScheduleHandler
             return Err(ctx.report_failure(ErrorKey::ScheduleQueryFailed).await);
         };
         let empty = HashMap::new();
-        let members = data
+        let members: Vec<MemberStreams> = data
             .active
             .into_iter()
             .map(|(name, items)| MemberStreams {

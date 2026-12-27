@@ -10,29 +10,31 @@ publish.workspace = true
 name = "hololive_shared"
 path = "src/lib.rs"
 
+[features]
+iris = ["dep:iris-client", "dep:percent-encoding", "dep:rustix"]
+
 [dependencies]
 aws-lc-rs.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 logging.workspace = true
-percent-encoding.workspace = true
+percent-encoding = { workspace = true, optional = true }
 http.workspace = true
-iris-client.workspace = true
+iris-client = { workspace = true, optional = true }
 icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
-kakaotalk-bot.workspace = true
 regex.workspace = true
 ryu.workspace = true
-rustix = { workspace = true, features = ["net", "param", "process"] }
+rustix = { workspace = true, optional = true, features = ["process"] }
 rustls-platform-verifier.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 thiserror.workspace = true
-time = { workspace = true, features = ["macros", "parsing"] }
+time.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
@@ -43,8 +45,9 @@ zeroize.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
 hyper-util.workspace = true
-iris-client = { workspace = true, features = ["test-support"] }
+rustix = { workspace = true, features = ["process"] }
 tempfile.workspace = true
+time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

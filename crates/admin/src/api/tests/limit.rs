@@ -155,6 +155,8 @@ async fn limiter_failure_fails_closed_and_counts() {
         serde_json::json!({"error": "rate limit unavailable"})
     );
     assert_eq!(answer.header("x-ratelimit-limit"), "");
+    assert_eq!(answer.header("retry-after"), "1");
+    assert_eq!(limiter.calls.load(Ordering::SeqCst), 1);
     let mut families = Families::default();
     harness.rate_limit.export(&mut families);
     let text = String::from_utf8(families.render()).expect("utf8");

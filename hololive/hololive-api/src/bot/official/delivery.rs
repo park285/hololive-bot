@@ -1,4 +1,4 @@
-use hololive_shared::kakaobot;
+use hololive_store::kakaosender;
 use kakaotalk_bot_runtime::{CallbackPermit, DeliveryOutcome, Sender};
 use serde::Deserialize;
 
@@ -37,44 +37,50 @@ async fn reply_callback(sender: &Sender, reply: CallbackReply) -> Delivery {
     let attempt = sender
         .reply(CallbackPermit::from_token(token), &reply.response)
         .await;
-    classify(&attempt.outcome)
+    classify_for("callback", &attempt.outcome)
 }
 
 async fn push(sender: &Sender, room_id: &str, reply: &PushReply) -> Delivery {
-    match kakaobot::group_key(room_id) {
-        Ok(key) => classify(&sender.send_message(&key, &reply.response).await),
+    match kakaosender::group_key(room_id) {
+        Ok(key) => classify_for("push", &sender.send_message(&key, &reply.response).await),
         Err(error) => Delivery::Failed(format!("kakao push room is invalid: {error}")),
     }
 }
 
 pub fn classify(outcome: &DeliveryOutcome) -> Delivery {
+    classify_for("official", outcome)
+}
+
+fn classify_for(route: &'static str, outcome: &DeliveryOutcome) -> Delivery {
     match outcome {
-        DeliveryOutcome::AllSent(_) => Delivery::Delivered,
+        DeliveryOutcome::AllSent(receipt) if receipt.sent > 0 => Delivery::Delivered,
         DeliveryOutcome::PartialSuccess(receipt) => Delivery::Failed(format!(
-            "kakao callback partially delivered sent={} total={}",
+            "kakao {route} partially delivered sent={} total={}",
             receipt.sent, receipt.total
         )),
-        DeliveryOutcome::AllFailed(receipt) => Delivery::Failed(format!(
-            "kakao callback delivered nothing sent={} total={}",
-            receipt.sent, receipt.total
-        )),
+        DeliveryOutcome::AllSent(receipt) | DeliveryOutcome::AllFailed(receipt) => {
+            Delivery::Failed(format!(
+                "kakao {route} delivered nothing sent={} total={}",
+                receipt.sent, receipt.total
+            ))
+        }
         DeliveryOutcome::NotSent { detail } => {
-            Delivery::NotSent(format!("kakao callback not sent: {detail}"))
+            Delivery::NotSent(format!("kakao {route} not sent: {detail}"))
         }
         DeliveryOutcome::Rejected(error) => Delivery::Failed(format!(
-            "kakao callback rejected status={} code={}",
+            "kakao {route} rejected status={} code={}",
             error.status.as_u16(),
             error.code
         )),
         DeliveryOutcome::OutcomeUnknown(error) => {
-            Delivery::Unknown(format!("kakao callback outcome unknown: {error}"))
+            Delivery::Unknown(format!("kakao {route} outcome unknown: {error}"))
         }
         DeliveryOutcome::TokenExpired { .. } => {
-            Delivery::Failed("kakao callback token expired".to_owned())
+            Delivery::Failed(format!("kakao {route} token expired"))
         }
         DeliveryOutcome::TokenUnavailable { state } => {
-            Delivery::Failed(format!("kakao callback token unavailable state={state:?}"))
+            Delivery::Failed(format!("kakao {route} token unavailable state={state:?}"))
         }
-        _ => Delivery::Unknown("kakao callback outcome is not recognized".to_owned()),
+        _ => Delivery::Unknown(format!("kakao {route} outcome is not recognized")),
     }
 }

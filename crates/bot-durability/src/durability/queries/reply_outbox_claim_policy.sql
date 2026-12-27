@@ -7,6 +7,7 @@ SELECT {{safety_expired}}, {{official_unconfirmed}},
                 AND NOT EXISTS (SELECT 1 FROM bot_reply_outbox_media WHERE outbox_id = candidate.id)
            THEN 0
        END,
-       payload, coalesce(migrated_media_hash, payload_hash)
+       payload, coalesce(migrated_media_hash, payload_hash),
+       instr(candidate.room_id, ?5) = 1
 FROM bot_reply_outbox AS candidate
 WHERE candidate.id = ?6

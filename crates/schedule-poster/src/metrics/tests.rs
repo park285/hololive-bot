@@ -50,6 +50,9 @@ fn every_label_value_is_exposed_before_the_first_event() {
         "hololive_schedule_poster_change_last_completed_timestamp_seconds 0",
         "# HELP hololive_schedule_poster_x_pages_total Schedule poster X timeline page fetches per target channel by result.",
         "# TYPE hololive_schedule_poster_x_pages_total counter",
+        "# TYPE hololive_schedule_poster_x_page_episodes_total counter",
+        r#"hololive_schedule_poster_x_page_episodes_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 0"#,
+        r#"hololive_schedule_poster_x_page_episodes_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 0"#,
         r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 0"#,
         r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 0"#,
         r#"hololive_schedule_poster_x_pages_total{channel_id="UCxxxxxxxxxxxxxxxxxxxxxx",result="succeeded"} 0"#,
@@ -61,6 +64,36 @@ fn every_label_value_is_exposed_before_the_first_event() {
         );
     }
     assert!(!text.contains("UCyyyyyyyyyyyyyyyyyyyyyy"), "{text}");
+}
+
+#[test]
+fn accounts_sharing_a_channel_export_one_combined_sample_per_result() {
+    let mut targets = targets();
+    targets.push(Target {
+        channel_id: SOPHIA.to_owned(),
+        x_user_id: "2000".to_owned(),
+        ..Target::default()
+    });
+    let metrics = Metrics::new(&targets);
+    for target in &targets {
+        metrics.x_page(&target.channel_id, XPage::Failed);
+        metrics.page_episode(&target.channel_id, false);
+    }
+    let text = rendered(&metrics);
+    for (metric, result, count) in [
+        ("x_pages", "failed", "2"),
+        ("x_pages", "succeeded", "0"),
+        ("x_pages", "cancelled", "0"),
+        ("x_page_episodes", "failed", "2"),
+        ("x_page_episodes", "succeeded", "0"),
+    ] {
+        let series = format!(
+            r#"hololive_schedule_poster_{metric}_total{{channel_id="{SOPHIA}",result="{result}"}} "#
+        );
+        let mut samples = text.lines().filter_map(|line| line.strip_prefix(&series));
+        assert_eq!(samples.next(), Some(count), "{series}");
+        assert_eq!(samples.next(), None, "{series}");
+    }
 }
 
 #[test]

@@ -289,10 +289,11 @@ native issuer는 `RootDirectory`·`DynamicUser`·`PrivateNetwork`·`AF_UNIX`로,
   native 배포/복원은 45회/2초 간격의 bounded health 관측 뒤 collector를 시작합니다.
   완료 검사에서 collector는 `NRestarts=0`, issuer는 정상 종료와 현재 세대의 health를 확인합니다.
   관측은 PO 발급이나 upstream 요청을 만들지 않으며 sandbox·자원 제한을 완화하지 않습니다.
-- PostgreSQL 최초 pool Ping은 5초입니다(`hololive-shared`의 `PING_TIMEOUT`).
+- PostgreSQL 최초 pool Ping은 5초입니다(`hololive-db`의 `PING_TIMEOUT`).
   `postgres::Pool`은 이 값을 초기 Ping뿐 아니라 pool 수명 동안의 새 연결 생성(`connect_timeout`·pool `create`) 제한에도 쓰므로 이 값 자체를 늘리지 않습니다.
   native unit의 `--wait-for-database`는 초기 pool Ping 시한 만료만 실패 pool 정리 후 5초 간격으로 재시도합니다.
-  전체 Build 기한은 helper 준비까지 합해 최대 90초이며 DB가 이를 소진해도 별도 시간을 더 주지 않습니다.
+  수집을 켜면 Holodex와 공식 일정 주소를 검사한 뒤 DB와 헬퍼를 시작합니다. DB 연결부터 헬퍼 준비, HTTP 서버 바인딩, 기동 실패 시 정리까지 같은 기한을 사용합니다. 기한이 지난 뒤 준비가 끝나도 작업을 시작하지 않습니다.
+  바인딩이나 이벤트 등급 세션 검사에 실패하면 남은 시간 안에 DB와 헬퍼를 함께 정리합니다. 로그에서 최초 오류와 헬퍼 종료 상태를 함께 확인하십시오. `CLEANUP_TIMED_OUT`은 기한 안에 정리를 확인하지 못했다는 뜻입니다.
   인증·TLS·설정 오류와 취소는 즉시 실패하고, 기한 안에 DB가 준비되지 않으면 기존 실패·재시작 경로로 종료합니다.
   인자를 주지 않는 실행 방식은 단일 시도이며 업무 획득·쿼리·운영 재접속·업무 재시도·접속 수·역할·TLS 검증은 변하지 않습니다.
   `collector_database_startup_wait` 로그는 고정된 `reason=connection_deadline`만 추가하며 원본 오류·DSN·credential은 추가하지 않습니다.

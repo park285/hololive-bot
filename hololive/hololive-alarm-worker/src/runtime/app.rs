@@ -9,7 +9,6 @@ use hololive_alarm_core::config::RuntimeConfig;
 use hololive_alarm_core::ledger::{self, Publisher};
 use hololive_alarm_sources::eventgrade;
 use hololive_alarm_sources::subscription::{self, Subscriptions};
-use hololive_alarm_youtube::kv::ValkeyKv;
 use hololive_alarm_youtube::youtube::engine::{self, Engine};
 use hololive_db::postgres::Pool;
 use hololive_http::exposition::{Gather, Sources};
@@ -17,10 +16,10 @@ use hololive_http::httpserver::{Bound, Extra, Metrics, Router, Running, RuntimeR
 use hololive_http::readiness::{Identity, Probe, postgres_check, responder, valkey_check};
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use hololive_shared::kakaobot;
 use hololive_shared::lifecycle::{self, Options, Reporter};
 use hololive_shared::metrics::Metric;
 use hololive_store::kakaoroom::Catalog;
+use hololive_store::kakaosender;
 use hololive_store::template::Renderer;
 use hololive_valkey::Valkey;
 use tokio::sync::{Notify, watch};
@@ -31,6 +30,7 @@ use workercontract::Registry;
 use super::egress::{self, Deps};
 use super::infra::{DATABASE_POOL, Infrastructure, close_pool, instance_id};
 use super::runners::{Assembly, Group, Runner};
+use super::valkey::ValkeyKv;
 use super::workers::{self, Instruments};
 
 pub const RUNTIME_NAME: &str = "alarm-worker";
@@ -120,7 +120,7 @@ fn deps<'a>(
     pool: Pool,
     valkey: &Valkey,
     iris: iris_client::Client,
-    kakao: Option<kakaobot::Sender>,
+    kakao: Option<kakaosender::Sender>,
 ) -> Deps<'a> {
     let wake = Arc::new(Notify::new());
     Deps {

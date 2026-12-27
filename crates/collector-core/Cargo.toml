@@ -7,36 +7,58 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+helper-process = [
+    "dep:bytes",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:rustix",
+    "dep:tokio-util",
+    "dep:uuid",
+    "tokio/macros",
+    "tokio/net",
+    "tokio/process",
+]
+provider-http = [
+    "dep:bytes",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:httputil",
+    "dep:hyper",
+    "dep:reqwest",
+    "dep:rustls",
+]
 test-support = ["dep:serde_json"]
 
 [dependencies]
-bytes.workspace = true
+bytes = { workspace = true, optional = true }
 hololive-db.workspace = true
 hololive-model.workspace = true
 hololive-shared.workspace = true
-http-body-util.workspace = true
-http.workspace = true
+http-body-util = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
 httpdate.workspace = true
-httputil.workspace = true
-hyper = { workspace = true, features = ["client", "http1"] }
-hyper-util.workspace = true
+httputil = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, optional = true }
 logging.workspace = true
-reqwest.workspace = true
-rustix = { workspace = true, features = ["fs", "process"] }
-rustls.workspace = true
+reqwest = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true, features = ["process"] }
+rustls = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal"] }
-tokio-util.workspace = true
-uuid.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 flate2.workspace = true
 rcgen.workspace = true
-serde_json = { workspace = true, features = ["raw_value"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net"] }
 
 [lints]
 workspace = true

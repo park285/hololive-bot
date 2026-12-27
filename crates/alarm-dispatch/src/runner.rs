@@ -2,11 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_alarm_core::config::AlarmDispatchPolicy;
+use hololive_alarm_core::kv::Kv;
 use hololive_alarm_core::ledger::{
     self, Admitted, Claim, Draft, Drained, Failure, Miss, Reason, Requeue, Route, SendRequest,
     StoredError, Terminal, Unreleased, Worker,
 };
-use hololive_alarm_youtube::kv::Kv;
 use thiserror::Error;
 
 use hololive_shared::kakaobot;

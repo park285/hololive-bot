@@ -5,7 +5,7 @@ use std::time::Duration;
 use hololive_holodex::Limiter;
 use hololive_http::httpserver::Reply;
 use hololive_shared::metrics::{Families, Metric};
-use hololive_valkey::{SlidingWindow, Valkey};
+use hololive_valkey::{Error as ValkeyError, SlidingWindow, Valkey};
 use http::{HeaderValue, StatusCode};
 
 use super::reply;
@@ -39,7 +39,7 @@ pub struct RateLimit {
 
 impl RateLimit {
     pub fn sliding(valkey: &Valkey) -> Self {
-        Self::new(Arc::new(SlidingWindow::new(valkey, PREFIX)))
+        Self::new(Arc::new(SlidingWindow::recovering(valkey, PREFIX)))
     }
 
     pub(super) fn new(limiter: Arc<dyn Limiter>) -> Self {
@@ -60,12 +60,18 @@ impl RateLimit {
         let decision = match self.limiter.allow(ip, LIMIT, WINDOW).await {
             Ok(decision) => decision,
             Err(error) => {
-                tracing::warn!(ip, %error, "api_rate_limit_check_failed");
+                let cause = error
+                    .0
+                    .downcast_ref::<ValkeyError>()
+                    .map_or("coordination", ValkeyError::category);
+                tracing::warn!(cause, "api_rate_limit_check_failed");
                 self.failures.fetch_add(1, Ordering::Relaxed);
-                return Err(reply::error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "rate limit unavailable",
-                ));
+                let mut unavailable =
+                    reply::error(StatusCode::SERVICE_UNAVAILABLE, "rate limit unavailable");
+                unavailable
+                    .headers_mut()
+                    .insert("retry-after", HeaderValue::from_static("1"));
+                return Err(unavailable);
             }
         };
         let quota = Quota {

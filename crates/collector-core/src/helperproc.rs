@@ -114,11 +114,25 @@ pub struct Process {
     pidfd: OwnedFd,
     exited: CancellationToken,
     status: Arc<OnceLock<io::Result<ExitStatus>>>,
+    term: OnceLock<SignalAttempt>,
+    kill: OnceLock<SignalAttempt>,
+}
+
+#[derive(Debug)]
+struct SignalAttempt {
+    at: Instant,
+    grace: Duration,
+    error: Option<Errno>,
+}
+
+impl SignalAttempt {
+    fn remaining(&self) -> Duration {
+        self.grace.saturating_sub(self.at.elapsed())
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Stopped {
-    pub signal_failures: Vec<Errno>,
     pub forced: bool,
     pub reap_timed_out: bool,
 }
@@ -144,11 +158,15 @@ impl Process {
             pidfd,
             exited,
             status,
+            term: OnceLock::new(),
+            kill: OnceLock::new(),
         })
     }
 
     pub fn signal(&self, signal: Signal) -> Result<(), Errno> {
-        if self.exited() {
+        if self.exited()
+            || (signal == Signal::KILL && self.kill.get().is_some_and(|kill| kill.error.is_none()))
+        {
             return Ok(());
         }
         match pidfd_send_signal(&self.pidfd, signal) {
@@ -169,19 +187,43 @@ impl Process {
         self.status.get()
     }
 
-    pub async fn stop(&self, grace: Duration) -> Stopped {
-        let mut stopped = Stopped::default();
-        stopped
-            .signal_failures
-            .extend(self.signal(Signal::TERM).err());
-        if timeout(grace, self.done()).await.is_err() {
-            stopped.forced = true;
-            stopped
-                .signal_failures
-                .extend(self.signal(Signal::KILL).err());
-            stopped.reap_timed_out = timeout(REAP_GRACE, self.done()).await.is_err();
+    pub fn forced(&self) -> bool {
+        self.kill.get().is_some()
+    }
+
+    pub fn signal_failures(&self) -> impl Iterator<Item = Errno> {
+        [self.term.get(), self.kill.get()]
+            .into_iter()
+            .filter_map(|attempt| attempt?.error)
+    }
+
+    fn attempt(&self, signal: Signal, grace: Duration) -> SignalAttempt {
+        SignalAttempt {
+            at: Instant::now(),
+            grace,
+            error: self.signal(signal).err(),
         }
-        stopped
+    }
+
+    pub async fn stop(&self, grace: Duration) -> Stopped {
+        let term = self.term.get_or_init(|| self.attempt(Signal::TERM, grace));
+        let remaining = term.remaining().min(grace);
+        if !self.forced()
+            && !self.exited()
+            && (remaining.is_zero() || timeout(remaining, self.done()).await.is_err())
+        {
+            self.kill
+                .get_or_init(|| self.attempt(Signal::KILL, REAP_GRACE));
+        }
+        let kill = self.kill.get();
+        let reap_timed_out = match kill {
+            Some(attempt) => timeout(attempt.remaining(), self.done()).await.is_err(),
+            None => false,
+        };
+        Stopped {
+            forced: kill.is_some(),
+            reap_timed_out,
+        }
     }
 }
 

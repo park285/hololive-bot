@@ -1,6 +1,12 @@
+#[cfg(feature = "iris")]
 pub mod iris;
+#[cfg(feature = "iris")]
 pub mod kakaoroom;
+#[cfg(feature = "sender")]
+pub mod kakaosender;
 pub mod member;
+#[cfg(feature = "templates")]
 pub mod messagestrings;
+#[cfg(feature = "templates")]
 pub mod template;
 pub mod xspaces;

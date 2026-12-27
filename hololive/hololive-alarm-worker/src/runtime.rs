@@ -2,6 +2,7 @@ pub mod app;
 mod egress;
 pub mod infra;
 mod runners;
+mod valkey;
 mod workers;
 
 #[cfg(test)]

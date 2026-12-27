@@ -5,8 +5,8 @@ use super::outbox::{row_status, settlement};
 use crate::durability::error::{Changed, TxError};
 use crate::durability::outbox::reclaim;
 use crate::durability::{
-    ManualReviewOutcome, OperatorDecision, ReplyInsertOutcome, ReplyOutboxReclaim,
-    ReplyOutboxSettlement, SubmitStatus,
+    IrisAvailability, ManualReviewOutcome, OperatorDecision, ReplyInsertOutcome,
+    ReplyOutboxReclaim, ReplyOutboxSettlement, SubmitStatus,
 };
 
 const HORIZON_MS: i64 = 144 * 3_600_000;
@@ -192,7 +192,9 @@ async fn an_ignored_safety_review_does_not_report_queue_progress() {
         )
         .await;
     assert!(matches!(
-        outbox.claim_step("owner", LEASE).await,
+        outbox
+            .claim_step("owner", LEASE, || IrisAvailability::Ready)
+            .await,
         Err(crate::durability::Error::Database(_))
     ));
     let (status, payload, _) = row_status(&fixture, claim.id).await;

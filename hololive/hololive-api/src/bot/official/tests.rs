@@ -65,6 +65,21 @@ async fn published_images_expire_seven_days_after_their_last_use() {
 }
 
 #[test]
+fn all_failed_receipt_keeps_counts_without_assuming_a_callback() {
+    let receipt = kakaotalk_bot::wire::decode_send_response(
+        http::StatusCode::OK,
+        br#"{"totalCount":2,"sendCount":0,"errorCount":2}"#,
+    )
+    .expect("valid failure receipt");
+    let outcome = kakaotalk_bot_runtime::DeliveryOutcome::from_receipt(receipt);
+    let super::Delivery::Failed(reason) = super::classify(&outcome) else {
+        panic!("expected terminal failure for {receipt:?}");
+    };
+    assert!(reason.contains("sent=0 total=2"), "{reason}");
+    assert!(!reason.contains("callback"), "{reason}");
+}
+
+#[test]
 fn addressed_text_runs_commands_with_or_without_prefix() {
     let adapter = Adapter::new("!");
     assert!(matches!(

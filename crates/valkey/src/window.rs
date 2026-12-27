@@ -3,17 +3,23 @@ use std::time::{Duration, SystemTime};
 
 use hololive_shared::coordination::{CoordinationFuture, Decision, Limiter};
 use redis::aio::ConnectionManager;
+use redis::{ErrorKind, RedisError, RedisResult, ServerErrorKind};
 
-use super::{CachedScript, Error, Valkey, command, unix_millis};
+use super::{CachedScript, Error, RESPONSE_TIMEOUT, Valkey, command, unix_millis};
+
+#[cfg(test)]
+mod tests;
 
 static ALLOW: CachedScript = CachedScript::new(include_str!("scripts/sliding_window.lua"));
 const DEFAULT_PREFIX: &str = "ratelimit:sliding";
+const LOADING_BACKOFF: Duration = Duration::from_millis(100);
 
 pub struct SlidingWindow {
     connection: ConnectionManager,
     prefix: String,
     instance: String,
     sequence: AtomicU64,
+    recovery: bool,
 }
 
 impl SlidingWindow {
@@ -28,6 +34,14 @@ impl SlidingWindow {
             prefix: prefix.to_owned(),
             instance: uuid::Uuid::new_v4().to_string(),
             sequence: AtomicU64::new(0),
+            recovery: false,
+        }
+    }
+
+    pub fn recovering(valkey: &Valkey, prefix: &str) -> Self {
+        Self {
+            recovery: true,
+            ..Self::new(valkey, prefix)
         }
     }
 
@@ -48,22 +62,74 @@ impl SlidingWindow {
         }
         let now_ms = unix_millis(SystemTime::now());
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        let member = format!("{now_ms}:{}:{sequence}", self.instance);
-        let mut connection = self.connection.clone();
-        let key = format!("{}:{bucket}", self.prefix);
-        let ttl_sec = ttl_seconds(window);
-        let reply: Vec<i64> = ALLOW
-            .invoke(&mut connection, &[&key], |cmd| {
-                cmd.arg(now_ms)
-                    .arg(window_ms)
-                    .arg(limit)
-                    .arg(&member)
-                    .arg(ttl_sec);
-            })
-            .await
-            .map_err(command("allow: evaluate script"))?;
+        let entry = Entry {
+            key: format!("{}:{bucket}", self.prefix),
+            member: format!("{now_ms}:{}:{sequence}", self.instance),
+            now_ms,
+            window_ms,
+            limit,
+            ttl_sec: ttl_seconds(window),
+        };
+        let reply = if self.recovery && window > RESPONSE_TIMEOUT {
+            recover(|reconcile| entry.invoke(&self.connection, reconcile)).await
+        } else {
+            entry.invoke(&self.connection, false).await
+        }
+        .map_err(command("allow: evaluate script"))?;
         decision(&reply, limit)
     }
+}
+
+struct Entry {
+    key: String,
+    member: String,
+    now_ms: i64,
+    window_ms: i64,
+    limit: i64,
+    ttl_sec: u64,
+}
+
+impl Entry {
+    async fn invoke(&self, conn: &ConnectionManager, reconcile: bool) -> RedisResult<Vec<i64>> {
+        ALLOW
+            .invoke(&mut conn.clone(), &[&self.key], |cmd| {
+                cmd.arg(self.now_ms)
+                    .arg(self.window_ms)
+                    .arg(self.limit)
+                    .arg(&self.member)
+                    .arg(self.ttl_sec)
+                    .arg(u8::from(reconcile));
+            })
+            .await
+    }
+}
+
+async fn recover<F: Future<Output = RedisResult<Vec<i64>>>>(
+    mut invoke: impl FnMut(bool) -> F,
+) -> RedisResult<Vec<i64>> {
+    let timeout = || RedisError::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
+    let deadline = tokio::time::Instant::now() + RESPONSE_TIMEOUT;
+    let result = tokio::time::timeout_at(deadline, async {
+        let (cause, reconcile) = match invoke(false).await {
+            Err(error) if error.is_connection_dropped() => ("disconnected", true),
+            Err(error) if error.kind() == ErrorKind::Server(ServerErrorKind::BusyLoading) => {
+                tokio::time::sleep(LOADING_BACKOFF).await;
+                ("loading", false)
+            }
+            result => return result,
+        };
+        if tokio::time::Instant::now() >= deadline {
+            return Err(timeout());
+        }
+        tracing::info!(cause, "sliding_window_retry");
+        invoke(reconcile).await
+    })
+    .await
+    .map_err(|_| timeout())?;
+    if tokio::time::Instant::now() >= deadline {
+        return Err(timeout());
+    }
+    result
 }
 
 impl Limiter for SlidingWindow {

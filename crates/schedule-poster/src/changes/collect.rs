@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use super::super::config::Target;
 use super::super::dates::{jst_clock, jst_midnight, posted_date, unix};
 use super::super::judge::JudgeError;
-use super::super::metrics::CollectionResult;
+use super::super::metrics::{CollectionResult, TimelineTask};
 use super::super::period::matches_week;
 use super::super::prompt::{build_extract_prompt, name_table_members};
 use super::super::review::{STAGE_DECISION, STAGE_PERIOD, can_read_period};
@@ -211,7 +211,7 @@ impl Shared {
             floor = floor.max(mark.newest.unwrap_or(floor));
         }
         let end = self
-            .collect_pages(target, MAX_TIMELINE_PAGES, |page| {
+            .collect_pages(TimelineTask::Changes, target, MAX_TIMELINE_PAGES, |page| {
                 collected
                     .take(page, target, schedule)
                     .is_some_and(|last| last < floor || last <= schedule.posted_at)

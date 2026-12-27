@@ -1,12 +1,12 @@
 use std::time::Duration;
 
+use hololive_alarm_core::kv::Kv;
 use hololive_db::postgres::Statement;
 use hololive_model::contracts::youtube::{OutboxKind, Video, VideoFields};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::{CHANNEL, Fixture};
-use crate::kv::Kv;
 use crate::youtube::payload::LiveCatchup;
 
 const HIDE_PAUSES: Statement = Statement::asset(

@@ -61,7 +61,6 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 - `crates/youtube-canonical/`
 - `crates/youtube-reconcile/`
 - `crates/youtube-observation/`
-- `crates/youtube-projection/`
 - `hololive/hololive-collector/`
 - `crates/collector-core/`
 - `crates/collector-youtube-js/`
@@ -81,7 +80,9 @@ Crate directories stay stable and are the members of the root `Cargo.toml` works
 
 Shared Iris crates come from the registry through `Cargo.lock`; no sibling checkout is part of the build.
 
-Module refactors must preserve the workspace members, Docker Compose build targets, runtime binary names, and architecture boundary gates.
+Keep this list in sync with the workspace manifest when a crate is split or merged. Module-only refactors preserve workspace membership. Both kinds of changes must preserve Docker Compose build targets, runtime binary names, and architecture boundary gates.
+
+`crates/youtube/src/projection` owns the projection policy and its SQL. Runtime errors expose `Error`, `Invalid` and `RetentionResult`. The roster and policy builders stay inside the crate. The runtime owns roster reads within the projection transaction.
 
 ## Module Tree Depth
 

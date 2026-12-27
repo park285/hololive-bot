@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
-use hololive_shared::{httpclientmetrics, mediatype};
+use hololive_shared::httpclientmetrics;
 use http::{HeaderMap, Method};
 use reqwest::Url;
 use tokio::sync::Semaphore;
@@ -21,10 +21,6 @@ use tokio::sync::Semaphore;
 use crate::collecterr::{self, CollectError, configuration};
 
 pub use url::BaseUrl;
-
-pub fn allowed_json(header: &str) -> bool {
-    mediatype::essence(header).is_some_and(|media| media == "application/json")
-}
 
 #[cfg_attr(test, derive(Debug))]
 pub struct JsonDocument(String);

@@ -5,8 +5,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use hololive_collector_core::collecterr::{self, CollectError};
 use hololive_collector_core::helperproc::{self, ExchangeError};
-use hololive_collector_core::providerhttp::allowed_json;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
+use hololive_shared::mediatype;
 use http::header::{CONTENT_TYPE, HOST};
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::Full;
@@ -144,7 +144,7 @@ async fn read(response: Response<Incoming>, reading: Reading) -> Result<Reply, C
         .headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
-    if !content_type.is_some_and(allowed_json) {
+    if !content_type.is_some_and(mediatype::is_json) {
         return Err(reading.content_type_error());
     }
     match httputil::read_limited(body, reading.limit(parts.status)).await {

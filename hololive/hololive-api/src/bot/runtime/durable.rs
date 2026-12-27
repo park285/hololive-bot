@@ -57,6 +57,8 @@ impl MessageProcessor for crate::bot::orchestration::ProdBot {
 }
 
 pub trait ReplyDeliveryClient: crate::bot::orchestration::transport::ReplyClient {
+    fn probe_ready(&self) -> impl Future<Output = Result<(), IrisError>> + Send;
+
     fn get_reply_status(
         &self,
         request_id: &str,
@@ -64,6 +66,10 @@ pub trait ReplyDeliveryClient: crate::bot::orchestration::transport::ReplyClient
 }
 
 impl ReplyDeliveryClient for iris_client::Client {
+    async fn probe_ready(&self) -> Result<(), IrisError> {
+        self.ping().await
+    }
+
     fn get_reply_status(
         &self,
         request_id: &str,
@@ -98,6 +104,7 @@ pub mod handoff;
 pub mod inbox;
 pub mod maintenance;
 pub mod outbox;
+mod readiness;
 pub mod retry;
 pub mod worker_loop;
 
@@ -205,7 +212,10 @@ pub struct DurableState<B, I> {
     pub bot: Arc<B>,
     pub iris: Arc<I>,
     pub official: Option<OfficialSender>,
+    #[cfg(test)]
+    pub(super) official_wait: Option<Notify>,
     pub wakeups: DurableWakeups,
+    pub(super) iris_gate: Arc<readiness::DispatchGate>,
     pub metrics: Arc<DurableMetrics>,
     pub inbox_tracker: Arc<ExecutorTracker>,
     pub outbox_tracker: Arc<ExecutorTracker>,
@@ -226,7 +236,10 @@ impl<B, I> DurableState<B, I> {
             bot: init.bot,
             iris: init.iris,
             official: init.official,
+            #[cfg(test)]
+            official_wait: None,
             wakeups: DurableWakeups::new(init.outbox_wake),
+            iris_gate: Arc::default(),
             metrics: init.metrics,
             inbox_tracker: Arc::new(ExecutorTracker::new()),
             outbox_tracker: Arc::new(ExecutorTracker::new()),
@@ -484,7 +497,7 @@ where
     run_durable_worker(ctx, stop.clone(), move |wake| {
         let state = Arc::clone(&state);
         let stop = stop.clone();
-        async move { outbox::process_next(&state, &stop, &wake).await }
+        async move { outbox::process_next(&state, &stop, &wake).await != outbox::Step::Idle }
     })
     .await;
 }
@@ -494,11 +507,23 @@ where
     B: MessageProcessor + 'static,
     I: ReplyDeliveryClient + 'static,
 {
+    let probe = Arc::clone(&state);
+    let stop = supervisor.stop().clone();
     let workers = state.config.outbox_workers;
     let _guard = state
         .outbox_tracker
         .start_workers(u64::try_from(workers).unwrap_or(0));
     let mut set = JoinSet::new();
+    supervisor.spawn(&mut set, "bot-durable-outbox-readiness", async move {
+        while !stop.is_cancelled() {
+            probe
+                .iris_gate
+                .refresh(probe.iris.as_ref(), &stop, &probe.metrics)
+                .await;
+            probe.wakeups.outbox.notify_one();
+        }
+        Ok(())
+    });
     for _ in 0..workers {
         let worker = run_outbox_worker(Arc::clone(&state), supervisor.stop().clone());
         supervisor.spawn(&mut set, "bot-durable-outbox-worker", async move {

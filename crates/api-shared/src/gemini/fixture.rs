@@ -61,7 +61,7 @@ impl Server {
 async fn record(request: Request<Incoming>) -> Seen {
     let method = request.method().to_string();
     let path = request.uri().path().to_owned();
-    let headers = request
+    let headers: Vec<(String, String)> = request
         .headers()
         .iter()
         .map(|(name, value)| {

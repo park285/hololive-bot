@@ -22,7 +22,7 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 use tokio::process::Command;
 use tokio::sync::OnceCell;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 use super::runner::GameClient;
@@ -105,13 +105,24 @@ pub struct Helper {
 }
 
 impl Helper {
-    pub async fn open(node: &Path, script: &Path, secret: &Path) -> Result<Self, HelperError> {
+    pub async fn open_before(
+        node: &Path,
+        script: &Path,
+        secret: &Path,
+        deadline: Instant,
+    ) -> Result<Self, HelperError> {
+        if Instant::now() >= deadline {
+            return Err(HelperError::StartupTimeout);
+        }
         let secret = secret::read(secret)?;
         let base = std::fs::canonicalize(std::env::temp_dir())
             .map_err(|error| HelperError::Runtime(format!("resolve temp dir: {error}")))?;
         let runtime = RuntimeDir::create(&base, RUNTIME_PREFIX, SOCKET_NAME)
             .map_err(|error| HelperError::Runtime(error.describe("event grade helper")))?;
         let socket = runtime.socket();
+        if Instant::now() >= deadline {
+            return Err(HelperError::StartupTimeout);
+        }
         let process = spawn(node, script, &socket)?;
         let helper = Self {
             process,
@@ -119,15 +130,18 @@ impl Helper {
             socket,
             closed: OnceCell::new(),
         };
-        match timeout(STARTUP_TIMEOUT, helper.bootstrap(&secret)).await {
-            Ok(Ok(())) => Ok(helper),
-            Ok(Err(cause)) => Err(helper.abandon(cause).await),
-            Err(_) => Err(helper.abandon(HelperError::StartupTimeout).await),
+        let result = await_ready(helper.bootstrap(&secret), deadline).await;
+        match result {
+            Ok(()) => Ok(helper),
+            Err(cause) => Err(helper.abandon(cause, deadline).await),
         }
     }
 
-    async fn abandon(&self, cause: HelperError) -> HelperError {
-        match self.close().await {
+    async fn abandon(&self, cause: HelperError, deadline: Instant) -> HelperError {
+        match self
+            .close_by(deadline, "event grade helper startup cleanup timed out")
+            .await
+        {
             Ok(()) => cause,
             Err(cleanup) => HelperError::Startup {
                 cause: Box::new(cause),
@@ -166,29 +180,38 @@ impl Helper {
         self.process.status()?.as_ref().ok().copied()
     }
 
-    pub async fn close(&self) -> Result<(), HelperError> {
-        self.close_within(SHUTDOWN_GRACE).await
-    }
-
     pub async fn close_before(&self, deadline: Instant) -> Result<(), HelperError> {
-        self.close_within(grace_before(deadline, SHUTDOWN_GRACE))
-            .await
+        self.close_by(deadline, "CLEANUP_TIMED_OUT").await
     }
 
-    async fn close_within(&self, grace: Duration) -> Result<(), HelperError> {
-        self.closed
-            .get_or_init(|| self.shutdown(grace))
-            .await
-            .clone()
+    async fn close_by(&self, deadline: Instant, timeout_message: &str) -> Result<(), HelperError> {
+        let close = self
+            .closed
+            .get_or_init(|| self.shutdown(grace_before(deadline, SHUTDOWN_GRACE)));
+        if Instant::now() < deadline
+            && let Ok(result) = timeout_at(deadline, close).await
+            && Instant::now() < deadline
+        {
+            return result.clone();
+        }
+        let mut failures = match self.closed.get() {
+            Some(Err(HelperError::Close(errors))) => errors.clone(),
+            _ => self.signal_failures(),
+        };
+        failures.push(timeout_message.to_owned());
+        Err(HelperError::Close(failures))
+    }
+
+    fn signal_failures(&self) -> Vec<String> {
+        self.process
+            .signal_failures()
+            .map(|errno| format!("signal event grade helper: {errno}"))
+            .collect()
     }
 
     async fn shutdown(&self, grace: Duration) -> Result<(), HelperError> {
         let stopped = self.process.stop(grace).await;
-        let mut failures: Vec<String> = stopped
-            .signal_failures
-            .iter()
-            .map(|errno| format!("signal event grade helper: {errno}"))
-            .collect();
+        let mut failures = self.signal_failures();
         if stopped.reap_timed_out {
             failures.push("event grade helper did not exit after SIGKILL".to_owned());
         }
@@ -209,6 +232,23 @@ impl Drop for Helper {
             self.process.signal(Signal::KILL).unwrap_or_default();
         }
     }
+}
+
+async fn await_ready(
+    bootstrap: impl Future<Output = Result<(), HelperError>>,
+    deadline: Instant,
+) -> Result<(), HelperError> {
+    let local = Instant::now()
+        .checked_add(STARTUP_TIMEOUT)
+        .ok_or(HelperError::StartupTimeout)?;
+    let end = deadline.min(local);
+    timeout_at(end, bootstrap)
+        .await
+        .map_err(|_| HelperError::StartupTimeout)??;
+    if Instant::now() >= end {
+        return Err(HelperError::StartupTimeout);
+    }
+    Ok(())
 }
 
 fn spawn(node: &Path, script: &Path, socket: &Path) -> Result<Process, HelperError> {

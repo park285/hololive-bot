@@ -10,7 +10,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::super::durable::DurableState;
-use super::super::durable::outbox::process_next as process_next_outbox;
+use super::process_next_outbox;
 use super::{
     FakeBot, FakeIris, accepted_reply, build_state, open_store, outbox_row, sample_text_reply_json,
     test_durable_config,
@@ -74,6 +74,16 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
     );
     let id = seed_granted_reply(&state, &store).await;
     let stop = CancellationToken::new();
+    state
+        .iris
+        .unavailable
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(!process_next_outbox(&state, &stop, &Notify::new()).await);
+    state
+        .iris
+        .unavailable
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    tokio::time::sleep(crate::bot::orchestration::lifecycle::IRIS_PING_INTERVAL).await;
     let before = tokio::time::Instant::now();
     assert!(process_next_outbox(&state, &stop, &Notify::new()).await);
     let (status, attempts, delay_ms) = fixture::write(&store, move |tx, _| {

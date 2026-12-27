@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
-use hololive_db::postgres::{Querier, Statement};
+use hololive_db::postgres::{self, Querier, Statement};
 
 use super::{ApplyOutcome, FailureCause, Fixture, StoreError, admission, started};
 use crate::youtube::lifecycle::Failure;
-use crate::youtube::store::{CommitAdjudication, SETTLEMENT_DEADLINE};
+use crate::youtube::store::apply::readback_until;
+use crate::youtube::store::{ApplyError, CommitAdjudication, SETTLEMENT_DEADLINE};
 
 const SETTLEMENT_LIMIT: Duration = Duration::from_secs(8);
 const REJECTED: FailureCause<'static> = FailureCause {
@@ -136,6 +137,57 @@ async fn a_blocked_reissue_ends_within_its_budget_and_keeps_the_generation() {
         .await
         .expect("frozen requests");
     assert_eq!(stored, [frozen]);
+}
+
+async fn ready_at_cutoff(evidence: Result<(), StoreError>) -> ApplyError {
+    let budget = Duration::from_secs(1);
+    let deadline = tokio::time::Instant::now() + budget;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let mut read = std::pin::pin!(readback_until(deadline.into_std(), async {
+        receive.await.expect("evidence")
+    }));
+    tokio::select! {
+        biased;
+        result = &mut read => panic!("completed before evidence: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    tokio::time::advance(budget).await;
+    send.send(evidence).expect("reader");
+    read.await
+        .map_err(ApplyError::unconfirmed)
+        .expect_err("expired readback")
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mismatch_first_observed_at_the_cutoff_is_not_proof_of_mixed_state() {
+    let missing = StoreError::Atomicity {
+        action: "complete sent",
+        detail: "SENT ledger is absent".to_owned(),
+    };
+    let miss = ready_at_cutoff(Err(missing)).await;
+    assert_eq!(miss.result.outcome, ApplyOutcome::Indeterminate);
+    assert_eq!(miss.result.commit, Some(CommitAdjudication::Indeterminate));
+    std::assert_matches!(
+        miss.error,
+        StoreError::Db(postgres::Error::DeadlineExceeded)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_cutoff_rejects_late_success_but_preserves_a_database_failure() {
+    let miss = ready_at_cutoff(Ok(())).await;
+    assert_eq!(miss.result.commit, Some(CommitAdjudication::Indeterminate));
+    std::assert_matches!(
+        miss.error,
+        StoreError::Db(postgres::Error::DeadlineExceeded)
+    );
+
+    let failure = ready_at_cutoff(Err(StoreError::Db(postgres::Error::Discarded))).await;
+    assert_eq!(
+        failure.result.commit,
+        Some(CommitAdjudication::Indeterminate)
+    );
+    std::assert_matches!(failure.error, StoreError::Db(postgres::Error::Discarded));
 }
 
 #[tokio::test]

@@ -1,22 +1,29 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
 
+#[cfg(feature = "provider-http")]
 use bytes::Bytes;
-use hololive_model::contracts::sourceobservation::{LeaseProof, ObservationKind as Kind, Provider};
+#[cfg(feature = "provider-http")]
+use hololive_model::contracts::sourceobservation::Provider;
+use hololive_model::contracts::sourceobservation::{LeaseProof, ObservationKind as Kind};
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 
+#[cfg(feature = "provider-http")]
 use crate::collecterr::CollectError;
+#[cfg(feature = "provider-http")]
 use crate::providerhttp::{Fetch, JsonDocument};
 
+#[cfg(feature = "provider-http")]
 pub struct Fixed(pub Bytes);
 
+#[cfg(feature = "provider-http")]
 impl Fixed {
     pub fn new(body: &str) -> Self {
         Self(Bytes::copy_from_slice(body.as_bytes()))
     }
 }
 
+#[cfg(feature = "provider-http")]
 impl Fetch for Fixed {
     fn fetch(&self) -> impl Future<Output = Result<JsonDocument, CollectError>> + Send {
         use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
@@ -30,7 +37,9 @@ impl Fetch for Fixed {
     }
 }
 
+#[cfg(feature = "provider-http")]
 pub fn http_client(provider: Provider) -> crate::providerhttp::ProviderHttpClient {
+    use std::time::Duration;
     crate::providerhttp::ProviderHttpClient::new(&crate::providerhttp::TransportConfig {
         provider,
         request_timeout: Duration::from_secs(5),

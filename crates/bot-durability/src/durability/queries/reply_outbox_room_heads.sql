@@ -17,6 +17,7 @@ WITH RECURSIVE room_heads(id) AS (
     WHERE previous.id = room_heads.id
 )
 SELECT CASE WHEN head.status IN ({{reply_due_statuses}}) AND head.available_at <= ?1
+                 AND (?2 IS NULL OR instr(head.room_id, ?2) = 1)
             THEN head.available_at END, head.id
 FROM room_heads CROSS JOIN bot_reply_outbox AS head
 WHERE head.id = room_heads.id

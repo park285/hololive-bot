@@ -431,7 +431,7 @@ async fn detail(tx: &Tx<'_>, id: DeliveryId) -> Result<Detail, Error> {
         Vec::new()
     };
     let group_truncated = members.len() > MAX_REPLAY_SIZE;
-    let group = members
+    let group: Vec<Delivery> = members
         .into_iter()
         .take(MAX_REPLAY_SIZE)
         .map(|member| member.delivery)

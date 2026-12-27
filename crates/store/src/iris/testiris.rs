@@ -11,6 +11,7 @@ use iris_client::Client;
 use tokio::net::TcpListener;
 
 const EPOCH: &str = "000102030405060708090a0b0c0d0e0f";
+#[cfg(feature = "sender")]
 pub const ACCEPTED: &str =
     r#"{"success":true,"delivery":"queued","requestId":"reply-123","room":"room-a","type":"text"}"#;
 
@@ -67,6 +68,7 @@ pub async fn serve(script: Script) -> Client {
     client(address)
 }
 
+#[cfg(feature = "sender")]
 pub async fn unreachable() -> Client {
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
         .await

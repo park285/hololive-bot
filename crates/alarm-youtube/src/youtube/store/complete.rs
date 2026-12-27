@@ -7,7 +7,7 @@ use hololive_model::youtube::contentid::logical_id;
 use hololive_model::youtube::timestamp::canonical;
 use hololive_model::youtube::tracking::LATENCY_EXCEEDED_MILLIS;
 
-use super::apply::{Attempted, Plan, Transition, apply_rows};
+use super::apply::{Attempted, Plan, Transition, apply_rows, readback_until};
 use super::claim::{HandoffAdmission, StartedOperation, completion_transitions, transitioned_at};
 use super::ledger::{LedgerWrite, load_ledger, record_ledger};
 use super::{
@@ -209,38 +209,38 @@ impl Store {
         admission: &HandoffAdmission,
         deadline: Instant,
     ) -> Result<(), StoreError> {
-        let lease = self.settlement_lease_until(deadline).await?;
-        let keys: Vec<_> = operation
-            .groups()
-            .iter()
-            .map(|group| group.key.clone())
-            .collect();
-        let state = request_state(&lease, &admission.base_id).await?;
-        if state
+        let mut lease = self.settlement_lease_until(deadline).await?;
+        let tx = lease.transaction().await?;
+        let state = request_state(&tx, &admission.base_id).await?;
+        if !state
             .as_ref()
             .is_some_and(|state| state.settled_after(admission))
         {
-            return Ok(());
+            let keys: Vec<_> = operation
+                .groups()
+                .iter()
+                .map(|group| group.key.clone())
+                .collect();
+            let ledger = load_ledger(&tx, &keys).await?;
+            if let Some(key) = keys.iter().find(|key| {
+                ledger
+                    .get(*key)
+                    .is_none_or(|record| record.status != LedgerStatus::Sent)
+            }) {
+                return Err(StoreError::Atomicity {
+                    action: "complete sent",
+                    detail: format!("SENT ledger is absent for key {}", key.hash()),
+                });
+            }
+            if !state.is_some_and(|state| state.admitted(admission)) {
+                return Err(StoreError::Atomicity {
+                    action: "complete sent",
+                    detail: "handoff admission is absent from the frozen request".to_owned(),
+                });
+            }
         }
-        let ledger = load_ledger(&lease, &keys).await?;
-        if let Some(key) = keys.iter().find(|key| {
-            ledger
-                .get(*key)
-                .is_none_or(|record| record.status != LedgerStatus::Sent)
-        }) {
-            return Err(StoreError::Atomicity {
-                action: "complete sent",
-                detail: format!("SENT ledger is absent for key {}", key.hash()),
-            });
-        }
-        if state.is_some_and(|state| state.admitted(admission)) {
-            Ok(())
-        } else {
-            Err(StoreError::Atomicity {
-                action: "complete sent",
-                detail: "handoff admission is absent from the frozen request".to_owned(),
-            })
-        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub(super) async fn confirm_sent(
@@ -249,7 +249,7 @@ impl Store {
         admission: &HandoffAdmission,
         deadline: Instant,
     ) -> Result<(), ApplyError> {
-        self.read_sent(operation, admission, deadline)
+        readback_until(deadline, self.read_sent(operation, admission, deadline))
             .await
             .map_err(ApplyError::unconfirmed)
     }

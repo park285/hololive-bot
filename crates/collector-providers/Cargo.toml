@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-hololive-collector-core.workspace = true
+hololive-collector-core = { workspace = true, features = ["helper-process", "provider-http"] }
 hololive-db.workspace = true
 hololive-holodex.workspace = true
 hololive-model.workspace = true
@@ -16,13 +16,13 @@ hololive-shared.workspace = true
 http-body-util.workspace = true
 http.workspace = true
 httputil.workspace = true
-hyper = { workspace = true, features = ["client", "http1", "server"] }
+hyper = { workspace = true, features = ["client", "http1"] }
 rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["macros", "process"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
@@ -33,7 +33,7 @@ zeroize.workspace = true
 hololive-collector-core = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread"] }
 
 [lints]
 workspace = true

@@ -1,12 +1,12 @@
 use std::time::Duration;
 
+use hololive_alarm_core::kv::memory::MemoryKv;
 use hololive_shared::metrics::Families;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::kv::memory::MemoryKv;
-use crate::youtube::engine::wakeup::next_backoff;
-use crate::youtube::engine::{Metrics, WAKEUP_QUEUE, Waiter};
+use crate::youtube::engine::Metrics;
+use crate::youtube::engine::wakeup::{QUEUE, Waiter, next_backoff};
 
 const POLL: Duration = Duration::from_secs(1);
 
@@ -45,7 +45,7 @@ async fn idle_waits_back_off_and_a_wakeup_resets_them() {
     }
     assert_eq!(started.elapsed(), Duration::from_millis(1750));
 
-    kv.push(WAKEUP_QUEUE, "1");
+    kv.push(QUEUE, "1");
     let woken = Instant::now();
     assert!(waiter.wait(&kv, &metrics, &shutdown).await);
     assert_eq!(woken.elapsed(), Duration::ZERO);
@@ -66,7 +66,7 @@ async fn a_wakeup_pushed_mid_wait_ends_the_wait_early() {
     let pusher = std::sync::Arc::clone(&kv);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        pusher.push(WAKEUP_QUEUE, "1");
+        pusher.push(QUEUE, "1");
     });
     let metrics = Metrics::default();
     let mut waiter = Waiter::new(POLL);

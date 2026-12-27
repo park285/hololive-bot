@@ -1,5 +1,6 @@
 use std::time::{Duration, SystemTime};
 
+use hololive_alarm_core::ledger::Reason;
 use hololive_db::postgres::{AcquirePolicy, Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::youtube::OutboxKind;
@@ -9,7 +10,6 @@ use super::{
     ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
     RequestDraft, Route, Store, StoreError,
 };
-use crate::youtube::fence::Reason;
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 

@@ -87,7 +87,7 @@ SDK `Client`가 `send_rich_text`를 제공하고, `hololive-api`의 소비자 �
 
 - Bot webhook route and router tests: `hololive/hololive-api/src/bot/runtime/tests.rs` (`webhook_route_admits_dedupes_enforces_limit_and_reports_metrics`, `webhook_body_read_timeout_is_request_timeout`); run with `cargo test -p hololive-api --lib -- bot::runtime::tests`
 - Bot reply transport tests: `hololive/hololive-api/src/bot/orchestration/tests/transport.rs`; run with `cargo test -p hololive-api --lib -- bot::orchestration::tests::transport`
-- Alarm-worker Iris egress sender tests: `crates/store/src/iris/sender/tests.rs`, `crates/alarm-dispatch/src/runner/fake_iris.rs`, `crates/alarm-youtube/src/youtube/engine/tests/iris.rs`; run with `cargo test -p hololive-shared --lib -- iris::sender` and `cargo test -p hololive-alarm-worker -p hololive-alarm-youtube --lib -- dispatch::runner youtube::engine::tests`
+- Run the Iris sender and alarm delivery tests with disposable PostgreSQL and Valkey fixtures using `RUST_GATE_PACKAGES="hololive-store hololive-alarm-dispatch hololive-alarm-youtube" bash scripts/ci/rust-gate.sh`. The gate enables the store’s `sender` feature. See `crates/store/src/iris/sender/tests.rs`, `crates/alarm-dispatch/src/runner/fake_iris.rs` and `crates/alarm-youtube/src/youtube/engine/tests/iris.rs`.
 
 ## Known gaps
 

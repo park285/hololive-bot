@@ -213,8 +213,8 @@ async fn saves_applies_and_reads_one_operation_at_a_time() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_budget_includes_the_wait_for_the_running_operation() {
-    let budget = Duration::from_millis(1500);
-    let waited = Duration::from_millis(500);
+    let budget = Duration::from_millis(4500);
+    let waited = Duration::from_millis(1500);
     let worker = Worker::new(&[7, 10]);
     let harness = Arc::new(with_worker(&worker, budget).await);
     let first = spawn_update(&harness, r#"{"alarmAdvanceMinutes":7}"#);
@@ -227,6 +227,9 @@ async fn the_budget_includes_the_wait_for_the_running_operation() {
         first.await.expect("first").json()["runtime"]["alarm_applied"],
         true
     );
+    tokio::time::timeout(budget, worker.entered())
+        .await
+        .expect("second update reached the worker");
     let second = second.await.expect("second");
     let elapsed = started.elapsed();
     assert!(

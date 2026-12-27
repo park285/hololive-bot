@@ -28,6 +28,10 @@ const X_PAGES: Metric<'static> = Metric::counter(
     "hololive_schedule_poster_x_pages_total",
     "Schedule poster X timeline page fetches per target channel by result.",
 );
+const X_PAGE_EPISODES: Metric<'static> = Metric::counter(
+    "hololive_schedule_poster_x_page_episodes_total",
+    "Completed X timeline page fetches per target channel after retries, excluding waiters.",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowsResult {
@@ -107,17 +111,78 @@ impl CollectionResult {
 pub enum XPage {
     Succeeded,
     Failed,
+    Cancelled,
 }
 
 impl XPage {
-    const ALL: [Self; 2] = [Self::Succeeded, Self::Failed];
+    const ALL: [Self; 3] = [Self::Succeeded, Self::Failed, Self::Cancelled];
 
     const fn label(self) -> &'static str {
         match self {
             Self::Succeeded => "succeeded",
             Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub enum TimelineTask {
+    Collect,
+    Changes,
+}
+
+impl TimelineTask {
+    const ALL: [Self; 2] = [Self::Collect, Self::Changes];
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Collect => "collect",
+            Self::Changes => "changes",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum TimelineEvent {
+    Joined,
+    Eligible,
+    Retried,
+    DeadlineSkipped,
+    Recovered,
+    Partial,
+    Cancelled,
+}
+
+impl TimelineEvent {
+    const ALL: [Self; 7] = [
+        Self::Joined,
+        Self::Eligible,
+        Self::Retried,
+        Self::DeadlineSkipped,
+        Self::Recovered,
+        Self::Partial,
+        Self::Cancelled,
+    ];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Joined => "joined",
+            Self::Eligible => "eligible",
+            Self::Retried => "retried",
+            Self::DeadlineSkipped => "deadline_skipped",
+            Self::Recovered => "recovered",
+            Self::Partial => "partial",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct TimelineCounts {
+    attempts: [AtomicU64; XPage::ALL.len()],
+    scans: [AtomicU64; CollectionResult::ALL.len()],
+    events: [AtomicU64; TimelineEvent::ALL.len()],
 }
 
 const POST_OUTCOMES: [PostStatus; 5] = [
@@ -138,23 +203,30 @@ pub struct Metrics {
     last_collection_completed: AtomicU64,
     last_collection_stored: AtomicU64,
     x_pages: Box<[XPages]>,
+    timelines: [TimelineCounts; TimelineTask::ALL.len()],
 }
 
 #[derive(Debug)]
 struct XPages {
     channel_id: String,
-    counts: [AtomicU64; 2],
+    counts: [AtomicU64; XPage::ALL.len()],
+    succeeded_episodes: AtomicU64,
+    failed_episodes: AtomicU64,
 }
 
 impl Metrics {
     pub(super) fn new(targets: &[Target]) -> Self {
+        let mut channels = std::collections::HashSet::new();
         Self {
             x_pages: targets
                 .iter()
                 .filter(|target| !target.x_user_id.is_empty())
+                .filter(|target| channels.insert(target.channel_id.as_str()))
                 .map(|target| XPages {
                     channel_id: target.channel_id.clone(),
                     counts: Default::default(),
+                    succeeded_episodes: AtomicU64::new(0),
+                    failed_episodes: AtomicU64::new(0),
                 })
                 .collect(),
             ..Self::default()
@@ -183,16 +255,40 @@ impl Metrics {
         self.cycles[index].fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn x_page(&self, channel_id: &str, result: XPage) {
-        let Some(pages) = self
-            .x_pages
+    fn channel_pages(&self, channel_id: &str) -> Option<&XPages> {
+        self.x_pages
             .iter()
             .find(|pages| pages.channel_id == channel_id)
-        else {
-            return;
-        };
-        let index = XPage::ALL.iter().position(|&r| r == result).unwrap_or(0);
-        pages.counts[index].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn x_page(&self, channel_id: &str, result: XPage) {
+        if let Some(pages) = self.channel_pages(channel_id) {
+            pages.counts[result as usize].fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn page_episode(&self, channel_id: &str, succeeded: bool) {
+        if let Some(pages) = self.channel_pages(channel_id) {
+            let count = if succeeded {
+                &pages.succeeded_episodes
+            } else {
+                &pages.failed_episodes
+            };
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn attempt(&self, task: TimelineTask, channel_id: &str, result: XPage) {
+        self.x_page(channel_id, result);
+        self.timelines[task as usize].attempts[result as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn scan(&self, task: TimelineTask, result: CollectionResult) {
+        self.timelines[task as usize].scans[result as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn timeline_event(&self, task: TimelineTask, event: TimelineEvent) {
+        self.timelines[task as usize].events[event as usize].fetch_add(1, Ordering::Relaxed);
     }
 
     pub(super) fn collection(&self, result: CollectionResult) {
@@ -240,6 +336,41 @@ impl Metrics {
         );
     }
 
+    fn export_timelines(&self, families: &mut Families) {
+        for (task, counts) in TimelineTask::ALL.iter().zip(&self.timelines) {
+            for result in XPage::ALL {
+                families.add_count(
+                    Metric::counter(
+                        "hololive_schedule_poster_x_attempts_total",
+                        "Physical X timeline page attempts by initiating task and result.",
+                    ),
+                    &[("task", task.label()), ("result", result.label())],
+                    counts.attempts[result as usize].load(Ordering::Relaxed),
+                );
+            }
+            for result in CollectionResult::ALL {
+                families.add_count(
+                    Metric::counter(
+                        "hololive_schedule_poster_x_scans_total",
+                        "X timeline coverage outcomes per task and account scan before storage.",
+                    ),
+                    &[("task", task.label()), ("result", result.label())],
+                    counts.scans[result as usize].load(Ordering::Relaxed),
+                );
+            }
+            for event in TimelineEvent::ALL {
+                families.add_count(
+                    Metric::counter(
+                        "hololive_schedule_poster_x_events_total",
+                        "X timeline sharing, retry and incomplete scan events by task.",
+                    ),
+                    &[("task", task.label()), ("event", event.label())],
+                    counts.events[event as usize].load(Ordering::Relaxed),
+                );
+            }
+        }
+    }
+
     pub fn export(&self, families: &mut Families) {
         for (result, count) in RowsResult::ALL.iter().zip(&self.rows) {
             families.add_count(
@@ -268,7 +399,21 @@ impl Metrics {
             f64::from_bits(self.last_completed.load(Ordering::Relaxed)),
         );
         self.export_collection(families);
+        self.export_timelines(families);
         for pages in &self.x_pages {
+            for (result, count) in [
+                (XPage::Succeeded, &pages.succeeded_episodes),
+                (XPage::Failed, &pages.failed_episodes),
+            ] {
+                families.add_count(
+                    X_PAGE_EPISODES,
+                    &[
+                        ("channel_id", &pages.channel_id),
+                        ("result", result.label()),
+                    ],
+                    count.load(Ordering::Relaxed),
+                );
+            }
             for (result, count) in XPage::ALL.iter().zip(&pages.counts) {
                 families.add_count(
                     X_PAGES,

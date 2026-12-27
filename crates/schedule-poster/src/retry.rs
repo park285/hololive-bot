@@ -31,7 +31,7 @@ pub const X_TIMELINE: Policy = Policy {
 };
 
 impl Policy {
-    fn delay(&self, attempt: u32) -> Duration {
+    pub(super) fn delay(&self, attempt: u32) -> Duration {
         let mut delay = self.base;
         for _ in 0..attempt {
             delay = delay.saturating_mul(2);

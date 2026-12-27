@@ -59,7 +59,7 @@ worker를 먼저 배포한 뒤 API를 배포한다.
 - Dispatch outbox consumer: `alarm-worker` (`crates/alarm-dispatch/src/runner.rs`, claim in `crates/alarm-core/src/ledger/claim.rs`).
 - `alarm_state` read consumer: `hololive-api` — `alarms` 테이블을 다음 경로로 직접 읽습니다.
   - YouTube plane: `crates/youtube/src/runtime/queries/notification_channel_ids.sql`을 projection transaction 안에서 실행합니다.
-    `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`crates/youtube-projection/src/lib.rs`)로 상한을 둡니다.
+    `members` JOIN으로 졸업 멤버를 제외하고 `MAX_INPUT_CHANNEL_COUNT + 1`(`crates/youtube/src/projection.rs`)로 상한을 둡니다.
   - bot/admin plane은 `alarm.http`를 사용합니다.
     통합 API의 `validate_alarm_provider_url`(`hololive/hololive-api/src/config/validate.rs`)과 두 plane이 함께 쓰는 `alarmhttp::connect_provider`가 빈 `ALARM_INTERNAL_URL`을 거부합니다.
     `--check-config`와 기동은 같은 `alarmhttp::check_endpoint`를 써서, 자격 증명·경로·쿼리 없는 `https` origin과 `HOLOLIVE_INTERNAL_H3_CA_CERT_FILE`·`HOLOLIVE_INTERNAL_H3_SERVER_NAME`을 환경과 관계없이 요구합니다.
@@ -195,7 +195,10 @@ horizon. The delivery horizon, like alarm dispatch, must be at least their execu
 they share the Iris send queue; production uses 300000. A settlement is one transaction that locks the pinned request, then the parent `youtube_notification_outbox`
 rows of the members' logical groups (ascending id, with the outbox projector's lock statement), then the logical group
 deliveries, then the ledger, and rechecks the soft-claim token, `handoff_request_id`, generation, body hash, pinned
-members and each member's `row_version` from the claim. Parents are read before the group lock with the same candidate
+members and each member's `row_version` from the claim. Completion and rescheduling use the same checks as failure
+settlements. In particular, the locked delivery must still reference the pinned request and be the source of the
+`SENT` ledger row. The owner must be present in the locked rows of its original logical group; a remaining alias
+alone cannot stand in for it. Parents are read before the group lock with the same candidate
 predicate and arguments as the group lock, so the order matches retention cleanup and fanout (parent before child) and
 no child lock is held while waiting for a parent. If a locked group row has a parent outside that pre-locked set (a
 follower or outbox of the same logical key arrived in between), the settlement does not lock the new parent; it rolls
@@ -222,6 +225,13 @@ as `source_delivery_id`, nothing is transitioned, ledger rows from other sources
 for good and the reconciler logs an error (`ledger::Error::CheckClosed`). Post-level tracking and alarm-sent marks
 (`youtube_content_alarm_tracking`, community/shorts alarm state) are not reverted by a reissue, exhaustion or
 quarantine: another room may have delivered the same post.
+After an uncertain commit, delivery readback waits on one member of the atomic update. It releases that lock
+before reading the entire group in a new snapshot. This lets a revival worker holding a sibling lock expand
+the group without waiting on the reader. A handoff proof read waits for the request writer. Admission readback
+holds that request lock through ledger verification. Connection cancellation grace does not extend the
+settlement readback budget. A match or mismatch first observed at or after the deadline is indeterminate,
+not proof of a committed, rolled-back or mixed state. A database error retains its cause. Unavailable
+evidence does not authorize a retry.
 
 An existing event key with a different payload hash is a collision, not a content
 substitution. The transaction records the collision and admits only delivery
@@ -406,7 +416,7 @@ hololive-api와 alarm-worker만 쓰는 내부 응답이라 두 서비스를 함�
 upcoming 알림의 최근 전송 marker는 추가 catchup을 줄이는 보조 증거입니다.
 marker를 읽지 못한 사실을 이미 알림을 받았다는 증거로 쓰지 않습니다.
 이 규칙은 YouTube outbox와 live checker에 함께 적용합니다.
-다음 예외는 `crates/alarm-youtube/src/youtube/payload/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`와 `crates/alarm-checker/src/build/tests.rs`의 `live_catchup_skips_only_recent_markers_until_markers_can_be_read`가 재현합니다.
+다음 예외는 `crates/alarm-core/src/marker/tests.rs`의 `marker_verdicts_separate_unreadable_and_invalid_markers`와 `crates/alarm-checker/src/build/tests.rs`의 `live_catchup_skips_only_recent_markers_until_markers_can_be_read`가 재현합니다.
 
 | 항목 | 계약 |
 |---|---|
@@ -472,7 +482,7 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 - `last_error_code` is one of `timeout`, `canceled`, `http_4xx`, `http_5xx`, `network`, `pg`, `payload`, `unknown`, the recovery codes `lease_expired`, `stale_sending`, and `lease_released`, the handoff reconciliation codes `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, and `handoff_unconfirmed`, or `room_paused` for a delivery inserted `cancelled` because its room was paused.
   The handoff codes are `Code` in `crates/store/src/iris/handoff.rs`, shared by the alarm dispatch and YouTube ledgers and the hololive-api bot reply outbox (`last_error`).
   The three ledgers share the verdict table `decide` in the same file.
-  Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-youtube/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder.
+  Alarm dispatch and YouTube also share one reconciler (`Reconciler` in `crates/alarm-core/src/handoff.rs`) and its check ladder (`next_step`), while the bot plane has its own reconciler and ladder.
   Each ledger keeps its own retry budget and settlement.
   Existing consumers may ignore this optional field.
 - DLQ and quarantine are delivery states (`dlq`, `quarantined`) in `alarm_dispatch_deliveries`; the event payload stays in `alarm_dispatch_events`.
@@ -493,7 +503,7 @@ Dispatch publish has no response body; delivery outcome is represented by delive
 - Publish validation: `crates/alarm-core/src/ledger/tests/publish.rs` (`cargo test -p hololive-alarm-core --lib -- ledger::tests::publish`)
 - Dispatch outbox and canonical clock: `crates/alarm-core/src/ledger/tests/*.rs` (`cargo test -p hololive-alarm-core --lib -- ledger::tests`)
 - Actual subscription service and worker/client roundtrip: `crates/alarm-sources/src/subscription/tests.rs` (`cargo test -p hololive-alarm-sources --lib -- subscription::tests`) and `crates/api-shared/src/alarmhttp/tests.rs`.
-- Alarm runner and formatter: `crates/alarm-dispatch/src/runner/tests/*.rs`, `crates/alarm-youtube/src/youtube/engine/tests/*.rs` (`cargo test -p hololive-alarm-dispatch -p hololive-alarm-youtube --lib -- runner::tests youtube::engine::tests`)
+- Run `RUST_GATE_PACKAGES="hololive-alarm-dispatch hololive-alarm-youtube" bash scripts/ci/rust-gate.sh` for the runner and formatter tests with disposable fixtures. See `crates/alarm-dispatch/src/runner/tests/*.rs` and `crates/alarm-youtube/src/youtube/engine/tests/*.rs`.
 - HTTP handler: `crates/alarm-sources/src/subscription/tests.rs` (`internal_routes_refuse_invalid_requests_and_report_an_unavailable_store`)
 - HTTP client: `crates/api-shared/src/alarmhttp/tests.rs` (`cargo test -p hololive-api-shared --lib -- alarmhttp::tests`)
 - Alarm route registrar: `crates/alarm-sources/src/subscription/tests.rs` (`internal_routes_serve_the_subscription_contract`)

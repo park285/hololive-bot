@@ -137,9 +137,17 @@ pub struct ReplyOutboxClaim {
     pub operator_replay_grants: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IrisAvailability {
+    Ready,
+    Probe,
+    Unavailable,
+}
+
 pub enum ReplyClaimStep {
     Empty,
     Reviewed,
+    ProbeIris,
     Claimed(ReplyOutboxClaim),
 }
 
@@ -242,22 +250,30 @@ impl ReplyOutboxRepository {
         claim_token: &str,
         lease: Duration,
     ) -> Result<Option<ReplyOutboxClaim>, Error> {
-        Ok(match self.claim_step(claim_token, lease).await? {
-            ReplyClaimStep::Claimed(claim) => Some(claim),
-            ReplyClaimStep::Empty | ReplyClaimStep::Reviewed => None,
-        })
+        Ok(
+            match self
+                .claim_step(claim_token, lease, || IrisAvailability::Ready)
+                .await?
+            {
+                ReplyClaimStep::Claimed(claim) => Some(claim),
+                ReplyClaimStep::Empty | ReplyClaimStep::Reviewed | ReplyClaimStep::ProbeIris => {
+                    None
+                }
+            },
+        )
     }
 
     pub async fn claim_step(
         &self,
         claim_token: &str,
         lease: Duration,
+        iris: impl Fn() -> IrisAvailability + Send + 'static,
     ) -> Result<ReplyClaimStep, Error> {
         let token = identity::claim_token(claim_token)?.to_owned();
         let lease_ms = identity::millis("lease duration", lease)?;
         let policy = self.policy;
         self.store
-            .write(move |tx, now| claim_tx(tx, policy, &token, [now, lease_ms]))
+            .write(move |tx, now| claim_tx(tx, policy, &token, [now, lease_ms], iris))
             .await
             .map_err(|source| Error::write(Operation::ClaimReply, None, source))
     }
@@ -413,13 +429,21 @@ const fn review_reason(official_unconfirmed: bool) -> &'static str {
     }
 }
 
+enum Preparation {
+    Review(&'static str),
+    ProbeIris,
+    Ready(String, Option<(i64, String)>, bool),
+}
+
 fn claim_tx(
     tx: &Tx<'_>,
     policy: ReplyPolicy,
     token: &str,
     [now, lease_ms]: [i64; 2],
+    availability: impl Fn() -> IrisAvailability,
 ) -> Result<ReplyClaimStep, TxError> {
-    let Some(id) = selection::candidate(tx, now)? else {
+    let iris = availability();
+    let Some(id) = selection::candidate(tx, now, iris)? else {
         return Ok(ReplyClaimStep::Empty);
     };
     let candidate = tx.query_row(
@@ -436,21 +460,26 @@ fn claim_tx(
             let unsafe_attempt: bool = row.get(0)?;
             let unconfirmed: bool = row.get(1)?;
             if unsafe_attempt || unconfirmed {
-                return Ok(Err(review_reason(unconfirmed)));
+                return Ok(Preparation::Review(review_reason(unconfirmed)));
             }
             let Some(count) = row.get::<_, Option<i64>>(2)? else {
-                return Ok(Err("invalid_reply_media"));
+                return Ok(Preparation::Review("invalid_reply_media"));
             };
+            let official = row.get::<_, bool>(5)?;
+            if !official && iris != IrisAvailability::Ready {
+                return Ok(Preparation::ProbeIris);
+            }
             let media = match count {
                 0 => None,
                 _ => Some((count, row.get::<_, String>(4)?)),
             };
-            Ok(Ok((row.get::<_, String>(3)?, media)))
+            Ok(Preparation::Ready(row.get(3)?, media, official))
         },
     )?;
-    let (payload, media) = match candidate {
-        Ok(value) => value,
-        Err(reason) => return review_candidate(tx, id, now, reason),
+    let (payload, media, official) = match candidate {
+        Preparation::Ready(payload, media, official) => (payload, media, official),
+        Preparation::Review(reason) => return review_candidate(tx, id, now, reason),
+        Preparation::ProbeIris => return Ok(ReplyClaimStep::ProbeIris),
     };
     let images = if let Some((count, hash)) = media {
         match media::load(tx, id, count) {
@@ -463,6 +492,9 @@ fn claim_tx(
     } else {
         Vec::new()
     };
+    if !official && availability() != IrisAvailability::Ready {
+        return Ok(ReplyClaimStep::ProbeIris);
+    }
     let claim = tx.query_row(
         sql::REPLY_OUTBOX_CLAIM,
         params![id, token, now, lease_ms],

@@ -95,7 +95,7 @@ pub fn group(
         total.to_string()
     };
     let header = format!("{} {shared} · {count}개", icon(group.is_starting));
-    let items = videos
+    let items: Vec<ListItem> = videos
         .iter()
         .zip(&group.entries)
         .take(MAX_LIST_CARD_ITEMS)

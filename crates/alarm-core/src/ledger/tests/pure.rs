@@ -1,24 +1,26 @@
-use hololive_alarm_youtube::keys;
-
 use crate::ledger::{reissued_client_request_id, releasable};
 
 #[test]
 fn only_trimmed_claim_and_transition_keys_are_released() {
-    let room_transition = format!("{}room:v:1:2", keys::ROOM_TRANSITION);
     let keys = [
-        format!("  {}room:v:0:live ", keys::CLAIM),
-        room_transition.clone(),
-        format!("{}room:c:fp:1:2", keys::SCHEDULE_TRANSITION),
-        "notified:logical:claim:room".to_owned(),
-        "   ".to_owned(),
-        "other".to_owned(),
-    ];
+        "  notified:claim:room:v:0:live ",
+        "notified:claim:event:room:c:0:fp:live_catchup",
+        "notified:schedule:transition:room:room:v:1:2",
+        "notified:schedule:transition:event:room:c:fp:1:2",
+        "notified:upcoming:event:room:c:1:fp",
+        "notified:schedule:index:room:c:fp",
+        "notified:logical:claim:room",
+        "   ",
+        "other",
+    ]
+    .map(str::to_owned);
     assert_eq!(
         releasable(&keys),
         [
-            format!("{}room:v:0:live", keys::CLAIM),
-            room_transition,
-            format!("{}room:c:fp:1:2", keys::SCHEDULE_TRANSITION),
+            "notified:claim:room:v:0:live",
+            "notified:claim:event:room:c:0:fp:live_catchup",
+            "notified:schedule:transition:room:room:v:1:2",
+            "notified:schedule:transition:event:room:c:fp:1:2",
         ]
     );
 }

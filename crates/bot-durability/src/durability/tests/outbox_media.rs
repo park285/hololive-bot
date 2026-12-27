@@ -9,9 +9,9 @@ use sqlitedb::rusqlite::params;
 use super::fixture::{self, LEASE, MESSAGE, TOKEN, entry};
 use super::outbox::settlement;
 use crate::durability::{
-    HandoffStatus, MIGRATION_NAME, MIGRATION_SQL, ManualReviewOutcome, OperatorDecision,
-    ReplyAcceptance, ReplyClaimStep, ReplyHandoffSettlement, ReplyInsertOutcome, ReplyOutboxEntry,
-    Store, SubmitStatus,
+    HandoffStatus, IrisAvailability, MIGRATION_NAME, MIGRATION_SQL, ManualReviewOutcome,
+    OperatorDecision, ReplyAcceptance, ReplyClaimStep, ReplyHandoffSettlement, ReplyInsertOutcome,
+    ReplyOutboxEntry, Store, SubmitStatus,
 };
 
 const ALBUM: &str = r#"{"kind":"images","thread_id":"7"}"#;
@@ -148,7 +148,9 @@ async fn changed_legacy_kind_cannot_spend_a_grant_before_or_during_upgrade() {
     let store = Store::attach(path.clone()).await.unwrap();
     let repo = fixture::outbox_with(&store);
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE).await.unwrap(),
+        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+            .await
+            .unwrap(),
         ReplyClaimStep::Reviewed
     ));
     let id = store.read(|db, _| {
@@ -166,7 +168,9 @@ async fn changed_legacy_kind_cannot_spend_a_grant_before_or_during_upgrade() {
         ManualReviewOutcome::Replayed
     );
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE).await.unwrap(),
+        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+            .await
+            .unwrap(),
         ReplyClaimStep::Reviewed
     ));
     store.read(move |db, _| {
@@ -381,7 +385,9 @@ async fn broken_album_is_held_without_spending_attempts_or_blocking_another_room
         repo.insert_pair(&[album(0), next.clone()]).await.unwrap();
         fixture.exec(damage, vec![]).await;
         assert!(matches!(
-            repo.claim_step("unused", LEASE).await.unwrap(),
+            repo.claim_step("unused", LEASE, || IrisAvailability::Ready)
+                .await
+                .unwrap(),
             ReplyClaimStep::Reviewed
         ));
         let held = fixture
@@ -432,7 +438,11 @@ async fn damaged_media_counts_cannot_spend_replay_grants_or_prevent_discard() {
         fixture.store.close().await.unwrap();
         fixture.store = Store::open(fixture.path.clone()).await.unwrap();
         assert!(matches!(
-            fixture.outbox().claim_step("unused", LEASE).await.unwrap(),
+            fixture
+                .outbox()
+                .claim_step("unused", LEASE, || IrisAvailability::Ready)
+                .await
+                .unwrap(),
             ReplyClaimStep::Reviewed
         ));
         assert_eq!(fixture.int("SELECT count(*) FROM bot_reply_outbox WHERE status='manual_review' AND attempts=1 AND first_attempt_at=?1 AND operator_replay_grants=1 AND last_error='invalid_reply_media'", vec![first.into()]).await, 1);
@@ -503,7 +513,9 @@ async fn missing_media_with_an_empty_parent_count_is_not_a_text_reply() {
         )
         .await;
     assert!(matches!(
-        repo.claim_step(TOKEN, LEASE).await.unwrap(),
+        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+            .await
+            .unwrap(),
         ReplyClaimStep::Reviewed
     ));
     assert_eq!(fixture.int("SELECT count(*) FROM bot_reply_outbox WHERE status='manual_review' AND attempts=0 AND first_attempt_at IS NULL", vec![]).await,1);
@@ -520,7 +532,11 @@ async fn media_database_failure_is_not_a_review_decision() {
             vec![],
         )
         .await;
-    assert!(repo.claim_step(TOKEN, LEASE).await.is_err());
+    assert!(
+        repo.claim_step(TOKEN, LEASE, || IrisAvailability::Ready)
+            .await
+            .is_err()
+    );
     fixture
         .exec(
             "ALTER TABLE unavailable_media RENAME TO bot_reply_outbox_media",

@@ -7,9 +7,6 @@ use thiserror::Error;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
-mod valkey;
-
-pub use valkey::ValkeyKv;
 
 pub trait Kv: Send + Sync + 'static {
     fn set_nx(

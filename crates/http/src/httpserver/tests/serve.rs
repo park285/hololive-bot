@@ -161,6 +161,36 @@ async fn tcp_get(address: SocketAddr, path: &str, key: Option<&str>) -> String {
     reply
 }
 
+async fn rebind(address: SocketAddr) {
+    loop {
+        match tokio::net::TcpListener::bind(address).await {
+            Ok(_) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                tokio::task::yield_now().await;
+            }
+            Err(error) => panic!("rebind: {error}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn dropping_the_server_or_its_unpolled_shutdown_releases_the_metrics_socket() {
+    let identity = identity("127.0.0.1:0");
+    for drop_future in [false, true] {
+        let bound = bound(&identity, &Arc::new(Notify::new()));
+        let address = bound.metrics_addr().expect("metrics address");
+        let running = bound.start();
+        if drop_future {
+            drop(running.shutdown(Instant::now() + Duration::from_secs(30)));
+        } else {
+            drop(running);
+        }
+        tokio::time::timeout(Duration::from_secs(1), rebind(address))
+            .await
+            .expect("metrics listener outlived its owner");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runtime_servers_answer_over_h3_and_tcp_then_drain() {
     let identity = identity("127.0.0.1:0");

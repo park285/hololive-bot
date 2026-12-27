@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 hololive-model.workspace = true
 hololive-db.workspace = true
-hololive-store.workspace = true
+hololive-store = { workspace = true, features = ["iris"] }
 hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 hololive-http.workspace = true
@@ -30,7 +30,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile.workspace = true
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["formatting", "macros", "parsing"] }
 tokio = { workspace = true, features = ["macros"] }
 tokio-util.workspace = true
 tracing.workspace = true

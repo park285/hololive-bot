@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use hololive_alarm_core::keys;
+use hololive_alarm_core::kv::memory::MemoryKv;
+use hololive_alarm_core::kv::{Hash, Hashes, Kv, KvError};
 use hololive_alarm_core::ledger::Store;
 use hololive_alarm_core::payload::{Channel, Stream};
-use hololive_alarm_youtube::keys;
-use hololive_alarm_youtube::kv::memory::MemoryKv;
-use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
 use hololive_db::postgres::{Pool, Querier, Row, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_shared::rfc3339::Timestamp;
@@ -21,8 +21,6 @@ use super::metrics::Metrics;
 use super::scan::Shared;
 use super::sessions::Sessions;
 use super::targets::Subscribers;
-
-type Hash = HashMap<String, String>;
 
 pub fn at(text: &str) -> OffsetDateTime {
     text.parse::<Timestamp>().expect("fixture timestamp").get()

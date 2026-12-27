@@ -43,8 +43,15 @@ pub struct Settlement<'a> {
 
 pub type Claims<L> = Result<Vec<<L as Ledger>::Claim>, <L as Ledger>::Error>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    Recheck,
+    CheckClosed,
+    Failed,
+}
+
 pub trait LedgerError: std::error::Error + Send + 'static {
-    fn rechecked(&self) -> bool;
+    fn disposition(&self) -> Disposition;
 }
 
 pub trait Ledger: Send + Sync + 'static {
@@ -240,10 +247,17 @@ impl<L: Ledger, S: ReplyStatus> Shared<L, S> {
         let subject = due.subject.as_str();
         let action = decision.action();
         let generation = due.generation;
-        if failure.rechecked() {
-            tracing::warn!(ledger, subject, generation, action, error = %failure, "handoff settlement not applied; the next check decides again");
-        } else {
-            tracing::error!(ledger, subject, generation, action, error = %failure, "handoff check failed");
+        match failure.disposition() {
+            Disposition::Recheck => {
+                tracing::warn!(ledger, subject, generation, action, error = %failure, "handoff settlement unconfirmed; the next check decides again");
+            }
+            Disposition::CheckClosed => {
+                let code = decision.code().map_or("", |code| code.as_str());
+                tracing::error!(ledger, subject, generation, action, code, error = %failure, "handoff check closed without transition");
+            }
+            Disposition::Failed => {
+                tracing::error!(ledger, subject, generation, action, error = %failure, "handoff check failed");
+            }
         }
     }
 
@@ -313,10 +327,10 @@ enum Settle<E> {
 }
 
 impl<E: LedgerError> Settle<E> {
-    fn rechecked(&self) -> bool {
+    fn disposition(&self) -> Disposition {
         match self {
-            Self::SlotTimeout => true,
-            Self::Ledger(error) => error.rechecked(),
+            Self::SlotTimeout => Disposition::Recheck,
+            Self::Ledger(error) => error.disposition(),
         }
     }
 }

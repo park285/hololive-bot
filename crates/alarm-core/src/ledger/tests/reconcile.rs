@@ -2,16 +2,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_alarm_youtube::handoff::{Ledger, LedgerError, Reconciler, ReplyStatus, Settlement};
-use hololive_alarm_youtube::kv::Kv;
-use hololive_alarm_youtube::kv::memory::MemoryKv;
 use hololive_store::iris::Decision;
 use iris_client::{Error as IrisError, ReplyStatusSnapshot};
 use tokio_util::sync::CancellationToken;
 
 use super::handoff::sent;
 use super::support::{Fixture, broadcast, delivery};
-use crate::ledger::{HandoffClaim, ReconcileError, Reconciled, Status, Unreleased};
+use crate::handoff::{Disposition, Ledger, LedgerError, Reconciler, ReplyStatus, Settlement};
+use crate::kv::Kv;
+use crate::kv::memory::MemoryKv;
+use crate::ledger::{
+    Action, Error, HandoffClaim, Miss, Reason, ReconcileError, Reconciled, RowMiss, Status,
+    Unreleased,
+};
 
 const CLAIM_KEY: &str = "notified:claim:room-a:v1:0:live";
 const OTHER_KEY: &str = "other";
@@ -19,8 +22,27 @@ const DUE: &str =
     "UPDATE alarm_dispatch_send_units SET handoff_next_check_at = now() - interval '1 second'
      WHERE handoff_next_check_at IS NOT NULL";
 const SPENT: &str = "UPDATE alarm_dispatch_deliveries SET attempt_count = 2";
-const RETRY_IN: &str = "SELECT count(*) FROM alarm_dispatch_deliveries
-     WHERE status = 'retry' AND next_attempt_at BETWEEN now() + interval '4 seconds' AND now() + interval '6 seconds'";
+const RETRY_IN: &str = "SELECT next_attempt_at - updated_at = $2::BIGINT * interval '1 second'
+     FROM alarm_dispatch_deliveries WHERE id = $1";
+
+#[test]
+fn a_closed_dispatch_check_is_terminal_but_a_replaced_token_is_not() {
+    let miss = |reason| Miss {
+        action: Action::HandoffReissue,
+        expected: 1,
+        applied: 0,
+        rows: vec![RowMiss {
+            id: 1,
+            reason,
+            status: Some(Status::Sent),
+        }],
+        release: Vec::new(),
+    };
+    let closed = ReconcileError::from(Error::CheckClosed(miss(Reason::MembershipChanged)));
+    let stale = ReconcileError::from(Error::Fence(miss(Reason::VersionChanged)));
+    assert_eq!(closed.disposition(), Disposition::CheckClosed);
+    assert_eq!(stale.disposition(), Disposition::Recheck);
+}
 
 struct Iris(HashMap<String, ReplyStatusSnapshot>);
 
@@ -94,12 +116,21 @@ async fn a_completed_handoff_settles_the_send_unit_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_handoff_with_budget_reissues_after_the_attempt_backoff() {
-    let fixture = Fixture::new().await;
-    let id = handed_off(&fixture, &[CLAIM_KEY]).await;
-    let kv = Arc::new(MemoryKv::default());
-    assert_eq!(reconcile(&fixture, "failed", &kv).await, 1);
-    assert_eq!(fixture.status(id).await, Status::Retry.label());
-    assert_eq!(fixture.rows(RETRY_IN, &[]).await.len(), 1);
+    for (attempt, seconds) in [(0_i32, 5_i64), (1, 10)] {
+        let fixture = Fixture::new().await;
+        let id = handed_off(&fixture, &[CLAIM_KEY]).await;
+        fixture
+            .exec(
+                "UPDATE alarm_dispatch_deliveries SET attempt_count = $2 WHERE id = $1",
+                &[&id, &attempt],
+            )
+            .await;
+        let kv = Arc::new(MemoryKv::default());
+        assert_eq!(reconcile(&fixture, "failed", &kv).await, 1);
+        assert_eq!(fixture.status(id).await, Status::Retry.label());
+        let retry = fixture.rows(RETRY_IN, &[&id, &seconds]).await;
+        assert!(retry[0].get::<_, bool>(0), "attempt {attempt}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -139,7 +170,7 @@ async fn an_unreleased_claim_key_is_reported_without_a_recheck() {
         matches!(error, ReconcileError::Unreleased(Unreleased::Kv(_))),
         "{error}"
     );
-    assert!(!error.rechecked());
+    assert_eq!(error.disposition(), Disposition::Failed);
     assert_eq!(fixture.status(id).await, Status::Dlq.label());
     kv.fail(false);
     assert_eq!(kv.value(CLAIM_KEY).as_deref(), Some("1"));

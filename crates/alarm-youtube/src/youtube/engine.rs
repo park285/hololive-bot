@@ -3,6 +3,9 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
+use hololive_alarm_core::config::YouTubeDeliveryPolicy;
+use hololive_alarm_core::handoff::{Reconciler, ReplyStatus};
+use hololive_alarm_core::kv::Kv;
 use hololive_db::postgres::Pool;
 use hololive_shared::metrics::Families;
 use hololive_store::iris::Sender;
@@ -12,8 +15,6 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 use workercontract::{Counters, ExecutorTracker};
 
-use crate::handoff::{Reconciler, ReplyStatus};
-use crate::kv::Kv;
 use crate::youtube::store::{self, Delivery, Outbox, QueueSnapshot, Store, StoreError};
 
 mod audit;
@@ -33,32 +34,11 @@ pub use classify::{SendFailure, Verdict};
 pub use format::{FormatError, Formatter, Message};
 pub use handoff::{HandoffError, Handoffs};
 pub use metrics::Metrics;
-pub use wakeup::{QUEUE as WAKEUP_QUEUE, Waiter};
+use wakeup::Waiter;
 
 const MIN_FINALIZE_GRACE: Duration = Duration::from_secs(5);
 const LOGICAL_GROUP_LIMIT: usize = 100;
 const MAX_ROUNDS: usize = 4;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct YouTubeDeliveryPolicy {
-    pub enabled: bool,
-    pub workers: usize,
-    pub attempt_timeout: Duration,
-    pub max_age: Duration,
-    pub batch_size: usize,
-    pub lock_timeout: Duration,
-    pub poll_interval: Duration,
-    pub max_retries: usize,
-    pub retry_backoff: Duration,
-    pub cleanup_after: Duration,
-    pub cleanup_enabled: bool,
-    pub revive_enabled: bool,
-    pub revive_interval: Duration,
-    pub revive_freshness_window: Duration,
-    pub subscriber_lookup_parallelism: usize,
-    pub aggregate_sync_interval: Duration,
-    pub handoff_horizon: Duration,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {

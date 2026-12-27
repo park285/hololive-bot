@@ -1,18 +1,11 @@
-use std::time::Duration;
-
+use hololive_alarm_core::keys::Event;
 use hololive_model::contracts::youtube::{
     Community, OutboxKind, Short, Video, VideoFields, decode,
 };
-use hololive_shared::rfc3339::Timestamp;
-use serde::Deserialize;
 use time::OffsetDateTime;
-
-use crate::keys::Event;
 
 #[cfg(test)]
 mod tests;
-
-pub const LIVE_CATCHUP_SUPPRESS_WINDOW: Duration = Duration::from_mins(15);
 
 fn present(value: &str) -> bool {
     !value.trim().is_empty()
@@ -45,12 +38,6 @@ pub struct LiveCatchup {
     pub scheduled: OffsetDateTime,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Marker {
-    notified_at: Option<String>,
-}
-
 impl LiveCatchup {
     pub fn from_outbox(kind: OutboxKind, payload: &str) -> Option<Self> {
         if kind != OutboxKind::LiveStream {
@@ -79,28 +66,4 @@ impl LiveCatchup {
         }
         .upcoming(self.scheduled)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MarkerVerdict {
-    Suppressed,
-    Stale,
-    InvalidTime(String),
-}
-
-pub fn marker_verdict(
-    marker: &[u8],
-    now: OffsetDateTime,
-) -> Result<MarkerVerdict, serde_json::Error> {
-    let notified = serde_json::from_slice::<Option<Marker>>(marker)?
-        .and_then(|marker| marker.notified_at)
-        .unwrap_or_default();
-    if notified.is_empty() {
-        return Ok(MarkerVerdict::Stale);
-    }
-    Ok(match notified.parse::<Timestamp>() {
-        Err(_) => MarkerVerdict::InvalidTime(notified),
-        Ok(at) if now - at.get() <= LIVE_CATCHUP_SUPPRESS_WINDOW => MarkerVerdict::Suppressed,
-        Ok(_) => MarkerVerdict::Stale,
-    })
 }

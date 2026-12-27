@@ -134,7 +134,7 @@ async fn official_rooms_never_reach_iris() {
         .expect_err("no kakao sender configured");
     assert!(matches!(
         error,
-        SendError::Kakao(hololive_shared::kakaobot::SendError::Unconfigured)
+        SendError::Kakao(crate::kakaosender::SendError::Unconfigured)
     ));
     assert_eq!(error.outcome(), Outcome::Failed);
     assert!(!error.reissuable());

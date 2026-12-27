@@ -12,6 +12,7 @@ pub struct Failure {
     message: Cow<'static, str>,
     #[source]
     source: Option<Source>,
+    notes: Vec<String>,
 }
 
 impl Failure {
@@ -19,6 +20,7 @@ impl Failure {
         Self {
             message: message.into(),
             source: None,
+            notes: Vec::new(),
         }
     }
 
@@ -26,7 +28,14 @@ impl Failure {
         Self {
             message: message.into(),
             source: Some(source.into()),
+            notes: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.notes.push(note.into());
+        self
     }
 
     pub fn join(failures: impl IntoIterator<Item = Self>) -> Option<Self> {
@@ -49,12 +58,22 @@ impl<T, E: Into<Source>> Context<T> for Result<T, E> {
 }
 
 pub fn render(error: &(dyn Error + 'static)) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
+    let mut text = String::new();
+    let mut notes = Vec::new();
+    let mut source = Some(error);
     while let Some(cause) = source {
-        text.push_str(": ");
+        if !text.is_empty() {
+            text.push_str(": ");
+        }
         text.push_str(&cause.to_string());
+        if let Some(failure) = cause.downcast_ref::<Failure>() {
+            notes.extend(&failure.notes);
+        }
         source = cause.source();
+    }
+    for note in notes {
+        text.push('\n');
+        text.push_str(note);
     }
     text
 }

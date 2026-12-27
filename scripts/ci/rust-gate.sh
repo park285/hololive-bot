@@ -37,6 +37,11 @@ fi
 needs_postgres=false
 needs_valkey=false
 for pkg in "${packages[@]}"; do
+  case "$pkg" in
+    hololive-shared) test_args+=(--features "hololive-shared/iris") ;;
+    hololive-store) test_args+=(--features "hololive-store/sender,hololive-store/templates") ;;
+    hololive-collector-core) test_args+=(--features "hololive-collector-core/helper-process,hololive-collector-core/provider-http") ;;
+  esac
   cargo clippy --locked --all-targets -p "$pkg" -- -D warnings
   case "$pkg" in
     hololive-bot-durability | hololive-process | hololive-po-broker | hololive-render | hololive-render-schedule | hololive-render-calendar | hololive-model | hololive-shared | hololive-youtube-reconcile | hololive-collector-core | hololive-holodex) ;;

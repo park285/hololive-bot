@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_alarm_youtube::handoff::{Claims, Due, Ledger, LedgerError, Settlement};
-use hololive_alarm_youtube::kv::{Kv, KvError};
 use hololive_store::iris::Decision;
 use tokio::task::JoinError;
 
 use super::{Error, HandoffClaim, Store, StoredError};
+use crate::handoff::{Claims, Disposition, Due, Ledger, LedgerError, Settlement};
+use crate::kv::{Kv, KvError};
 
 const MAX_ATTEMPTS: i32 = 3;
 const RETRY_STEP_SECONDS: u64 = 5;
@@ -48,8 +48,12 @@ pub enum ReconcileError {
 }
 
 impl LedgerError for ReconcileError {
-    fn rechecked(&self) -> bool {
-        matches!(self, Self::Ledger(_))
+    fn disposition(&self) -> Disposition {
+        match self {
+            Self::Ledger(Error::CheckClosed(_)) => Disposition::CheckClosed,
+            Self::Ledger(_) => Disposition::Recheck,
+            Self::Unreleased(_) => Disposition::Failed,
+        }
     }
 }
 

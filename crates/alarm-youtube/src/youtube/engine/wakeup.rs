@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use hololive_alarm_core::kv::Kv;
 use hololive_valkey::YOUTUBE_DELIVERY;
 use tokio_util::sync::CancellationToken;
 
 use super::metrics::{Metrics, WakeupResult};
-use crate::kv::Kv;
 
 pub const QUEUE: &str = YOUTUBE_DELIVERY.queue;
 pub const CHANNEL: &str = YOUTUBE_DELIVERY.name;
@@ -44,6 +44,7 @@ impl Waiter {
         }
     }
 
+    #[cfg(test)]
     pub const fn current(&self) -> Duration {
         self.current
     }

@@ -1,18 +1,53 @@
 use std::time::{Duration, Instant};
 
+use hololive_alarm_core::handoff::{Disposition, Ledger, LedgerError, Settlement};
 use hololive_db::postgres::Statement;
 use hololive_model::contracts::youtube::OutboxKind;
 use hololive_store::iris::{Code, Decision};
 
 use super::Fixture;
-use crate::handoff::{Ledger, LedgerError, Settlement};
 use crate::youtube::engine::{HandoffError, Handoffs};
-use crate::youtube::store::HandoffClaim;
+use crate::youtube::fence;
+use crate::youtube::store::{ApplyError, ApplyOutcome, ApplyResult, HandoffClaim, StoreError};
 
 const DUE: Statement = Statement::asset(
     "UPDATE youtube_notification_send_request SET handoff_next_check_at = now() - INTERVAL '1 second'
      WHERE handoff_request_id IS NOT NULL AND handoff_checked_at IS NULL",
 );
+
+#[test]
+fn a_closed_youtube_check_is_terminal_through_both_error_paths() {
+    let miss = || fence::check("handoff_reissue", &[1], &[]).expect_err("missing member");
+    let apply = |error| {
+        HandoffError::Apply(ApplyError {
+            error,
+            result: ApplyResult {
+                outcome: ApplyOutcome::Conflict,
+                touched_outbox_ids: Vec::new(),
+                rules: Vec::new(),
+                commit: None,
+            },
+        })
+    };
+    let closed = HandoffError::Store(StoreError::HandoffClosed(miss()));
+    assert_eq!(closed.disposition(), Disposition::CheckClosed);
+    assert_eq!(
+        apply(StoreError::HandoffClosed(miss())).disposition(),
+        Disposition::CheckClosed
+    );
+    assert_eq!(
+        apply(StoreError::Fence(miss())).disposition(),
+        Disposition::Recheck
+    );
+    assert_eq!(
+        apply(StoreError::GenerationExhausted).disposition(),
+        Disposition::Failed
+    );
+    assert_eq!(
+        HandoffError::NotApplied(ApplyOutcome::Indeterminate).disposition(),
+        Disposition::Recheck
+    );
+}
 
 async fn sent_outbox(fx: &Fixture, video_id: &str) -> i64 {
     fx.subscribe("room-a", OutboxKind::NewVideo).await;
@@ -88,7 +123,31 @@ async fn a_completed_check_keeps_the_row_sent_and_closes_the_check() {
         .settle(&claim, settlement(&Decision::Complete))
         .await
         .expect_err("replayed claim");
-    assert!(replay.rechecked(), "{replay}");
+    assert_eq!(replay.disposition(), Disposition::Recheck, "{replay}");
+}
+
+#[tokio::test]
+async fn a_completed_check_with_a_newer_member_is_closed_not_confirmed() {
+    const BUMP: Statement = Statement::asset(
+        "UPDATE youtube_notification_delivery SET row_version = row_version + 1 WHERE id = $1",
+    );
+    let fx = Fixture::new().await;
+    let (handoffs, claim, outbox) = sent_claim(&fx, "vidhand0007").await;
+    fx.run(&BUMP, &[&claim.member_ids[0]]).await;
+    let error = handoffs
+        .settle(&claim, settlement(&Decision::Complete))
+        .await
+        .expect_err("changed member");
+    assert_eq!(error.disposition(), Disposition::CheckClosed);
+    assert_eq!(fx.deliveries(outbox).await, ["room-a:SENT"]);
+    fx.run(&DUE, &[]).await;
+    assert_eq!(due_claims(&handoffs).await, Vec::<HandoffClaim>::new());
+    let stale = handoffs
+        .settle(&claim, settlement(&Decision::Reschedule))
+        .await
+        .expect_err("closed claim");
+    assert_eq!(stale.disposition(), Disposition::Recheck);
+    assert_eq!(fx.iris.sent().len(), 1);
 }
 
 #[tokio::test]
@@ -154,6 +213,6 @@ async fn a_settlement_past_its_deadline_is_not_applied() {
     let error = handoffs.settle(&claim, late).await.expect_err("late");
 
     assert!(matches!(error, HandoffError::TimedOut), "{error}");
-    assert!(error.rechecked());
+    assert_eq!(error.disposition(), Disposition::Recheck);
     assert_eq!(fx.deliveries(outbox).await, ["room-a:SENT"]);
 }

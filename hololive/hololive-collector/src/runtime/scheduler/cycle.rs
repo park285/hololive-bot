@@ -45,7 +45,7 @@ pub(super) fn discovery_limit(remaining: usize, runners: usize, batch: usize) ->
 
 impl Cycle {
     pub(super) fn new(start: usize, total: usize, batch: usize, room: Room) -> Self {
-        let excluded_set = room.excluded.iter().cloned().collect();
+        let excluded_set: HashSet<String> = room.excluded.iter().cloned().collect();
         Self {
             start,
             total,

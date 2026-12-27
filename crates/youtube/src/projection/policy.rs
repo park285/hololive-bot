@@ -7,7 +7,7 @@ use hololive_model::contracts::sourceobservation::ObservationKind;
 
 use super::normalize::validate_counts;
 use super::{
-    Error, Invalid, MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, Projection,
+    Builder, Error, Invalid, MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, Projection,
     TargetReason, TargetSpec,
 };
 
@@ -115,14 +115,6 @@ pub struct TimeFinalizationVideo {
 pub struct LiveCheckVideoQuery {
     pub operational_channel_ids: Vec<String>,
     pub freshness_budget: Duration,
-}
-
-pub trait Builder: Sync {
-    fn build(
-        &self,
-        tx: &Tx<'_>,
-        now: SystemTime,
-    ) -> impl Future<Output = Result<Projection, Error>> + Send;
 }
 
 pub trait InputReader: Sync {

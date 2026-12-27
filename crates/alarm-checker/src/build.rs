@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::Notification;
 use hololive_alarm_core::payload::{Broadcast, Stream};
-use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::privacylog::identifier_token;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;

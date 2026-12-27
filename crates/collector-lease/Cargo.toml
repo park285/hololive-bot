@@ -25,7 +25,8 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 hololive-dbtest.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "fs", "process", "rt-multi-thread", "signal", "test-util"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

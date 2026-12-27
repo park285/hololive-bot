@@ -1,10 +1,10 @@
 use std::time::{Duration, SystemTime};
 
+use hololive_alarm_core::kv::Kv;
 use hololive_store::kakaoroom::RoomLister;
 use workercontract::DiscardReason;
 
 use super::Engine;
-use crate::kv::Kv;
 use crate::youtube::store::{ApplyOutcome, Blocked, CleanupCursor, QuarantineReport, ReviveCursor};
 
 pub const CLEANUP_INTERVAL: Duration = Duration::from_hours(1);

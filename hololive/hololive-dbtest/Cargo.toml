@@ -11,7 +11,7 @@ name = "hololive_dbtest"
 path = "src/lib.rs"
 
 [dependencies]
-hololive-store.workspace = true
+hololive-store = { workspace = true, features = ["templates"] }
 tempfile.workspace = true
 templates.workspace = true
 templates-sqlite.workspace = true

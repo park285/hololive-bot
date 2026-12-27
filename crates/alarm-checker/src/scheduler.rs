@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hololive_alarm_core::config::RuntimeConfig;
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::{self, Notification};
-use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_db::postgres::Pool;
 use hololive_shared::alarmtiming::Targets;
 use hololive_shared::metrics::Families;

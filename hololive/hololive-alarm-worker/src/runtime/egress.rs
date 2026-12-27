@@ -2,25 +2,25 @@ use std::sync::Arc;
 
 use hololive_alarm_checker::{Checker, LiveSource};
 use hololive_alarm_core::config::{RuntimeConfig, WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY};
+use hololive_alarm_core::handoff::Reconciler;
 use hololive_alarm_core::ledger::{self, Publisher, Reconciled};
 use hololive_alarm_dispatch::maintenance::{BacklogObserver, Maintenance};
 use hololive_alarm_dispatch::render::Renderer;
 use hololive_alarm_dispatch::runner::{self, Runner};
 use hololive_alarm_sources::{celebration, eventgrade, xspaces};
-use hololive_alarm_youtube::handoff::Reconciler;
-use hololive_alarm_youtube::kv::ValkeyKv;
 use hololive_alarm_youtube::youtube::engine::Engine;
 use hololive_db::postgres::Pool;
 use hololive_shared::alarmtiming::Targets;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::kakaobot;
 use hololive_store::iris::Sender;
 use hololive_store::kakaoroom::Catalog;
+use hololive_store::kakaosender;
 use iris_client::Client;
 use tokio::sync::{Notify, watch};
 
 use super::infra::instance_id;
 use super::runners::Assembly;
+use super::valkey::ValkeyKv;
 use super::workers::{Instruments, configured_workers};
 
 const RUNTIME_ROLE_WORKER: &str = "worker";
@@ -35,7 +35,7 @@ pub struct Deps<'a> {
     pub pool: Pool,
     pub kv: Arc<ValkeyKv>,
     pub iris: Client,
-    pub kakao: Option<kakaobot::Sender>,
+    pub kakao: Option<kakaosender::Sender>,
     pub rooms: Option<Arc<Catalog<Client>>>,
     pub publisher: Publisher,
     pub wake: Arc<Notify>,
