@@ -182,6 +182,34 @@ async fn close_reports_a_failing_exit_status() {
 }
 
 #[tokio::test]
+async fn first_late_close_reports_an_already_recorded_exit_only_when_requested() {
+    let base = base();
+    let helper = start(base.path(), "exit-error-on-term")
+        .await
+        .expect("start");
+    helper
+        .process
+        .signal(super::Signal::TERM)
+        .expect("terminate");
+    tokio::time::timeout_at(test_deadline(), helper.done())
+        .await
+        .expect("exit");
+    for report_exit in [true, false] {
+        let error = helper
+            .close_by(tokio::time::Instant::now(), report_exit)
+            .await
+            .expect_err("late");
+        assert!(error.cleanup_timed_out());
+        assert_eq!(error.to_string().contains("exit status: 7"), report_exit);
+    }
+    helper
+        .close_before(test_deadline())
+        .await
+        .expect_err("exit status");
+    assert_clean(base.path());
+}
+
+#[tokio::test]
 async fn concurrent_closes_share_one_shutdown() {
     let base = base();
     let helper = start(base.path(), "ready").await.expect("start");

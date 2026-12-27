@@ -71,9 +71,15 @@ impl SlidingWindow {
             ttl_sec: ttl_seconds(window),
         };
         let reply = if self.recovery && window > RESPONSE_TIMEOUT {
-            recover(|reconcile| entry.invoke(&self.connection, reconcile)).await
+            recover(window_ms, |reconcile| {
+                entry.invoke(
+                    &self.connection,
+                    reconcile.then(|| unix_millis(SystemTime::now())),
+                )
+            })
+            .await
         } else {
-            entry.invoke(&self.connection, false).await
+            entry.invoke(&self.connection, None).await
         }
         .map_err(command("allow: evaluate script"))?;
         decision(&reply, limit)
@@ -90,21 +96,28 @@ struct Entry {
 }
 
 impl Entry {
-    async fn invoke(&self, conn: &ConnectionManager, reconcile: bool) -> RedisResult<Vec<i64>> {
+    async fn invoke(
+        &self,
+        conn: &ConnectionManager,
+        reconcile_at_ms: Option<i64>,
+    ) -> RedisResult<Vec<i64>> {
         ALLOW
             .invoke(&mut conn.clone(), &[&self.key], |cmd| {
                 cmd.arg(self.now_ms)
                     .arg(self.window_ms)
                     .arg(self.limit)
                     .arg(&self.member)
-                    .arg(self.ttl_sec)
-                    .arg(u8::from(reconcile));
+                    .arg(self.ttl_sec);
+                if let Some(now) = reconcile_at_ms {
+                    cmd.arg(now);
+                }
             })
             .await
     }
 }
 
 async fn recover<F: Future<Output = RedisResult<Vec<i64>>>>(
+    window_ms: i64,
     mut invoke: impl FnMut(bool) -> F,
 ) -> RedisResult<Vec<i64>> {
     let timeout = || RedisError::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
@@ -122,7 +135,22 @@ async fn recover<F: Future<Output = RedisResult<Vec<i64>>>>(
             return Err(timeout());
         }
         tracing::info!(cause, "sliding_window_retry");
-        invoke(reconcile).await
+        if !reconcile {
+            return invoke(false).await;
+        }
+        let started = tokio::time::Instant::now();
+        let mut reply = invoke(true).await?;
+        if let [0, _, retry_ms] = reply.as_mut_slice() {
+            let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+            *retry_ms = retry_ms.saturating_sub(elapsed_ms).min(window_ms);
+            if *retry_ms <= 0 {
+                return Err(RedisError::from((
+                    ErrorKind::Server(ServerErrorKind::ResponseError),
+                    "unresolved sliding window decision",
+                )));
+            }
+        }
+        Ok(reply)
     })
     .await
     .map_err(|_| timeout())?;

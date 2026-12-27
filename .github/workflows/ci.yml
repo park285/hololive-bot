@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -102,6 +106,10 @@ jobs:
             if [[ -n "${sealed[$path]:-}" ]]; then
               formal=true
             fi
+            case "$path" in
+              deploy/quadlet/README.md|verification/tla/AlarmDispatchClaim/COVERAGE.md|verification/tla/CollectionJobLease/COVERAGE.md)
+                if [[ ! -f "$path" ]]; then script_tests=true; fi ;;
+            esac
             if { [[ "${path}" == *.md ]] && is_metadata_path "${path}"; } || [[ "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
               continue
             fi
@@ -113,6 +121,9 @@ jobs:
             fi
             if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .python-version || "${path}" == rust-toolchain.toml || "${path}" == Cargo.toml || "${path}" == Cargo.lock ]]; then
               script_tests=true
+            fi
+            if [[ "$EVENT_NAME" == pull_request ]] && is_metadata_path "$path"; then
+              continue
             fi
             if [[ "$script_tests" == false ]]; then
               scripttest_packages_for "$path"
@@ -160,11 +171,6 @@ jobs:
             esac
           done
 
-          script_test_packages=
-          if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
-            script_test_packages="$(select_scripttest_packages "${changed[@]}")"
-          fi
-
           rust_out=
           production=
           if [[ "$rust_all" == true ]]; then
@@ -186,6 +192,14 @@ jobs:
             fi
           done
 
+          script_test_packages=
+          if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
+            script_test_packages="$(select_scripttest_packages "${changed[@]}")"
+            if [[ -n "$script_test_packages" && " $script_test_packages " != *" collectorartifact "* &&
+                  ( "$artifacts_all" == true || "$production" == all || " $production " == *" hololive-collector "* ) ]]; then
+              script_test_packages+=" collectorartifact"
+            fi
+          fi
           helper_names="${!helpers[*]}"
           {
             echo "formal=${formal}"
@@ -231,7 +245,9 @@ jobs:
         run: bash scripts/ci/verify-tools.sh scan
 
       - name: Architecture gates
-        run: bash scripts/architecture/ci-boundary-gate.sh
+        run: |
+          bash scripts/check-release-version.sh
+          bash scripts/architecture/ci-boundary-gate.sh
 
       - name: PostgreSQL capacity gate
         run: bash scripts/ci/check-postgres-capacity.sh

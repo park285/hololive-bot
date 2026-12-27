@@ -349,31 +349,31 @@ impl Helper {
             .and_then(|result| result.as_ref().err())
             .cloned()
             .unwrap_or_else(|| CloseError {
-                failures: self.signal_failures(),
+                failures: self.close_failures(report_exit, self.process.forced()),
                 cleanup_timed_out: false,
             });
         error.cleanup_timed_out = true;
         Err(error)
     }
 
-    fn signal_failures(&self) -> Vec<String> {
-        self.process
+    fn close_failures(&self, report_exit: bool, forced: bool) -> Vec<String> {
+        let mut failures: Vec<String> = self
+            .process
             .signal_failures()
             .map(|errno| format!("stop youtube.js helper: {errno}"))
-            .collect()
+            .collect();
+        if report_exit && !forced {
+            failures.extend(failure(&self.process));
+        }
+        failures
     }
 
     async fn shutdown(&self, grace: Duration, report_exit: bool) -> Result<(), CloseError> {
         let stopped = self.process.stop(grace).await;
         let mut error = CloseError {
-            failures: self.signal_failures(),
+            failures: self.close_failures(report_exit, stopped.forced),
             cleanup_timed_out: stopped.reap_timed_out,
         };
-        if !stopped.forced {
-            error
-                .failures
-                .extend(failure(&self.process).filter(|_| report_exit));
-        }
         if let Err(remove) = self.runtime.remove() {
             error
                 .failures

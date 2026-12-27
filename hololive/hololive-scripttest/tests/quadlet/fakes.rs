@@ -100,6 +100,9 @@ case "$1 ${2:-}" in
       *) exit 2 ;;
     esac
     sed -n "s/^${key}=//p" "${file}"
+    if [[ "$FAKE_CASE" == api_untagged && "$key" == id && "$5" == localhost/hololive-api:candidate ]]; then
+      rm -- "$file"
+    fi
     ;;
   *) exit 2 ;;
 esac

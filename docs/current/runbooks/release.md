@@ -137,7 +137,7 @@ Rust 의존성을 갱신할 때는 저장소 루트의 `Cargo.toml`과 `Cargo.lo
 이후 각 앱 교체는 아래 설치된 coordinator가 수행합니다.
 
 API·worker는 배포 트리의 배포 helper로 교체합니다. helper가 이전 pair 보존, candidate 검사, 활성화 전
-`hololive-db-migrate`(같은 revision의 API image로 고정), drop-in 활성화와 restart, `verify-live`·`NRestarts` 확인을 한
+`hololive-db-migrate`(검증한 API 후보와 같은 이미지 ID로 고정), drop-in 활성화와 restart, `verify-live`·`NRestarts` 확인을 한
 번에 합니다. 활성화 뒤 실패해도 자동으로 이전 pair를 복원하지 않습니다. 따로 `systemctl start hololive-db-migrate.service`나
 `systemctl restart`를 실행하지 않습니다. 단계와 결과 줄은 [배포 helper](../../../deploy/quadlet/README.md#배포-helper)에 있습니다.
 

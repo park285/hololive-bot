@@ -107,7 +107,7 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_a_retryable_dispatch_fail
 async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
     use super::{Step, outbox, stage_official_rows};
 
-    for official in [false, true] {
+    for (official, granted) in [(false, true), (true, false), (true, true)] {
         let (_dir, store) = open_store().await;
         let state = build_state(
             &store,
@@ -122,6 +122,9 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
                 &[("message:kakao:stopped", "kakao:stopped", "cb-token-0001")],
             )
             .await;
+            if granted {
+                grant_staged_reply(&store).await;
+            }
         } else {
             seed_granted_reply(&state, &store).await;
             assert_eq!(
@@ -131,8 +134,14 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
         }
         cancel_before_write(&store, &state, &stop, official).await;
         cancel_after_selection(&state).await;
-        let expected = if official { (0, 0, 0) } else { (2, 1, 1) };
-        let remaining = fixture::read(&store, |db| {
+        let expected = if granted { (2, 1, 1) } else { (0, 0, 0) };
+        assert_eq!(pending_grant(&store).await, expected);
+        store.close().await.expect("close");
+    }
+}
+
+async fn pending_grant(store: &Store) -> (i64, i64, i64) {
+    fixture::read(store, |db| {
             db.query_row(
                 "SELECT attempts, operator_replay_grants,
                     (SELECT count(*) FROM bot_reply_outbox_replay_audit WHERE event_type='granted')
@@ -150,10 +159,48 @@ async fn shutdown_while_a_ready_claim_waits_for_sqlite_preserves_both_routes() {
             )
         })
         .await
-        .expect("pending with original grant");
-        assert_eq!(remaining, expected);
-        store.close().await.expect("close");
-    }
+        .expect("pending with original grant")
+}
+
+#[tokio::test]
+async fn expired_readiness_during_renewal_preserves_the_unused_grant() {
+    use super::{Step, outbox};
+    use crate::bot::orchestration::lifecycle::IRIS_PING_INTERVAL;
+    use std::sync::atomic::Ordering;
+
+    let (_dir, store) = open_store().await;
+    let resume = Arc::new(Notify::new());
+    let mut iris = FakeIris::new(vec![], vec![]);
+    iris.probe_wait = Some(Arc::clone(&resume));
+    let state = build_state(
+        &store,
+        test_durable_config(),
+        Arc::new(FakeBot::succeed()),
+        Arc::new(iris),
+    );
+    seed_granted_reply(&state, &store).await;
+    let stop = CancellationToken::new();
+    let wake = &state.wakeups.outbox;
+    assert_eq!(
+        outbox::process_next(&state, &stop, wake).await,
+        Step::Probing
+    );
+    let refresh = || {
+        state
+            .iris_gate
+            .refresh(state.iris.as_ref(), &stop, &state.metrics)
+    };
+    resume.notify_one();
+    refresh().await;
+    let check = async {
+        tokio::time::sleep(IRIS_PING_INTERVAL).await;
+        assert_eq!(state.iris.probes.load(Ordering::Relaxed), 2);
+        assert_eq!(outbox::process_next(&state, &stop, wake).await, Step::Idle);
+        assert_eq!(pending_grant(&store).await, (2, 1, 1));
+        resume.notify_one();
+    };
+    tokio::join!(biased; refresh(), check);
+    store.close().await.expect("close");
 }
 
 async fn cancel_after_selection(state: &super::TestState) {
@@ -228,6 +275,10 @@ async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Sto
         client_request_id: "req_granted_0001".to_owned(),
     };
     state.repos.outbox.insert(&entry).await.expect("insert");
+    grant_staged_reply(store).await
+}
+
+async fn grant_staged_reply(store: &Store) -> i64 {
     let id = fixture::write(store, |tx, _| {
             tx.query_row(
                 "UPDATE bot_reply_outbox SET row_version = row_version + 1, status = 'manual_review', attempts = 2 RETURNING id",
@@ -240,7 +291,7 @@ async fn seed_granted_reply(state: &DurableState<FakeBot, FakeIris>, store: &Sto
     let decision = OperatorDecision {
         outbox_id: id,
         actor: "operator@example.invalid".to_owned(),
-        reason: "incident verified Iris repair".to_owned(),
+        reason: "operator verified delivery recovery".to_owned(),
     };
     assert_eq!(
         store.grant_manual_replay(&decision).await.expect("grant"),
