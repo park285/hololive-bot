@@ -26,6 +26,8 @@ pub struct ScheduleItemV1 {
     pub is_live: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub collabo_talent_names: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +70,9 @@ impl ScheduleItemV1 {
         validate_optional_identifier("schedule channel id", &self.channel_id, 256)?;
         if self.title.trim().is_empty() || self.title.len() > 4096 || self.scheduled_at.is_zero() {
             return reject("schedule item title or scheduled time is invalid");
+        }
+        if self.description.contains('\0') || self.description.chars().count() > 5000 {
+            return reject("schedule description is invalid");
         }
         self.scheduled_at = self.scheduled_at.utc();
         if coverage.excludes(self.scheduled_at) {

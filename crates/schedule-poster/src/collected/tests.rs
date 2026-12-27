@@ -1692,6 +1692,7 @@ async fn seed_pg_edge_streams(db: &TestDatabase) {
 async fn store_collected_streams_enforces_confidence_reconciliation_and_guest_lookup() {
     let db = TestDatabase::new().await;
     seed_pg_edge_streams(&db).await;
+    hololive_dbtest::confirm_collabs(&db).await;
     let store = Store::new(db.open_role_pool(ROLE).await);
     let week = week_bounds(date!(2026 - 12 - 16));
     let window = super::jst_week_window(week);

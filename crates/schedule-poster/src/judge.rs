@@ -268,7 +268,7 @@ pub type Judged<T, E> = (Result<T, E>, Usage);
 
 #[derive(Clone, Debug)]
 pub struct Judge {
-    decisions: gemini::Client,
+    pub(super) decisions: gemini::Client,
     vertex: Vertex,
 }
 

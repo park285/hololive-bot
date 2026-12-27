@@ -52,6 +52,8 @@ fn collab_names_skip_host_map_known_and_dedupe() {
     let roster = roster();
     let names = [
         "Sakura Miko",
+        "UC_miko",
+        "UC_peko",
         "페코",
         "Usada Pekora",
         "공유",

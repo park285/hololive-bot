@@ -4,6 +4,8 @@ use hololive_dbtest::TestDatabase;
 use super::support::{all_files, exec, migrate, truth};
 use crate::migration_runner::{Mode, Outcome};
 
+const REVERT_COLLABS: &str =
+    include_str!("../../../scripts/migrations/revert/024_epoch4_collab_decisions.sql");
 const REVERT_RETENTION: &str = include_str!(
     "../../../scripts/migrations/revert/023_epoch4_event_grade_observation_retention.sql"
 );
@@ -66,6 +68,7 @@ async fn reverting_the_suffix_restores_the_released_head_and_replays_it() {
     migrate(&db, &files, Mode::Migrate).await.expect("head");
     let migrated = bodies(&db).await;
 
+    exec(&db, REVERT_COLLABS).await;
     exec(&db, REVERT_RETENTION).await;
     assert!(truth(&db, RELEASED_HEAD).await);
     assert_eq!(bodies(&db).await, migrated);
@@ -74,8 +77,8 @@ async fn reverting_the_suffix_restores_the_released_head_and_replays_it() {
     assert_eq!(
         replayed,
         Outcome {
-            applied: 1,
-            skipped: files.len() - 1,
+            applied: 2,
+            skipped: files.len() - 2,
             total: files.len(),
         }
     );
@@ -92,6 +95,7 @@ async fn earlier_reverts_wait_for_the_later_suffix() {
         .expect("head");
     let migrated = bodies(&db).await;
     for revert in [
+        REVERT_RETENTION,
         REVERT_COLLECTED_SOURCE,
         REVERT_CARD_ROUTE,
         REVERT_BACKUP_DROP,
@@ -100,7 +104,7 @@ async fn earlier_reverts_wait_for_the_later_suffix() {
     ] {
         let error = refused(&db, revert).await;
         assert!(
-            error.contains("revert 023_epoch4_event_grade_observation_retention.sql first"),
+            error.contains("revert 024_epoch4_collab_decisions.sql first"),
             "{error}"
         );
     }
@@ -114,6 +118,7 @@ async fn templates_revert_refuses_once_the_go_originals_are_dropped() {
         .await
         .expect("head");
     let migrated = bodies(&db).await;
+    exec(&db, REVERT_COLLABS).await;
     exec(&db, REVERT_RETENTION).await;
     exec(&db, REVERT_COLLECTED_SOURCE).await;
     exec(&db, REVERT_CARD_ROUTE).await;
@@ -141,6 +146,7 @@ async fn collected_source_revert_refuses_when_collected_posters_exist() {
          )",
     )
     .await;
+    exec(&db, REVERT_COLLABS).await;
     exec(&db, REVERT_RETENTION).await;
     let error = refused(&db, REVERT_COLLECTED_SOURCE).await;
     assert!(

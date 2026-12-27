@@ -30,7 +30,7 @@ fn deadline() -> Instant {
 }
 
 #[tokio::test]
-async fn display_names_read_latest_official_row_and_skip_host() {
+async fn display_names_require_confirmation_from_either_source_and_skip_host() {
     let db = TestDatabase::new().await;
     let lease = db.pool().acquire().await.expect("admin lease");
     lease.batch_execute(SEED).await.expect("seed");
@@ -43,6 +43,14 @@ async fn display_names_read_latest_official_row_and_skip_host() {
         video("solo0000001"),
         video(" "),
     ];
+    assert_eq!(
+        reader
+            .display_names(&videos, deadline())
+            .await
+            .expect("pending"),
+        HashMap::new()
+    );
+    hololive_dbtest::confirm_collabs(&db).await;
     let got = reader
         .display_names(&videos, deadline())
         .await
@@ -52,6 +60,7 @@ async fn display_names_read_latest_official_row_and_skip_host() {
             "collab00001".to_owned(),
             vec!["스이테스트".to_owned(), "Gawr Gura".to_owned()],
         ),
+        ("collab00002".to_owned(), vec!["스이테스트".to_owned()]),
         ("collab00003".to_owned(), vec!["스이테스트".to_owned()]),
     ]);
     assert_eq!(got, want);

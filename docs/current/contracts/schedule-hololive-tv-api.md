@@ -87,11 +87,8 @@ output link는 `https://www.youtube.com/watch?v={id}`로 canonicalize합니다.
 `collaboTalents`는 owner 판정에 사용하지 않습니다. talent icon URL도 현재 domain에 저장하지 않습니다.
 
 공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다.
-빈 배열은 솔로 일정으로 해석하며, 호스트 자신의 이름은 제외합니다.
-이 값은 `youtube_schedule_items.collabo_talent_names`에 저장되고, 기존 호스트 live/upcoming Kakao 알림에 표시용 `콜라보:` 한 줄로만 붙습니다.
-collab 멤버 구독자에게 알림을 팬아웃하지 않습니다.
-이 표시는 Holodex mentions를 쓰지 않습니다.
-Holodex collector는 mentions의 채널 ID를 holodex 행의 `collabo_talent_names`에 따로 담고, 일정 포스터 변경 감지만 이 값을 읽습니다([일정 변경 감지](../services/schedule-poster-changes.md)의 2-1).
+호스트 자신의 이름은 제외합니다. 빈 배열은 공식 출처가 제시한 후보가 없다는 뜻입니다.
+`youtube_schedule_items.collabo_talent_names`에는 공식 일정 이름과 Holodex 멘션 ID가 출처별로 저장됩니다. 방송 목록·일정표·호스트 알림에는 [설명란과 대조해 출연이 확인된 멤버](../services/schedule-poster-changes.md#2-1-공식-일정-출연)만 표시합니다. 게스트 구독자에게 방송 알림을 추가로 보내지 않습니다.
 
 ## Channel identity
 

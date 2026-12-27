@@ -64,6 +64,7 @@ pub(super) async fn install_sources(fx: &Pipeline) {
          ('vSophiaHost', 'UCROQtXcp2loQEmvpe5rhJzQ', 'UPCOMING', '2026-11-14T12:00:00Z', 'observed')",
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
 }
 
 #[tokio::test]
@@ -157,6 +158,7 @@ async fn a_collab_found_only_through_its_holodex_time_still_reaches_the_guest() 
          ('g1', 'holodex', 'h1', 'vRadenRoom1', 'UCdXAk5MpyLD8594lm_OvtGQ', 'らでんの部屋', '2026-11-13T12:00:00Z', false, NULL, '2026-11-11T00:00:00Z', '{}')",
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     let mut state = ChangesLoop::default();
     fx.shared.detect_changes(&mut state).await.expect("cycle");
     assert_eq!(
@@ -175,6 +177,7 @@ async fn a_guest_added_later_rejudges_the_same_post_without_a_second_change() {
         "UPDATE youtube_schedule_items SET collabo_talent_names = '{宙科そぴあ,さくらみこ}' WHERE video_id = 'vRadenRoom1'",
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     fx.shared.detect_changes(&mut state).await.expect("cycle");
     let posts = fx.texts(POSTS).await;
     assert_eq!(posts.len(), 1, "{posts:?}");
@@ -191,6 +194,102 @@ async fn a_guest_added_later_rejudges_the_same_post_without_a_second_change() {
         fx.texts("SELECT count(*)::text FROM schedule_poster_notices WHERE kind = 'changed'")
             .await,
         ["1"]
+    );
+}
+
+#[tokio::test]
+async fn a_lost_confirmation_withdraws_the_guest_and_can_be_restored() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("listed");
+    run(&fx, "UPDATE youtube_collab_decisions SET participating = '{}', absent = '{宙科そぴあ}' WHERE video_id = 'vRadenRoom1'").await;
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("withdraw");
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts WHERE collab_withdrawn")
+            .await,
+        ["not_relevant"]
+    );
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes").await,
+        Vec::<String>::new()
+    );
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+    run(&fx, "UPDATE youtube_collab_decisions SET participating = '{宙科そぴあ}', absent = '{}' WHERE video_id = 'vRadenRoom1'").await;
+    fx.shared.detect_changes(&mut state).await.expect("rejoin");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_changes").await,
+        ["added"]
+    );
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_notices WHERE kind = 'changed'")
+            .await,
+        ["changed"]
+    );
+}
+
+#[tokio::test]
+async fn shrinking_a_cast_removes_only_the_departing_name_and_preserves_revocation() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    run(&fx, "UPDATE youtube_collab_decisions SET participating = '{宙科そぴあ,音乃瀬奏}' WHERE video_id = 'vRadenRoom1'").await;
+    fx.shared.detect_changes(&mut state).await.expect("listed");
+    assert!(fx.texts(POSTS).await[0].ends_with("音乃瀬奏"));
+    run(&fx, "UPDATE youtube_collab_decisions SET participating = '{宙科そぴあ}', absent = '{音乃瀬奏}' WHERE video_id = 'vRadenRoom1'").await;
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("corrected");
+    assert_eq!(
+        fx.texts(POSTS).await,
+        [format!("UCROQtXcp2loQEmvpe5rhJzQ|matched|{ENTRY}")]
+    );
+    run(&fx, "UPDATE schedule_poster_posts SET status = 'revoked', matched_poster_id = NULL, matched_rows_at = NULL").await;
+    run(&fx, "UPDATE youtube_collab_decisions SET participating = '{宙科そぴあ,さくらみこ}' WHERE video_id = 'vRadenRoom1'").await;
+    fx.shared.detect_changes(&mut state).await.expect("revoked");
+    assert_eq!(
+        fx.texts(POSTS).await,
+        [format!("UCROQtXcp2loQEmvpe5rhJzQ|revoked|{ENTRY}")]
+    );
+}
+
+#[tokio::test]
+async fn withdrawn_guests_keep_the_original_announcement_and_past_appearances() {
+    let fx = listed().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("listed");
+    run(&fx,
+        "INSERT INTO schedule_poster_posts(post_id,channel_id,posted_at,body)
+         SELECT x.id, d.channel_id, d.posted_at, x.head || substring(d.body FROM strpos(d.body, E'\\n\\n'))
+         FROM schedule_poster_posts d CROSS JOIN (VALUES (801,'配信 https://youtu.be/vRadenRoom1'), (802,'Post by Raden about a stream this streamer joins.')) x(id,head)"
+    ).await;
+    run(&fx, "UPDATE schedule_poster_posts SET body = replace(body, '2026-11-13 21:00', '2026-11-10 21:00') WHERE post_id = 802").await;
+    run(&fx, "UPDATE youtube_schedule_items SET collabo_talent_names = '{}' WHERE video_id = 'vRadenRoom1'").await;
+    let schedule = fx
+        .shared
+        .store
+        .published_rows(
+            crate::tests::pipeline::SOPHIA_CHANNEL,
+            crate::tests::harness::date("2026-11-11"),
+        )
+        .await
+        .expect("schedule")
+        .expect("published");
+    fx.shared
+        .official_posts(&fx.shared.config.targets[0], &schedule)
+        .await
+        .expect("sync");
+    assert_eq!(
+        fx.texts("SELECT body FROM schedule_poster_posts WHERE post_id = 801")
+            .await,
+        ["配信 https://youtu.be/vRadenRoom1"]
+    );
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts WHERE post_id = 802")
+            .await,
+        ["unjudged"]
     );
 }
 
@@ -219,6 +318,7 @@ async fn mentioned(rows: &'static str) -> Pipeline {
     let fx = Pipeline::new(true, routed).await;
     fx.publish_rows().await;
     run(&fx, rows).await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     run(
         &fx,
         "INSERT INTO youtube_live_sessions (video_id, channel_id, status, scheduled_start_time, lifecycle_origin) VALUES \

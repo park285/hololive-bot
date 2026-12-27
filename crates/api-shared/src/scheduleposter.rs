@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use hololive_db::postgres::{self, Lease, Pool, Tx, TxOptions};
 
 mod apply;
+mod attendance;
 mod collected;
 mod image;
 mod notices;
@@ -25,12 +26,14 @@ pub use apply::{
     OFFICIAL_POST_HEAD, WEEKLY_POST_HEAD, WEEKLY_POST_MIN, apply_changes, jst, normalize_day_time,
     post_url, split_attached_photo, validate_changes, watch_url, weekly_source_url,
 };
+pub use attendance::{Attendance, CollabInput, CollabOutcome};
 pub use collected::{
     COLLECTED_POST_URL, CollectedExpected, CollectedPosterSnapshot, CollectedRawStream,
     CollectedSaveOutcome, CollectedSaveRequest, CollectedWeekState, StreamStatus,
     collected_poster_id, start_gap_between,
 };
 pub use image::sniff_image;
+pub use official::{StreamCorrection, StreamPost};
 pub use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub use posts::{PostSources, WeeklyPost};

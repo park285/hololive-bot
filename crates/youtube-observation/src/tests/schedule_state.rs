@@ -46,6 +46,7 @@ fn batch_item(index: usize) -> Item {
         ended_at: None,
         is_live: false,
         collabo_talent_names: Vec::new(),
+        description: String::new(),
     }
 }
 

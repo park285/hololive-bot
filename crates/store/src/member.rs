@@ -284,14 +284,13 @@ impl Roster {
     }
 
     fn collab_name(&self, name: &str, host_channel_id: &str) -> Option<String> {
-        let channel_id = self.resolve(name);
-        if channel_id == Some(host_channel_id) {
+        let member = self
+            .find(name)
+            .or_else(|| self.resolve(name).and_then(|id| self.find(id)));
+        if member.is_some_and(|m| m.channel_id == host_channel_id) {
             return None;
         }
-        Some(Member::collab_label(
-            channel_id.and_then(|channel_id| self.find(channel_id)),
-            name,
-        ))
+        Some(Member::collab_label(member, name))
     }
 
     pub fn collab_names(&self, names: &[String], host_channel_id: &str) -> Vec<String> {

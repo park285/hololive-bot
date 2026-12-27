@@ -285,7 +285,7 @@ fn runners(
         Arc::new(VideoLiveCheckRunner::new(Arc::clone(rpc))),
         Arc::new(HolodexRunner::live(Arc::clone(&infra.holodex))),
         Arc::new(HolodexRunner::metadata(Arc::clone(&infra.holodex))),
-        Arc::new(HolodexRunner::schedule(Arc::clone(&infra.holodex))),
+        Arc::new(HolodexRunner::schedule(infra.holodex.schedule_feed())),
         Arc::new(OfficialRunner::new(Arc::clone(&infra.official))),
     ]
 }

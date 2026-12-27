@@ -8,7 +8,7 @@ use crate::{TestDatabase, apply_migrations};
 const WORKER: &str = "hololive_alarm_worker";
 const RUNTIME: &str = "hololive_runtime";
 const SCRAPER: &str = "hololive_scraper";
-const WORKER_TABLES: [(&str, &str); 32] = [
+const WORKER_TABLES: [(&str, &str); 33] = [
     ("public.alarm_dispatch_closeout_receipts", "r"),
     ("public.alarm_dispatch_deliveries", "arwd"),
     ("public.alarm_dispatch_event_collisions", "arw"),
@@ -32,6 +32,7 @@ const WORKER_TABLES: [(&str, &str); 32] = [
     ("public.notification_templates", "r"),
     ("public.x_space_session", "rw"),
     ("public.x_space_starts", "ard"),
+    ("public.youtube_confirmed_collabs", "r"),
     ("public.youtube_community_shorts_alarm_states", "arw"),
     ("public.youtube_content_alarm_tracking", "rw"),
     ("public.youtube_live_sessions", "r"),
