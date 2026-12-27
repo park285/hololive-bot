@@ -888,49 +888,31 @@ async fn settle_unknown_requires_matching_action_and_claim_xid() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn migration_019_contract_revert_and_reapply_pass_on_postgres19() {
-    const CONTRACT_019: Statement = Statement::asset(include_str!(
-        "../../../../../../hololive/hololive-api/scripts/migrations/contracts/019_epoch4_handoff_settlement_proof.sql"
-    ));
-    const REVERT_019: &str = include_str!(
-        "../../../../../../hololive/hololive-api/scripts/migrations/revert/019_epoch4_handoff_settlement_proof.sql"
-    );
-    const APPLY_019: &str = include_str!(
-        "../../../../../../hololive/hololive-api/scripts/migrations/019_epoch4_handoff_settlement_proof.sql"
-    );
-    const REVERT_020: &str = include_str!(
-        "../../../../../../hololive/hololive-api/scripts/migrations/revert/020_epoch4_drop_notification_template_go_backup.sql"
-    );
-    const REVERT_021: &str = include_str!(
-        "../../../../../../hololive/hololive-api/scripts/migrations/revert/021_epoch4_alarm_kakao_card_route.sql"
-    );
-
+async fn baseline_detects_missing_settlement_proof_before_admitting_writers() {
+    let files = hololive_dbtest::read_migrations(&hololive_dbtest::migrations_dir())
+        .expect("migration files");
+    let baseline = &files[0];
     let fx = Fixture::new().await;
-    let lease = fx.admin().acquire().await.expect("admin lease");
-    lease.batch_execute(REVERT_021).await.expect("revert 021");
-    lease.batch_execute(REVERT_020).await.expect("revert 020");
-    let before: bool = lease
-        .query_one(&CONTRACT_019, &[])
+    let mut lease = fx.admin().acquire().await.expect("admin lease");
+    for defect in [
+        "DROP CONSTRAINT chk_youtube_send_request_handoff_settled",
+        "DROP COLUMN handoff_settled_claim_xid",
+        "DROP COLUMN handoff_settled_action",
+    ] {
+        let tx = lease.transaction().await.expect("begin");
+        baseline.verify(&tx).await.expect("intact baseline");
+        tx.batch_execute(&format!(
+            "ALTER TABLE public.youtube_notification_send_request {defect}"
+        ))
         .await
-        .expect("contract 019 before revert")
-        .get(0);
-    assert!(before, "expected 019 contract to pass after bootstrap");
-
-    lease.batch_execute(REVERT_019).await.expect("revert 019");
-    let reverted: bool = lease
-        .query_one(&CONTRACT_019, &[])
-        .await
-        .expect("contract 019 after revert")
-        .get(0);
-    assert!(!reverted, "expected 019 contract to fail after revert");
-
-    lease.batch_execute(APPLY_019).await.expect("reapply 019");
-    let reapplied: bool = lease
-        .query_one(&CONTRACT_019, &[])
-        .await
-        .expect("contract 019 after reapply")
-        .get(0);
-    assert!(reapplied, "expected 019 contract to pass after reapply");
+        .expect("remove settlement proof");
+        let error = baseline.verify(&tx).await.expect_err(defect).to_string();
+        assert!(
+            error.ends_with("is not satisfied: youtube_delivery.settlement_proof"),
+            "{defect}: {error}"
+        );
+        tx.rollback().await.expect("restore");
+    }
 }
 
 #[tokio::test]

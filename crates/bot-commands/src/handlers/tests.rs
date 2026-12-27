@@ -17,7 +17,6 @@ use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use hololive_dbtest::TestDatabase;
 use hololive_store::template::Format;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -33,8 +32,6 @@ use crate::command;
 use crate::formatter::{Formatter, REQUIRED_MESSAGE_STRINGS};
 use crate::messaging::ErrorKey;
 
-const ROLE: &str = "hololive_runtime";
-
 pub fn test_now() -> OffsetDateTime {
     datetime!(2026 - 11 - 14 12:00:00 UTC)
 }
@@ -48,16 +45,13 @@ pub fn cmd(room: &str) -> command::Context {
     }
 }
 
-pub async fn test_formatter() -> (TestDatabase, Formatter) {
-    let db = TestDatabase::new().await;
-    let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::renderer(&pool).await;
+pub async fn test_formatter() -> Formatter {
+    let templates = hololive_dbtest::messages::renderer().await;
     let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
-    let formatter = Formatter::new("!", templates, strings, true);
-    (db, formatter)
+    Formatter::new("!", templates, strings, true)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

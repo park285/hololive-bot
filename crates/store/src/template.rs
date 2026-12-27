@@ -1,16 +1,17 @@
 use std::fmt;
 use std::str::FromStr;
 
+mod bundle;
 mod context;
 mod engine;
 mod filters;
-mod migration;
 mod reader;
 mod store;
 mod strings;
 #[cfg(test)]
 mod tests;
 
+pub use bundle::{EntryError, channel_target, check_entries, defaults};
 pub use context::{
     AlarmAdded, AlarmCleared, AlarmDispatch, AlarmDispatchGroup, AlarmList, AlarmListEntry,
     AlarmRemoved, AmbiguousCandidate, AmbiguousMember, Calendar, CalendarDay, CalendarEntry,
@@ -22,7 +23,6 @@ pub use context::{
 pub use engine::contract;
 pub use engine::{Invalid, RenderError, validate};
 pub use filters::register as register_filters;
-pub use migration::{ImportError, channel_target, check_entries, import};
 pub use store::{Error, Renderer, Request, SNAPSHOT_DIR_ENV, snapshot_directory};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

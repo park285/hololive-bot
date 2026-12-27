@@ -10,7 +10,7 @@ use super::manifest::{ManifestError, parse_manifest};
 use crate::postgres::{Fragment, Querier, Statement, Template, Tx};
 use crate::sqlsplit;
 
-pub const BASELINE: &str = "001_schema_epoch4_baseline.sql";
+pub const BASELINE: &str = "001_schema_epoch5_baseline.sql";
 const MANIFEST: &str = "manifest.txt";
 
 const PREPARE_SESSION: Statement =
@@ -36,7 +36,7 @@ pub enum LoadError {
     Manifest(#[source] ManifestError),
     #[error("manifest must start with {BASELINE}")]
     BaselineFirst,
-    #[error("invalid epoch-4 migration {position}: {name}")]
+    #[error("invalid epoch-5 migration {position}: {name}")]
     InvalidName { position: usize, name: String },
     #[error("read {name}: {source}")]
     Read {
@@ -112,7 +112,7 @@ fn suffix_name(name: &str) -> bool {
         return false;
     };
     digits.bytes().all(|byte| byte.is_ascii_digit())
-        && rest.strip_prefix("_epoch4_").is_some_and(|tail| {
+        && rest.strip_prefix("_epoch5_").is_some_and(|tail| {
             !tail.is_empty()
                 && tail
                     .bytes()
@@ -142,9 +142,9 @@ pub fn receipts(files: &[File]) -> String {
         .join("\n")
 }
 
-struct Predicate<'a>(&'a str);
+struct Checks<'a>(&'a str);
 
-impl Fragment for Predicate<'_> {
+impl Fragment for Checks<'_> {
     fn text(&self) -> &str {
         self.0
     }
@@ -177,8 +177,8 @@ impl File {
     pub async fn verify(&self, tx: &Tx<'_>) -> Result<(), Error> {
         prepare_session(tx).await?;
         let contract = self.contract.trim();
-        let predicate = contract.strip_suffix(';').unwrap_or(contract);
-        let statement = PHYSICAL_CONTRACT.fill("{{predicate}}", &Predicate(predicate));
+        let checks = contract.strip_suffix(';').unwrap_or(contract);
+        let statement = PHYSICAL_CONTRACT.fill("{{checks}}", &Checks(checks));
         let inspect = |source| Error::InspectContract {
             file: self.name.clone(),
             source,
@@ -187,13 +187,14 @@ impl File {
             .query_one_unprepared(statement.sql())
             .await
             .map_err(inspect)?;
-        match row.try_get::<_, bool>(0) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(Error::ContractUnsatisfied {
-                file: self.name.clone(),
-            }),
-            Err(source) => Err(inspect(crate::postgres::Error::Db(source))),
+        let decode = |source| inspect(crate::postgres::Error::Db(source));
+        if row.try_get(0).map_err(decode)? {
+            return Ok(());
         }
+        Err(Error::ContractUnsatisfied {
+            file: self.name.clone(),
+            failed: row.try_get(1).map_err(decode)?,
+        })
     }
 
     fn not_single_block(&self) -> Error {

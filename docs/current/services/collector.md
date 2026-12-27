@@ -55,7 +55,7 @@ snapshot 재시도는 성공한 채널 확인의 다음 슬롯을 막지 않습�
 `channel_live_check`와 Holodex 세대는 그대로입니다.
 API는 YouTube.js snapshot generation 2와 영상 확인 schema 1/generation 1을 받지 않습니다.
 snapshot generation 2 decoder는 현행 Holodex 계약이 쓰므로 남아 있습니다([폐기 기록](../plans/2026-10-06-verified-refactoring.md), [canonical JSON 계약](../contracts/source-observation-canonical-json-v1.md)).
-새 DB의 세대는 epoch-4 baseline의 `observation_contract_generations` 초기 행이 정합니다.
+새 DB의 세대는 epoch-5 기준선의 `observation_contract_generations` 초기 행이 정합니다.
 
 generation 3 snapshot의 `query`는 helper의 `streams` 질의 범위·페이지 수·종료·접근 제한을 증명합니다.
 반환 영상 상태나 빈 배열에서 coverage를 추정하지 않습니다.

@@ -38,7 +38,7 @@ worker는 게임 서버를 직접 호출하지 않고 [collector c](collector.md
 
 worker의 DB 권한은 이벤트 등급 canonical 테이블 쓰기, 관측·지역 상태·수집 lease 읽기, 소비 offset 갱신입니다.
 관측을 쓰거나 발행 함수를 실행할 수 없습니다.
-이 기능을 만드는 `002_epoch4_event_grade`는 후속 DB 변경이므로 포함한 배포는 승인된 정비 창에서 진행합니다.
+신규 설치에서는 epoch-5 기준선에 이 기능이 포함됩니다.
 
 ## Owns
 
@@ -221,7 +221,7 @@ unknown·payload mismatch·already exists·code 없는 409·transport 오류에�
 저장된 고정 요청은 `text`·`richtext` route만 발송합니다.
 `markdown` route는 퇴역했으며(#763), 남은 `markdown` 고정 요청은 Iris를 호출하지 않고 지원하지 않는 route로 거절됩니다.
 아래 서식 admission·handoff 규칙은 RichText에 적용됩니다.
-저장 경로 제약은 epoch-3 baseline에 포함되어 있으며, 새 RichText 요청 저장 후 구형 writer 롤백은 하지 않습니다.
+저장 경로 제약은 epoch-5 기준선에 포함되어 있으며, 새 RichText 요청 저장 후 구형 writer 롤백은 하지 않습니다.
 
 텍스트 lane은 `iris_client`의 `send_message`, RichText lane은 `send_rich_text`(`Sender::send`, `crates/store/src/iris/sender.rs`)로 202를 받습니다.
 두 lane 모두 `admitted_request_id`가 `success`·`delivery=queued`·비어 있지 않은 requestId를 모두 요구합니다.

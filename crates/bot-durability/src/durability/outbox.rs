@@ -14,7 +14,7 @@ use super::identity::{self, LAST_ERROR_BYTES};
 use super::{ReadyQueueSnapshot, Store, millis_duration, sql};
 
 mod handoff;
-pub(super) mod media;
+mod media;
 mod operator;
 pub(super) mod reclaim;
 pub(super) mod selection;
@@ -397,22 +397,12 @@ fn insert_tx(
         media::insert(tx, tx.last_insert_rowid(), &entry.images)?;
         return Ok(ReplyInsertOutcome::Inserted);
     }
-    let (recorded_hash, recorded_request_id, legacy_receipt) = tx.query_row(
+    let (recorded_hash, recorded_request_id) = tx.query_row(
         sql::REPLY_OUTBOX_CONFLICT,
         params![entry.message_id, entry.phase, normalized.ordinal],
-        |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, bool>(2)?,
-            ))
-        },
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )?;
-    if recorded_request_id == entry.client_request_id
-        && (recorded_hash == normalized.payload_hash
-            || (legacy_receipt
-                && media::matches_legacy_receipt(&entry.payload, &entry.images, &recorded_hash)))
-    {
+    if recorded_request_id == entry.client_request_id && recorded_hash == normalized.payload_hash {
         Ok(ReplyInsertOutcome::AlreadyRecorded)
     } else {
         Ok(ReplyInsertOutcome::PayloadDiverged)

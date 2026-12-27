@@ -43,21 +43,12 @@ jobs:
           git -C "$(git rev-parse --show-toplevel)" archive "$BASELINE_SHA" | tar -x -C "$work/base"
           test -f "$work/base/Cargo.toml"
           test_file=crates/render-schedule/tests/render_parity.rs
-          base_package=hololive-render-schedule
-          if [[ -f "$work/base/crates/render-schedule/Cargo.toml" ]]; then
-            install -D -m 644 "$test_file" "$work/base/$test_file"
-          elif [[ -f "$work/base/hololive/hololive-render-schedule/Cargo.toml" ]]; then
-            mkdir -p "$work/base/hololive/hololive-render-schedule/tests"
-            sed 's|\.\./\.\./render-calendar/|../../hololive-render-calendar/|g' "$test_file" \
-              > "$work/base/hololive/hololive-render-schedule/tests/render_parity.rs"
-          else
-            base_package=hololive-render
-            test -f "$work/base/hololive/hololive-render/tests/render_parity.rs"
-          fi
+          test -f "$work/base/crates/render-schedule/Cargo.toml"
+          install -D -m 644 "$test_file" "$work/base/$test_file"
           export HOLO_RENDER_BASELINE="$work/png"
           parity=(--locked --release --test render_parity -- --include-ignored --nocapture)
-          echo "Comparing $BASELINE_SHA ($base_package) → $GITHUB_SHA"
-          (cd "$work/base" && HOLO_RENDER_ACTION=record cargo test -p "$base_package" "${parity[@]}")
+          echo "Comparing $BASELINE_SHA → $GITHUB_SHA"
+          (cd "$work/base" && HOLO_RENDER_ACTION=record cargo test -p hololive-render-schedule "${parity[@]}")
           test -s "$HOLO_RENDER_BASELINE/cases.txt"
           HOLO_RENDER_ACTION=check cargo test -p hololive-render-schedule "${parity[@]}"
           cargo test --locked --release -p hololive-render-schedule --test decoded_photos

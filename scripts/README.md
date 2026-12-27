@@ -13,7 +13,7 @@ GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <pr
 
 `pre-push-gate.sh`는 변경 범위를 확인할 수 있으면 버전 파일이나 검사 스크립트가 바뀔 때 릴리스 버전을 검사합니다. 문서·버전만 바뀌면 Python 준비와 제품 검사를 생략합니다. 전체 모드(`FULL_PRE_PUSH=true`)에서는 전체 Rust 검사와 배포 스크립트 검사, 로컬 CI, 의존성 감사를 실행합니다.
 
-SQL·토폴로지는 `scripts/architecture/ci-boundary-gate.sh`에서 고정 Python으로 검사합니다. PostgreSQL 용량과 Rust 산출물은 해당 `.sh` 명령으로 검사합니다. `verify-epoch4-lineage.sh`가 임시 DB에서 사용하는 합성 마이그레이션과 초기화 SQL은 [testdata/epoch4](ci/testdata/epoch4)에 있습니다.
+SQL·토폴로지는 `scripts/architecture/ci-boundary-gate.sh`에서 고정 Python으로 검사합니다. PostgreSQL 용량과 Rust 산출물은 해당 `.sh` 명령으로 검사합니다. `verify-epoch5-lineage.sh`가 임시 DB에서 사용하는 합성 마이그레이션과 초기화 SQL은 [testdata/epoch5](ci/testdata/epoch5)에 있습니다.
 
 ## 2. architecture/
 PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도구입니다. 공개 GitHub Release 본문은 [릴리즈 runbook](../docs/current/runbooks/release.md)의 GitHub 자동 생성 절차를 따릅니다. `render-release-notes.sh`는 별도 운영 기록용입니다.
@@ -24,7 +24,7 @@ PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도�
 ## 3. deploy/
 중앙 Quadlet 설치와 AP 배포 스크립트입니다.
 
-중앙 호스트에서 `postgres-endpoint.sh`와 `quadlet-environment.py`는 함께 설치됩니다. 이 변경을 처음 반영할 때는 전체 동기화가 필요합니다. 기존 설치와 파일이 다르면 애플리케이션 전용 및 Valkey 전용 동기화는 중단됩니다. 오사카 배포는 승인된 도구 리비전의 `ap-host-native-window.py`를 원격 Bash에 함께 전송합니다.
+중앙 호스트에서 `postgres-endpoint.sh`와 `quadlet-environment.py`는 함께 설치됩니다. 이 변경을 처음 반영할 때는 전체 동기화가 필요합니다. 기존 설치와 파일이 다르면 소스 전용(`--source-only`) 및 Valkey 전용 동기화는 중단됩니다. 오사카 배포는 승인된 도구 리비전의 `ap-host-native-window.py`를 원격 Bash에 함께 전송합니다.
 
 - `sudo ./scripts/deploy/sync-opt-current.sh` - 중앙 배포 트리·Quadlet unit·prestart 설치(`deploy/quadlet/README.md`)
 - `scripts/deploy/quadlet-prestart.sh` - 중앙 unit의 ExecStartPre/ExecCondition helper

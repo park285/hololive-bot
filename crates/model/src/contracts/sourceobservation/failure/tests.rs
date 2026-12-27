@@ -80,7 +80,7 @@ fn codes_round_trip_through_their_persisted_names() {
 }
 
 #[test]
-fn classes_round_trip_and_reject_historical_names() {
+fn classes_round_trip_through_their_persisted_names() {
     for class in FailureClass::ALL {
         assert_eq!(class.as_str().parse::<FailureClass>(), Ok(class));
         assert_eq!(json(class).as_deref(), Some(class.as_str()));
@@ -88,18 +88,7 @@ fn classes_round_trip_and_reject_historical_names() {
     assert!(sorted(
         FailureClass::ALL.map(|class| class.as_str().to_owned())
     ));
-    let historical = [
-        "legacy_collector",
-        "RpcResponseError",
-        "InnertubeError",
-        "HelperError",
-        "unknown_error",
-    ];
-    assert!(
-        historical
-            .iter()
-            .all(|name| name.parse::<FailureClass>().is_err())
-    );
+    assert!("not_a_real_class".parse::<FailureClass>().is_err());
 }
 
 #[test]

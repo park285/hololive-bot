@@ -164,7 +164,7 @@ pub fn official_images_path(store_path: &Path) -> PathBuf {
 
 impl Store {
     pub async fn open(path: PathBuf) -> Result<Self, Error> {
-        let store = Self::open_with(
+        Self::open_with(
             path,
             &[
                 Migration::from_static(MIGRATION_NAME, MIGRATION_SQL),
@@ -179,14 +179,7 @@ impl Store {
                 ),
             ],
         )
-        .await?;
-        if let Err(source) = store.write(|tx, _| outbox::media::migrate(tx)).await {
-            if let Err(error) = store.close().await {
-                tracing::warn!(%error, "durability: close store after a failed media migration");
-            }
-            return Err(Error::write(Operation::MigrateStore, None, source));
-        }
-        Ok(store)
+        .await
     }
 
     pub async fn open_official_images(path: PathBuf) -> Result<Self, Error> {

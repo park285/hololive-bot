@@ -50,7 +50,7 @@ fn sample_members() -> Vec<Member> {
 
 #[tokio::test]
 async fn member_info_directory_orders_groups_and_handles_empty_roster() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-info-1");
     let ctx = DispatchContext {
@@ -87,7 +87,7 @@ async fn member_info_directory_orders_groups_and_handles_empty_roster() {
 
 #[tokio::test]
 async fn member_info_looks_up_profile_graduated_warning_ambiguous_and_missing() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let mut members = sample_members();
     members.push(Member {
         id: 5,

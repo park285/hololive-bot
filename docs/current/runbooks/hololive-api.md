@@ -84,9 +84,35 @@ Activation 뒤에는 epoch row를 update/delete하거나 pre-epoch API image를 
 메시지 게시 이력은 같은 전용 디렉터리의 별도 파일 `templates.db`에 있습니다. 첫 기동 전 [SQLite 메시지 이관과 게시](message-templates.md)를 완료하고 워커에 `HOLOLIVE_TEMPLATE_SNAPSHOT_DIR`을 읽기 전용으로 연결합니다.
 
 Bot plane 내구 상태는 r1.2.22부터 `BOT_DURABLE_STORE_PATH`의 SQLite 파일에 있습니다.
-PostgreSQL에 있던 같은 이름의 표 7개와 `reserve_bot_webhook_nonce`·replay·discard 함수는 migration 014가 지웠습니다.
+PostgreSQL에 있던 같은 이름의 표 7개와 `reserve_bot_webhook_nonce`·replay·discard 함수는 epoch-4의 014에서 제거했고 epoch-5에서는 만들지 않습니다.
 PostgreSQL에서 옮기던 `bot-durable-admin import-postgres` 명령도 없앴습니다.
 이 저장소의 배포 스크립트와 스택 도구는 SQLite 파일을 백업하지 않습니다.
+서비스별 데이터 소유는 [Service Ownership](../SERVICE_OWNERSHIP.md#저장-데이터-소유)에 정리되어 있습니다.
+
+### 이전 형식의 백업 복원과 남은 호환 처리
+
+이미지를 JSON 본문에 넣던 답장(`0002_reply_media.sql` 적용 전, r1.2.91 이하)을 변환하는 코드는 없습니다.
+2026-12-28(KST)에 읽기 전용으로 확인한 운영 저장소에는 이 형식의 답장이 0건이므로 일반 배포에서는 할 일이 없습니다.
+이 형식의 답장이 들어 있는 백업을 복원할 때는 다음 순서를 지킵니다.
+
+1. `bot-durable.db`와 남아 있는 `-wal`, `-shm` 파일을 함께 비공개 경로에 보존합니다.
+2. 복원한 저장소를 `r1.2.101` API로 먼저 기동합니다. 시작할 때 답장을 변환합니다.
+3. 변환한 답장의 발송이 모두 끝난 것을 확인한 뒤 새 버전으로 올립니다.
+
+이 순서를 건너뛰면 새 버전은 해당 답장을 발송하지 않습니다.
+본문을 그대로 둔 채 `manual_review`와 `invalid_reply_media`로 표시하므로, 보존한 백업으로 1번부터 다시 진행하십시오.
+
+이미지를 분리하기 전에 발송을 마친 이미지 답장의 완료 기록은 새 해시로 다시 계산할 수 없습니다.
+같은 답장을 다시 넣으면 내용 불일치로 거절하며 중복 발송하지 않습니다. 텍스트 답장의 완료 기록은 그대로 비교합니다.
+운영에 남은 이전 완료 기록은 마지막 기록의 보존 기한이 지나는 2027-01-03 01:05 KST 이후 모두 정리될 예정입니다.
+이 변경은 그 뒤에 배포하는 편이 안전합니다.
+
+| 남아 있는 구형 처리 | 위치 | 제거 조건 |
+|---|---|---|
+| 읽지 않는 열 `migrated_media_hash`와 부분 인덱스 `idx_bot_reply_outbox_media_upgrade` | `bot_reply_outbox` 스키마 | 다른 이유로 다음 SQLite 마이그레이션을 추가할 때 함께 제거합니다. 새 답장은 이 인덱스에 들어가지 않아 유지 비용이 없고, 지금 마이그레이션을 추가하면 이전 이미지로 롤백할 수 없습니다. |
+| epoch-3·epoch-4 원장 | `migration_runner/queries/lineage_head.sql` | 운영과 복원 대상 DB가 모두 epoch-5 원장에서 시작 |
+| 시작 근거를 모르는 방송 `legacy_unknown` | `crates/youtube-reconcile/src/live.rs`, `crates/bot-commands/src/handlers/broadcast_history.rs` | `youtube_live_sessions`에 해당 행이 0건. 2026-12-28(KST) 운영에는 종료 5,545건과 예정 59건이 있습니다. |
+| 관측 재처리 기준 시각 | `source_observation_replay_epoch`와 이를 읽는 선점·확정 쿼리 | 현재 안전 계약입니다. 제거하려면 [수집 계약](../CONTRACT_MAP.md)과 위 활성화 절차를 함께 바꿉니다. |
 
 ## Key environment variables
 
@@ -107,7 +133,7 @@ PostgreSQL에서 옮기던 `bot-durable-admin import-postgres` 명령도 없앴�
 | `YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS` | `youtube_content_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
 
 RichText 활성화는 코드·DB 배포와 별도입니다.
-기본 템플릿은 방 유형별 `plain`·`richtext` 변형으로 나뉘어 있고(epoch-4 baseline 포함), bot plane은 요청마다 방 유형을 한 번 판정해 같은 값으로 변형과 발송 경로를 고릅니다.
+기본 템플릿은 방 유형별 `plain`·`richtext` 변형으로 나뉘어 있고(epoch-5 baseline 포함), bot plane은 요청마다 방 유형을 한 번 판정해 같은 값으로 변형과 발송 경로를 고릅니다.
 변형별 본문은 표준 기본 템플릿만 다르고, 사용자 지정 기본값·채널 override는 같은 본문을 두 변형에 두며 저장된 답변은 그대로입니다.
 API와 알람 워커는 같은 창에서 함께 교체합니다.
 API와 워커를 검증된 이미지·프로필 쌍으로 재생성한 뒤 양쪽 플래그, 신규 `richtext` 요청과 handoff를 확인합니다.
@@ -293,10 +319,10 @@ curl -s --config <(printf 'header "X-API-Key: %s"\n' "$(sudo podman exec hololiv
   관측 조회가 실패하면 직전 판정을 유지합니다.
   재시작 뒤에도 남은 `DEAD_LETTER` 행은 첫 관측에서 다시 `degraded`로 드러납니다.
   `degraded`는 process readiness를 실패시키지 않습니다.
-- `youtube_live_runtime_state`는 writer가 같은 트랜잭션 끝에서 명시적으로 갱신합니다(epoch-4 baseline 포함).
+- `youtube_live_runtime_state`는 writer가 같은 트랜잭션 끝에서 명시적으로 갱신합니다(epoch-5 baseline 포함).
   정합성 점검은 `scripts/maintenance/queries/live_runtime_state_drift.sql`(누락·잉여·값 변경 행 수)이며 정상값은 모두 0입니다.
   0이 아니면 해당 영상 key를 빠뜨린 writer 경로가 있다는 뜻이므로 exclusive 전역 잠금 아래 변경 key로 `refresh_youtube_live_runtime_state`를 호출해 맞추고 경로를 고칩니다.
-  - 원본 트리거 제거와 writer의 명시 갱신은 epoch-4 baseline(`001_schema_epoch4_baseline.sql`)에 포함되어 있어 별도 선행 migration이 없습니다.
+  - 원본 트리거 제거와 writer의 명시 갱신은 epoch-5 baseline(`001_schema_epoch5_baseline.sql`)에 포함되어 있어 별도 선행 migration이 없습니다.
     명시 갱신을 모르는 이전 API 이미지로만 되돌리는 롤백은 지원하지 않으며(트리거가 없어 수명 모델이 갱신되지 않음) 복구는 수정 이미지로 전진합니다.
   - 수동 검토 영수증(`record_youtube_live_review`)은 READ COMMITTED 트랜잭션에서 실행합니다.
     SERIALIZABLE·REPEATABLE READ에서는 `live review requires read committed transaction`으로 거절됩니다.
@@ -533,7 +559,7 @@ Bot plane 내구 스키마(`bot_webhook_inbox`·`bot_webhook_heads`·`bot_comman
 Outbox는 같은 room의 active 선행 행을 직렬화하지만 `manual_review`는 operator 보류 상태이므로 후속 room reply를 막지 않습니다.
 종결 행의 payload는 writer가 직접 비우고, 비종결 행에 payload가 없으면 CHECK가 거부합니다.
 
-기존 DB는 epoch-3 032 완료 원본 32쌍이나 epoch-4 기준선 1쌍에, manifest 순서로 빠짐없이 적용한 후속 migration이 이어진 원장만 수용합니다.
+기존 DB는 epoch-4 023까지 완료한 원장(epoch-3 출발 54쌍, epoch-4 출발 23쌍) 또는 epoch-5 기준선 1쌍에 실제로 적용한 epoch-5 후속 변경이 순서대로 이어져야 합니다.
 부분 DB를 추정하거나 원장을 교체하지 않습니다.
 [migration 규약](../../../hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 따릅니다.
 

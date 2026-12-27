@@ -749,7 +749,6 @@ require_post_cutover_logs() {
 }
 restore_collector_base_unit() {
   local recorded="$profile_release/previous/unit.container" installed="$unit_dir/$collector_container.container" tmp
-  [[ -f "$recorded" ]] || { echo "[WARN] $recorded is missing; the installed collector unit definition stays as is" >&2; return 0; }
   ! cmp -s -- "$recorded" "$installed" || return 0
   cp -p -- "$installed" "$profile_release/rollback-replaced-$collector_container.container" || return "$?"
   tmp="$(mktemp "$unit_dir/.$collector_container.container.XXXXXX")" || return "$?"
@@ -769,7 +768,6 @@ collector_rollback_endpoint_validate() {
   local installed="$unit_dir/$collector_container.container" recorded="$profile_release/previous/unit.container"
   local env_file=- current_endpoint previous_endpoint
   [[ "$slot" != c ]] || env_file="${compose_env:-/etc/stack-secrets/hololive-bot/compose.env}"
-  [[ -f "$recorded" ]] || recorded="$installed"
   current_endpoint="$(postgres_endpoint_quadlet "$installed" "$env_file")" || return "$?"
   previous_endpoint="$(postgres_endpoint_quadlet "$recorded" "$env_file" "$installed")" || return "$?"
   postgres_endpoint_require_same "$current_endpoint" "$previous_endpoint" || return "$?"
@@ -887,9 +885,8 @@ restore() {
     return 1
   fi
   if [[ "$slot" == c ]]; then
-    local previous_unit="$profile_release/previous/unit.container"
-    [[ -f "$previous_unit" ]] || previous_unit="$unit_dir/$collector_container.container"
-    postgres_capacity_assert_service "$staging" "$compose_env" "$unit_dir" "$collector_container" "$previous_unit" || return "$?"
+    postgres_capacity_assert_service "$staging" "$compose_env" "$unit_dir" "$collector_container" \
+      "$profile_release/previous/unit.container" || return "$?"
   fi
   if [[ "$hold_owned" == true ]]; then require_held_units || return "$?"; fi
   if [[ "$staged_pair" == true ]]; then claim_staged_attempt || return 1; fi

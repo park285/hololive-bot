@@ -227,7 +227,7 @@ fn group_poster_lookup() -> FakeLookup {
 
 #[tokio::test]
 async fn schedule_poster_handles_single_group_albums_and_text_budget_fallback() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let mut posters = FakePosters::default();
     posters
         .cards
@@ -269,7 +269,7 @@ async fn schedule_poster_handles_single_group_albums_and_text_budget_fallback() 
 
 #[tokio::test]
 async fn schedule_poster_propagates_text_file_outcome_unknown() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     reply.fail_next_text_file(SendError::OutcomeUnknown("unknown".to_owned()));
     let command_ctx = cmd("room-sp-err");
@@ -303,7 +303,7 @@ async fn schedule_poster_propagates_text_file_outcome_unknown() {
 
 #[tokio::test]
 async fn schedule_poster_handles_missing_and_render_failure_without_partial_send() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-2");
     let ctx = DispatchContext {
@@ -541,7 +541,7 @@ fn nine_schedules() -> (FakePosters, FakeLookup) {
 
 #[tokio::test]
 async fn schedule_poster_splits_albums_and_rejects_an_empty_query() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-split");
     let ctx = DispatchContext {
@@ -581,7 +581,7 @@ fn render_failures_name_the_draw_cause_once() {
 
 #[tokio::test]
 async fn schedule_poster_load_failure_replies_once_and_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-load");
     let ctx = DispatchContext {
@@ -743,7 +743,7 @@ const KYOKO_CHANNEL: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
 
 #[tokio::test]
 async fn provisional_schedule_uses_unified_render_and_provisional_budget_text() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-provisional");
     let ctx = DispatchContext {
@@ -774,7 +774,7 @@ async fn provisional_schedule_uses_unified_render_and_provisional_budget_text() 
 
 #[tokio::test]
 async fn schedule_poster_group_mixes_official_and_provisional_schedules() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-sp-mixed-group");
     let ctx = DispatchContext {

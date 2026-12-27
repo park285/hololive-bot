@@ -267,8 +267,8 @@ fn sync_opt_and_collector_c_reject_a_held_central_writer_lock() {
         central_writer,
     );
     e.rejects(
-        &host.with(&repo, &["--application-only"]),
-        "card writer lock",
+        &host.with(&repo, &["--source-only", &head(&h, &repo)]),
+        "source-only writer lock",
         central_writer,
     );
 

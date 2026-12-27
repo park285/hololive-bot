@@ -101,7 +101,7 @@ fn group_lookup() -> FakeLookup {
 
 #[tokio::test]
 async fn broadcast_time_handles_usage_group_partial_and_errors() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let store = FakeTimeStore::default();
     store.state.lock().expect("state").entries = (0..50)
         .map(|i| broadcast(&format!("vid{i:08}"), 60))

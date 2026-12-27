@@ -109,7 +109,7 @@ fn pekora() -> Member {
 
 #[tokio::test]
 async fn upcoming_replaces_member_names_keeps_unregistered_and_applies_limit() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let provider = FakeStreams {
         upcoming: Ok(vec![
             stream("v1", "UC1", "Usada Pekora", 2),
@@ -154,7 +154,7 @@ async fn upcoming_replaces_member_names_keeps_unregistered_and_applies_limit() {
 
 #[tokio::test]
 async fn upcoming_reports_a_member_without_upcoming_streams() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-up-2");
     let ctx = DispatchContext {
@@ -183,7 +183,7 @@ async fn upcoming_reports_a_member_without_upcoming_streams() {
 
 #[tokio::test]
 async fn upcoming_dependency_failures_reply_once_and_log_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let streams = FakeStreams {
         upcoming: Ok(vec![stream("v1", "UC1", "Raw", 2)]),
     };
@@ -243,7 +243,7 @@ fn upcoming_normalizes_display_limit() {
 
 #[tokio::test]
 async fn upcoming_handles_group_member_streams() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-up-3");
     let ctx = DispatchContext {
@@ -279,7 +279,7 @@ async fn upcoming_handles_group_member_streams() {
 
 #[tokio::test]
 async fn upcoming_lists_the_earliest_streams_up_to_the_sink_capacity() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let provider = FakeStreams {
         upcoming: Ok(vec![
             stream("v1", "UC1", "Usada Pekora", 2),
@@ -330,7 +330,7 @@ async fn upcoming_lists_the_earliest_streams_up_to_the_sink_capacity() {
 
 #[tokio::test]
 async fn upcoming_cards_stop_at_five_and_link_the_matching_page() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let provider = FakeStreams {
         upcoming: Ok((0..7)
             .map(|index| stream(&format!("v{index}"), "UC1", "Usada Pekora", index + 1))

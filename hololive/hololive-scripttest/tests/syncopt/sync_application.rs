@@ -2,7 +2,7 @@ use std::fs::{File, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use hololive_scripttest::{Cmd, Harness, exists, fails, path, read, remove, succeeds, symlink};
+use hololive_scripttest::{Cmd, Harness, fails, path, read, remove, succeeds, symlink};
 
 use super::sync_fixture::{
     SyncEnv, SyncHost, append_file, backups, chmod, commit, glob_prefix, head, overwrite,
@@ -10,17 +10,12 @@ use super::sync_fixture::{
 };
 use super::sync_guards::{RUNTIME_PATHS, unreviewed_runtime_repo, user_write_acl};
 
-const MIGRATOR_PATH: &str = "deploy/quadlet/hololive-bot/hololive-db-migrate.container";
 const QUADLET_README: &str = "deploy/quadlet/README.md";
 
 const PROTECTED_SNAPSHOT: &str = r#"cd "$1"
 find etc-containers-systemd usr-local-libexec etc-systemd-system etc-nftables.d etc-stack-secrets run/hololive-bot \
-  opt/current/{deploy/{postgres,nginx,topology},hololive/hololive-api/scripts/init-db,data,logs,backups,runtime-config,artifacts/worker-profile} \
-  -type f ! -name hololive-db-migrate.container -printf '%p %i %m %U:%G %T@ %C@\n' -exec sha256sum {} + | LC_ALL=C sort"#;
-
-const MIGRATOR_METADATA: &str = r#"stat -c '%i %u:%g %a %y %z' "$1" "$2""#;
-
-const APPLICATION_ONLY: &[&str] = &["--application-only"];
+  opt/current/{deploy/{postgres,nginx,topology,quadlet/hololive-bot},hololive/hololive-api/scripts/init-db,data,logs,backups,runtime-config,artifacts/worker-profile} \
+  -type f -printf '%p %i %m %U:%G %T@ %C@\n' -exec sha256sum {} + | LC_ALL=C sort"#;
 
 const DRIFT_PATHS: &[&str] = &[
     "opt/current/deploy/postgres/pg_hba.conf",
@@ -62,52 +57,74 @@ fn protected_snapshot(h: &Harness, host: &SyncHost) -> String {
     r.stdout
 }
 
-struct PoolWindow<'h> {
+struct SourceWindow<'h> {
     e: SyncEnv<'h>,
-    w1: PathBuf,
-    w2: PathBuf,
-    w1_host: SyncHost,
-    card_host: SyncHost,
+    installed_repo: PathBuf,
     source_repo: PathBuf,
+    host: SyncHost,
 }
 
-impl<'h> PoolWindow<'h> {
+impl<'h> SourceWindow<'h> {
     fn new(h: &'h Harness) -> Self {
         let e = SyncEnv::new(h);
-        let base = unreviewed_runtime_repo(&e, "repo");
-        let w1 = e.clone_tree(&base, "repo-pool");
-        let migrator = read(base.join(MIGRATOR_PATH))
-            .replace("\nExec=--schema-only\n", "\nExec=--configure-login-roles\n")
-            .replace(
-                " hololive-db-migrate schema\n",
-                " hololive-db-migrate admin-bootstrap\n",
-            );
-        overwrite_text(w1.join(MIGRATOR_PATH), migrator);
-        commit(h, &w1, "pool-window");
+        let installed_repo = unreviewed_runtime_repo(&e, "repo");
+        put(
+            installed_repo.join("hololive/hololive-api/VERSION"),
+            "installed release\n",
+        );
+        put(installed_repo.join("Cargo.toml"), "[workspace]\n");
+        put(installed_repo.join("Cargo.lock"), "version = 3\n");
+        put(installed_repo.join("Cargo.lock.bak"), "retained\n");
+        commit(h, &installed_repo, "installed-release");
 
-        let w1_host = e.host("host-pool", "1");
-        e.syncs(&w1_host.with(&w1, &[]), "pool-window installation");
-        stamp_pool_window_host(&w1_host);
+        let host = e.host("host-source", "1");
+        e.syncs(&host.with(&installed_repo, &[]), "installation");
+        stamp_accepted_host(&host);
+        restrict_group_writes(h, &host);
 
-        let w2 = e.clone_tree(&base, "repo-card");
-        put(w2.join("hololive/hololive-api/VERSION"), "card release\n");
-        put(w2.join("Cargo.toml"), "[workspace]\n");
-        put(w2.join("Cargo.lock"), "version = 3\n");
-        put(w2.join("Cargo.lock.bak"), "retained\n");
-        commit(h, &w2, "writer-drain");
+        let source_repo = e.clone_tree(&installed_repo, "repo-source");
+        overwrite(
+            path("scripts/deploy/sync-opt-current.sh"),
+            source_repo.join("scripts/deploy/sync-opt-current.sh"),
+        );
+        overwrite_text(
+            source_repo.join("hololive/hololive-api/VERSION"),
+            "new release\n",
+        );
+        append_file(source_repo.join("Cargo.toml"), "resolver = \"3\"\n");
+        overwrite_text(source_repo.join("Cargo.lock"), "version = 4\n");
+        append_file(source_repo.join(QUADLET_README), "\nUpdated runbook\n");
+        commit(h, &source_repo, "new-release");
 
         Self {
             e,
-            w1,
-            w2,
-            card_host: w1_host.clone(),
-            w1_host,
-            source_repo: PathBuf::new(),
+            installed_repo,
+            source_repo,
+            host,
         }
     }
 }
 
-fn stamp_pool_window_host(host: &SyncHost) {
+fn restrict_group_writes(h: &Harness, host: &SyncHost) {
+    for rel in ["opt/current/scripts", "opt/current/hololive"] {
+        run(
+            h,
+            None,
+            "chmod",
+            [Path::new("-R"), Path::new("go-w"), host.at(rel).as_path()],
+        );
+    }
+    for rel in ["opt", "opt/current", "usr-local-libexec"] {
+        run(
+            h,
+            None,
+            "chmod",
+            [Path::new("go-w"), host.at(rel).as_path()],
+        );
+    }
+}
+
+fn stamp_accepted_host(host: &SyncHost) {
     for path in RUNTIME_PATHS {
         put(
             host.at(&format!("opt/current/{path}/accepted")),
@@ -129,130 +146,21 @@ fn stamp_pool_window_host(host: &SyncHost) {
 }
 
 #[test]
-fn sync_opt_application_only_and_source_only_publication() {
+fn source_only_publishes_reviewed_changes_and_refuses_everything_else() {
     let h = Harness::new();
-    let mut p = PoolWindow::new(&h);
-    p.assert_card_publication();
-
-    let (installed, next) = p.prepare_source_only();
+    let p = SourceWindow::new(&h);
+    let installed = head(&h, &p.installed_repo);
+    let next = head(&h, &p.source_repo);
     p.assert_source_only_rejections(&installed, &next);
+    p.assert_installed_drift(&installed);
     p.assert_unsafe_coordinator_authority(&installed);
     p.assert_partial_publication(&installed, &next);
     p.assert_source_only_publication(&installed, &next);
-    p.assert_application_only_drift();
 }
 
-impl PoolWindow<'_> {
-    fn assert_card_publication(&mut self) {
-        let h = self.e.h;
-        let host = SyncHost(self.e.clone_tree(&self.w1_host.0, "host-card"));
-        let before = protected_snapshot(h, &host);
-        self.e.syncs(
-            &host.with(&self.w2, APPLICATION_ONLY),
-            "writer-drain publication",
-        );
-        assert!(
-            protected_snapshot(h, &host) == before,
-            "writer drain changed a protected inode, mode or content"
-        );
-        assert!(
-            !format!("\n{}", host.events()).contains("\nsystemctl "),
-            "source publication changed daemon state"
-        );
-        let migrator_name = Path::new(MIGRATOR_PATH)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .expect("migrator name");
-        for (source, published) in [
-            (self.w2.join(MIGRATOR_PATH), host.installed(migrator_name)),
-            (
-                self.w2.join(MIGRATOR_PATH),
-                host.at(&format!("opt/current/{MIGRATOR_PATH}")),
-            ),
-            (
-                self.w2.join("hololive/hololive-api/VERSION"),
-                host.at("opt/current/hololive/hololive-api/VERSION"),
-            ),
-        ] {
-            assert!(
-                same_file(&source, &published),
-                "{} was not published to {}",
-                source.display(),
-                published.display()
-            );
-        }
-        assert_eq!(
-            read(host.at("opt/current/.source-revision")).trim(),
-            head(h, &self.w2),
-            "card deployment revision was not published"
-        );
-        self.assert_card_backup(&host);
-        self.card_host = host;
-    }
-
-    fn assert_card_backup(&self, host: &SyncHost) {
-        let h = self.e.h;
-        let found = backups(host, &format!("{}-", short_head(h, &self.w2)));
-        let [backup] = found.as_slice() else {
-            panic!("card rollback copy is missing or holds runtime data: {found:?}");
-        };
-        assert!(
-            !exists(backup.join("runtime-config")) && !exists(backup.join("data")),
-            "card rollback copy is missing or holds runtime data: {found:?}"
-        );
-        assert!(
-            same_file(self.w1.join(MIGRATOR_PATH), backup.join(MIGRATOR_PATH)),
-            "card rollback copy lost the previous migrator"
-        );
-    }
-
-    fn prepare_source_only(&mut self) -> (String, String) {
-        let h = self.e.h;
-        let host = SyncHost(self.e.clone_tree(&self.card_host.0, "host-source"));
-        self.source_repo = self.e.clone_tree(&self.w2, "repo-source");
-        let installed = head(h, &self.source_repo);
-
-        run(
-            h,
-            None,
-            "chmod",
-            [
-                Path::new("-R"),
-                Path::new("go-w"),
-                host.at("opt/current/scripts").as_path(),
-                host.at("opt/current/hololive").as_path(),
-            ],
-        );
-        run(
-            h,
-            None,
-            "chmod",
-            [
-                Path::new("go-w"),
-                host.at("opt").as_path(),
-                host.at("opt/current").as_path(),
-                host.at("usr-local-libexec").as_path(),
-            ],
-        );
-        overwrite(
-            path("scripts/deploy/sync-opt-current.sh"),
-            self.source_repo.join("scripts/deploy/sync-opt-current.sh"),
-        );
-        overwrite_text(
-            self.source_repo.join("hololive/hololive-api/VERSION"),
-            "new release\n",
-        );
-        append_file(self.source_repo.join("Cargo.toml"), "resolver = \"3\"\n");
-        overwrite_text(self.source_repo.join("Cargo.lock"), "version = 4\n");
-        append_file(self.source_repo.join(QUADLET_README), "\nUpdated runbook\n");
-        commit(h, &self.source_repo, "new-release");
-
-        self.card_host = host;
-        (installed, head(h, &self.source_repo))
-    }
-
+impl SourceWindow<'_> {
     fn assert_source_only_rejections(&self, installed: &str, next: &str) {
-        let (e, host) = (&self.e, &self.card_host);
+        let (e, host) = (&self.e, &self.host);
         e.rejects(
             &host.with(&self.source_repo, &["--source-only", next]),
             "stale precursor",
@@ -294,7 +202,7 @@ impl PoolWindow<'_> {
     }
 
     fn assert_cargo_rejections(&self, source_only: &[&str]) {
-        let (e, host) = (&self.e, &self.card_host);
+        let (e, host) = (&self.e, &self.host);
         let drift = SyncHost(e.clone_tree(&host.0, "host-cargo-drift"));
         append_file(drift.at("opt/current/Cargo.lock"), "foreign\n");
         e.rejects(
@@ -323,7 +231,7 @@ impl PoolWindow<'_> {
     }
 
     fn assert_source_only_protected_paths(&self, source_only: &[&str]) {
-        let (e, host) = (&self.e, &self.card_host);
+        let (e, host) = (&self.e, &self.host);
         let reserved = e.clone_tree(&self.source_repo, "repo-source-reserved");
         put(host.at("canary"), "retained\n");
         symlink("/canary", reserved.join(".source-revision"));
@@ -373,7 +281,7 @@ impl PoolWindow<'_> {
 
     fn assert_canary(&self) {
         assert_eq!(
-            read(self.card_host.at("canary")),
+            read(self.host.at("canary")),
             "retained\n",
             "a rejected source-only run changed an external file"
         );
@@ -383,7 +291,7 @@ impl PoolWindow<'_> {
         for (name, attack) in COORDINATOR_ATTACKS {
             let host = SyncHost(
                 self.e
-                    .clone_tree(&self.card_host.0, &format!("host-source-unsafe-{name}")),
+                    .clone_tree(&self.host.0, &format!("host-source-unsafe-{name}")),
             );
             attack(
                 self.e.h,
@@ -400,7 +308,7 @@ impl PoolWindow<'_> {
 
     fn assert_partial_publication(&self, installed: &str, next: &str) {
         let (e, h) = (&self.e, self.e.h);
-        let host = SyncHost(e.clone_tree(&self.card_host.0, "host-source-partial"));
+        let host = SyncHost(e.clone_tree(&self.host.0, "host-source-partial"));
         put(
             host.at("events.fail-before"),
             "/opt/current/scripts/deploy/sync-opt-current.sh\n",
@@ -415,7 +323,8 @@ impl PoolWindow<'_> {
                 self.source_repo.join("hololive/hololive-api/VERSION"),
                 host.at("opt/current/hololive/hololive-api/VERSION")
             ) && same_file(
-                self.w2.join("scripts/deploy/sync-opt-current.sh"),
+                self.installed_repo
+                    .join("scripts/deploy/sync-opt-current.sh"),
                 host.at("opt/current/scripts/deploy/sync-opt-current.sh")
             ),
             "partial publication did not stop at the injected file"
@@ -430,7 +339,7 @@ impl PoolWindow<'_> {
         let found = backups(&host, &format!("{}-", short_head(h, &self.source_repo)));
         assert!(
             found.first().is_some_and(|backup| same_file(
-                self.w2.join("hololive/hololive-api/VERSION"),
+                self.installed_repo.join("hololive/hololive-api/VERSION"),
                 backup.join("hololive/hololive-api/VERSION")
             )),
             "partial publication lost its recovery point"
@@ -442,27 +351,15 @@ impl PoolWindow<'_> {
         );
     }
 
-    fn protected_with_migrator(&self) -> String {
-        let host = &self.card_host;
-        let migrator_name = Path::new(MIGRATOR_PATH).file_name().expect("migrator name");
-        let r = self.e.h.bash(
-            &Cmd::new(MIGRATOR_METADATA)
-                .arg(host.installed(migrator_name.to_str().expect("utf-8 name")))
-                .arg(host.at(&format!("opt/current/{MIGRATOR_PATH}"))),
-        );
-        succeeds("migrator metadata", &r);
-        protected_snapshot(self.e.h, host) + &r.stdout
-    }
-
     fn assert_source_only_publication(&self, installed: &str, next: &str) {
-        let (e, h, host) = (&self.e, self.e.h, &self.card_host);
-        let before = self.protected_with_migrator();
+        let (e, h, host) = (&self.e, self.e.h, &self.host);
+        let before = protected_snapshot(h, host);
         e.syncs(
             &host.with(&self.source_repo, &["--source-only", installed]),
             "source-only",
         );
         assert!(
-            self.protected_with_migrator() == before,
+            protected_snapshot(h, host) == before,
             "source-only replaced protected metadata or bytes"
         );
         assert!(
@@ -494,47 +391,30 @@ impl PoolWindow<'_> {
                 same_file(
                     self.source_repo.join(rel),
                     host.at(&format!("opt/current/{rel}"))
-                ) && same_file(self.w2.join(rel), backup.join(rel)),
+                ) && same_file(self.installed_repo.join(rel), backup.join(rel)),
                 "{rel} was not published with a recovery copy"
             );
         }
     }
 
-    fn assert_application_only_drift(&self) {
+    fn assert_installed_drift(&self, installed: &str) {
         let e = &self.e;
+        let source_only = ["--source-only", installed];
         for (i, rel) in DRIFT_PATHS.iter().enumerate() {
-            let host = SyncHost(e.clone_tree(&self.w1_host.0, &format!("host-drift-{i}")));
+            let host = SyncHost(e.clone_tree(&self.host.0, &format!("host-drift-{i}")));
             append_file(host.at(rel), "\n# drift\n");
-            e.rejects(
-                &host.with(&self.w2, APPLICATION_ONLY),
-                rel,
-                "application-only",
-            );
+            e.rejects(&host.with(&self.source_repo, &source_only), rel, " drift: ");
         }
 
-        let migrator_override = SyncHost(e.clone_tree(&self.w1_host.0, "host-override"));
+        let migrator_override = SyncHost(e.clone_tree(&self.host.0, "host-override"));
         put(
             migrator_override.installed("hololive-db-migrate.container.d/60-command.conf"),
             "[Container]\nExec=--configure-login-roles\n",
         );
         e.rejects(
-            &migrator_override.with(&self.w2, APPLICATION_ONLY),
+            &migrator_override.with(&self.source_repo, &source_only),
             "migrator override",
             "requires the schema-only migrator",
-        );
-        e.rejects(
-            &self.w1_host.with(&self.w1, APPLICATION_ONLY),
-            "pool candidate",
-            "requires the schema-only migrator",
-        );
-
-        let drift = e.clone_tree(&self.w2, "repo-infra-change");
-        put(drift.join("deploy/postgres/unreviewed.conf"), "drift\n");
-        commit(e.h, &drift, "changed-infrastructure");
-        e.rejects(
-            &self.w1_host.with(&drift, APPLICATION_ONLY),
-            "candidate infrastructure",
-            "application-only tree drift",
         );
     }
 }

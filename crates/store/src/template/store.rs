@@ -27,7 +27,7 @@ pub fn snapshot_directory(path: Option<PathBuf>) -> Result<PathBuf, templates_sq
 pub enum Error {
     #[error("context type does not render template {key}")]
     ContextMismatch { key: TemplateKey },
-    #[error("template not found in database: {key}")]
+    #[error("template not found: {key}")]
     NotFound { key: TemplateKey },
     #[error("template {key}: {source}")]
     Invalid {

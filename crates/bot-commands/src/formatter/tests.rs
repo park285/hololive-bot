@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use hololive_db::postgres::Querier;
-use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_store::member::{CalendarEntry, Member};
 use hololive_store::template::Format;
@@ -15,8 +13,6 @@ use super::*;
 use crate::broadcasttype::Type;
 use crate::livequery::{Item, Snapshot, Status};
 use crate::messaging::ErrorKey;
-
-const ROLE: &str = "hololive_runtime";
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -560,41 +556,26 @@ async fn run(formatter: &Formatter, clock: Clock, format: Format, case: &Case) -
         .unwrap_or_else(|| panic!("unknown call {}", case.call))
 }
 
-async fn drop_templates(db: &TestDatabase, keys: &[String]) {
-    if keys.is_empty() {
-        return;
-    }
-    let keys: Vec<String> = keys.iter().map(|key| format!("'{key}'")).collect();
-    let lease = db.pool().acquire().await.expect("admin lease");
-    lease
-        .batch_execute(&format!(
-            "DELETE FROM notification_templates WHERE template_key IN ({})",
-            keys.join(",")
-        ))
-        .await
-        .expect("drop templates");
-}
-
 #[tokio::test]
 async fn formatter_matches_reference_outputs() {
     let fixture: Fixture =
         serde_json::from_str(include_str!("testdata/formatter.json")).expect("fixture");
     let clock = Clock(OffsetDateTime::parse(&fixture.now, &Rfc3339).expect("fixture now"));
-    let db = TestDatabase::new().await;
-    let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let templates = hololive_dbtest::messages::renderer().await;
     let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
     for case in &fixture.cases {
-        drop_templates(&db, &case.drop).await;
         let formatter = Formatter::new(
             &case.prefix,
             if case.drop.is_empty() {
                 templates.clone()
             } else {
-                hololive_dbtest::messages::incomplete(&pool).await
+                hololive_dbtest::messages::edited(|entries| {
+                    entries.retain(|entry| !case.drop.contains(&entry.key.name));
+                })
+                .await
             },
             strings.clone(),
             !case.no_fold,
@@ -611,7 +592,7 @@ async fn formatter_matches_reference_outputs() {
 
 #[tokio::test]
 async fn group_split_counts_unicode_and_padding_at_the_exact_boundary() {
-    let (_db, formatter) = crate::handlers::tests::test_formatter().await;
+    let formatter = crate::handlers::tests::test_formatter().await;
     let schedule = GroupSchedule {
         name: "그룹".to_owned(),
         days: 3,
@@ -693,7 +674,7 @@ fn truncate_counts_characters() {
 
 #[tokio::test]
 async fn negative_directory_total_and_inverted_history_duration_are_clamped() {
-    let (_db, formatter) = crate::handlers::tests::test_formatter().await;
+    let formatter = crate::handlers::tests::test_formatter().await;
     let reply = formatter.reply(Format::Plain, OffsetDateTime::UNIX_EPOCH);
     let groups = [DirectoryGroup {
         group_name: "JP".to_owned(),

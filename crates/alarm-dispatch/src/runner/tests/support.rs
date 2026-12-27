@@ -71,7 +71,7 @@ impl Fixture {
         let iris = FakeIris::start(replies).await;
         let kv = Arc::new(MemoryKv::default());
         let wakeup = Arc::new(Notify::new());
-        let templates = hololive_dbtest::messages::renderer(&pool).await;
+        let templates = hololive_dbtest::messages::renderer().await;
         let renderer = Renderer::new(pool, templates, None);
         let runner = Runner::new(Parts {
             worker: store.worker("alarm-dispatch-test"),

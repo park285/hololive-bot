@@ -3,13 +3,6 @@ WITH candidate AS (
            c.channel_id, c.video_id, c.image_data, c.image_mime, c.posted_at, h.image_sha256
     FROM unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::timestamptz[]) AS c(channel_id, video_id, image_data, image_mime, posted_at)
     CROSS JOIN LATERAL (SELECT encode(sha256(c.image_data), 'hex') AS image_sha256) AS h
-), filled AS (
-    UPDATE schedule_posters AS p
-    SET image_data = candidate.image_data, image_mime = candidate.image_mime
-    FROM candidate
-    WHERE p.id = candidate.id AND p.source = 'youtube_thumbnail' AND p.image_sha256 = candidate.image_sha256
-      AND p.image_data IS NULL AND p.review_status IN ('pending_review', 'confirmed')
-    RETURNING p.id
 )
 INSERT INTO schedule_posters (
     id, source, channel_id, x_user_id, post_url, image_url, image_sha256, image_data, image_mime, posted_at, text_excerpt, review_requested_at

@@ -4,11 +4,9 @@ use hololive_scripttest::{Cmd, Harness, path, succeeds, symlink};
 
 const LOGS: &str = r#""$1/scripts/logs/logs.sh" "${@:2}""#;
 
-const PRUNE: &str = r#"mkdir -p "$1"/logs/{mirror,canary,runtime/pids}
-touch -d '40 days ago' "$1/logs/mirror/hololive-api.log.1" "$1/logs/canary/outbox-per-room-canary.log"
-touch "$1/logs/mirror/collector-c.log.1"
-printf '%s\n' "$$" >"$1/logs/runtime/pids/hololive-api.pid"
-: >"$1/logs/runtime/pids/collector.pid"
+const PRUNE: &str = r#"mkdir -p "$1"/logs/{backfill,archive}
+touch -d '40 days ago' "$1/logs/backfill/hololive-api.log" "$1/logs/archive/hololive-api.log.gz"
+touch "$1/logs/backfill/collector-c.log" "$1/logs/archive/collector-c.log.gz"
 "$1/scripts/logs/logs.sh" prune >&2
 find "$1/logs" -type f -printf '%P\n' | sort"#;
 
@@ -31,12 +29,12 @@ fn unknown_command_fails() {
 }
 
 #[test]
-fn prune_cleans_files_left_by_retired_commands() {
+fn prune_removes_only_expired_backfill_and_archive_files() {
     let h = Harness::new();
     let out = h.bash(&Cmd::new(PRUNE).arg(repo(&h)));
     succeeds("prune", &out);
     assert_eq!(
-        out.stdout, "mirror/collector-c.log.1\nruntime/pids/hololive-api.pid\n",
+        out.stdout, "archive/collector-c.log.gz\nbackfill/collector-c.log\n",
         "{out}"
     );
 }

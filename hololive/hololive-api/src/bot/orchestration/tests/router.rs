@@ -215,7 +215,7 @@ async fn routed_messages(
 
 #[tokio::test]
 async fn router_runs_the_handler_that_owns_each_command() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let formatter = Arc::new(formatter);
     let cases = owned_replies(&formatter).await;
     let distinct: HashSet<&str> = cases.iter().map(|(_, reply)| reply.as_str()).collect();
@@ -233,7 +233,7 @@ async fn router_runs_the_handler_that_owns_each_command() {
 
 #[tokio::test]
 async fn router_executes_help_sends_rate_limit_and_propagates_outcome_unknown() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let formatter = Arc::new(formatter);
     let outbox = Arc::new(MemoryOutbox::default());
     let transport = OutboxTransport::new(Arc::clone(&outbox), None::<FakeRoomDir>, false);
@@ -295,7 +295,7 @@ const fn live_for_all() -> Command {
 
 #[tokio::test]
 async fn dependency_failures_reply_once_and_are_not_logged_as_succeeded() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let formatter = Arc::new(formatter);
     let router = router_with_limiter(Arc::clone(&formatter), Some(StubLimiter { allowed: true }));
     let log = EventLog::start();
@@ -325,7 +325,7 @@ async fn dependency_failures_reply_once_and_are_not_logged_as_succeeded() {
 
 #[tokio::test]
 async fn failed_error_replies_keep_their_send_outcome() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let router = router_with_limiter(Arc::new(formatter), Some(StubLimiter { allowed: true }));
     for (failure, unknown, event, detail) in [
         (
@@ -365,7 +365,7 @@ async fn failed_error_replies_keep_their_send_outcome() {
 
 #[tokio::test]
 async fn member_lookup_failures_log_each_cause_once() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let stub = StubService {
         fail_lookup: true,
         ..StubService::default()

@@ -125,7 +125,7 @@ impl Fixture {
         let kv = Arc::new(MemoryKv::default());
         let instrumentation = Instrumentation::default();
         let engine = Engine::new(Parts {
-            templates: hololive_dbtest::messages::renderer(db.pool()).await,
+            templates: hololive_dbtest::messages::renderer().await,
             pool: db.open_role_pool(ROLE).await,
             kv: Arc::clone(&kv),
             sender: Sender::new(iris.client(), None).with_kakao(Some(iris.kakao())),

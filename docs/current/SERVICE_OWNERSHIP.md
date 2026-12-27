@@ -12,6 +12,40 @@
 | `alarm-worker` | Alarm HTTP provider, alarm checker, alarm scheduler, 이벤트 등급 관측 소비·판정, dispatch queue publishing/consumption, proactive notification egress | Alarm HTTP provider, alarm queue publisher/consumer, YouTube outbox dispatcher | PostgreSQL (`hololive_alarm_worker`), Valkey, `settings.json`, Iris | Kakao command routing, YouTube collection, YouTube canonical detection write, 게임 서버 호출·이벤트 등급 관측 발행 | `services/alarm-worker.md` |
 | `collector` | AP fleet (`a`/`b`/`c`/`d`) external clients, provider adapters, fixture-backed parsing, normalization, collection target read, DB job lease/fence, bounded scheduling, rate limit/retry/cooldown, checkpoint, observation publish, provider health, collector c 전용 이벤트 등급 게임 수집·관측 발행 | Community/content/live/stats/profile/photo/schedule observations for the `hololive-api` YouTube plane, 이벤트 등급 관측 for `alarm-worker` | PostgreSQL (`hololive_collector_a`/`b`/`c`/`d`) | canonical tables, live transition, domain watermark, notification intent/outbox, profile/photo 최종 선택, proactive egress | `services/collector.md` |
 
+## 저장 데이터 소유
+
+SQLite 파일은 `hololive-api`만 엽니다. 파일마다 마이그레이션 원장과 배타 잠금이 따로 있습니다.
+
+| SQLite 파일 | 내용 | 다른 접근 |
+|---|---|---|
+| `bot-durable.db` | 웹훅 inbox와 방별 선두, 웹훅 nonce, 명령 실행 원장, 답장 outbox와 이미지, 재발송·폐기 감사 | `bot-durable-admin`이 실행 중인 저장소에 연결합니다. |
+| `kakao-official-images.db` | 공식 봇 응답 이미지. 마지막 사용 뒤 7일까지만 제공하는 사본 | 공개 `/i/` 경로로 읽습니다. |
+| `templates.db` | 메시지 템플릿과 단문의 게시 이력 | `alarm-worker`는 `templates.snapshot.json`만 읽습니다. |
+
+PostgreSQL은 여러 프로세스가 함께 쓰는 상태를 소유합니다. 아래 쓰기 주체는 실행 코드 기준이며 표별 권한은 `manifest.txt` 마지막 파일의 [실물 계약](../../hololive/hololive-api/scripts/migrations/contracts)이 확인합니다.
+
+| 영역 | 표 | 쓰기 주체 |
+|---|---|---|
+| 멤버 | `members` | API |
+| 방과 권한 | `acl_*` | API |
+| 방 목록과 발송 중지 | `kakao_rooms`, `kakao_room_delivery_pauses` | API, worker |
+| 알림 구독 | `alarms`, `alarm_room_display_names`, `alarm_upcoming_candidates` | worker |
+| 알림 발송 원장 | `alarm_dispatch_*` | worker. 운영자 재처리와 정산은 API, 격리 종결 기록은 승인된 `scripts/maintenance` SQL |
+| 이벤트 등급 | `event_grade_*` | 관측과 수집 임차는 collector c가 DB 함수로, 판정과 요청은 worker |
+| X Spaces | `x_space_session`, `x_space_starts` | 후보 저장은 API, 검증·승격과 시작 기록은 worker |
+| 일정 포스터 | `schedule_poster*` | API |
+| 수집 작업과 관측 발행 | `youtube_collection_job_leases`, `source_collection_checkpoints`, `source_observations`, `source_observation_payloads`, `source_observation_provenances` | collector. 보존 기한이 지난 관측 정리는 API |
+| 수집 대상 | `youtube_collection_target*`, `youtube_collection_projection_generations` | API |
+| 관측 처리 | `source_observation_queue`, `source_observation_applications`, `source_observation_repeat*`, `source_observation_decisions`, `source_reconciliation_conflicts` | API. 대기열 추가와 충돌 기록은 collector |
+| 관측 어휘와 보존 상태 | `source_observation_{providers,kinds,completeness_values,continuity_values,entity_kinds}`, `observation_contract_generations`, `source_observation_*_state`, `source_observation_replay_epoch` | 어휘와 계약 세대는 마이그레이션, 보존 상태와 재생 기준은 API |
+| YouTube 정본 | `youtube_live_*`, `youtube_content_alarm_tracking`을 뺀 `youtube_content_*`, `youtube_channel_*`, `youtube_videos`, `youtube_community_posts`, `youtube_schedule_items`, `youtube_video_availability`, `youtube_broadcast_type_decisions`, `youtube_collab_decisions` | API |
+| YouTube 발송 원장 | `youtube_notification_*`, `youtube_content_alarm_tracking`, `youtube_community_shorts_alarm_states` | 발송 의도와 추적 시작은 API, 발송·정산과 발송 표시는 worker |
+| 마이그레이션 원장 | `schema_migrations`, `schema_migration_checksums` | `db-migrate` |
+
+현재 코드가 읽거나 쓰지 않는 표는 `member_schedule_card_templates`, `message_strings`, `notification_template_revisions`, `notification_templates`, `source_observation_consumer_offsets`, `youtube_channel_profiles`, `youtube_community_shorts_source_posts`, `youtube_notification_delivery_telemetry`입니다.
+기존 DB와 신규 설치의 스키마를 같게 유지하려고 기준선에 남겨 두었습니다.
+제거하려면 이전 이미지로 롤백할 필요가 없는지 확인하고 별도 승인된 epoch-5 후속 마이그레이션을 사용합니다.
+
 ## Split Rules
 
 - Cross-service APIs must use documented contracts under `docs/current/contracts/` and `crates/model/src/contracts/*`.

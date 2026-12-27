@@ -121,7 +121,6 @@ unit을 갱신합니다. 이 도구는 배포 트리에 그 commit을 `.source-r
 이미 `--schema-only` migrator를 수용했고 host 정의가 바뀌지 않는 앱 갱신에는 `--source-only <현재 설치된 40자리 SHA>`를 사용합니다.
 빌드 호스트에서 검증한 annotated tag의 commit과 중앙의 고유 root 소유 staging checkout이 일치하는지 확인한 뒤 **그 checkout의** `scripts/deploy/sync-opt-current.sh`를 실행합니다.
 설치된 구 helper를 수정하거나 새 helper만 따로 복사해서 실행하지 않습니다.
-`--application-only`는 관리자 bootstrap migrator(`--configure-login-roles`)가 설치된 창에서 카드 migrator로 전환할 때만 씁니다.
 
 `--source-only`는 writer lock 아래 설치 stamp·구 소스 전체와 후보 계보·깨끗한 checkout을 대조합니다.
 아카이브를 풀기 전에 Git 객체의 경로·모드와 예약된 stamp 경로를 검사하며 기존 일반 파일의 내용 변경만 허용합니다.

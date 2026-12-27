@@ -134,7 +134,7 @@ fn assert_policy_results(
 
 #[tokio::test]
 async fn alarm_add_and_remove_support_hosts_selections_and_graduated_policy() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let alarms = FakeAlarms::default();
     let lookup = FakeLookup::new(vec![pekora(), graduated_coco()]);
     let handler = AlarmHandler::new(alarms.clone(), lookup);
@@ -172,7 +172,7 @@ async fn alarm_add_and_remove_support_hosts_selections_and_graduated_policy() {
 
 #[tokio::test]
 async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let alarms = FakeAlarms::default();
     alarms.state.lock().expect("state").subscriptions = vec![RoomSubscription {
         channel_id: "UC1DCedRgGHBdm81E1llLhOQ".to_owned(),
@@ -213,7 +213,7 @@ async fn alarm_handles_list_clear_invalid_and_empty_member_errors() {
 
 #[tokio::test]
 async fn alarm_change_failures_reply_once_and_log_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let alarms = FakeAlarms::default();
     alarms.state.lock().expect("state").fail = true;
     let handler = AlarmHandler::new(alarms, FakeLookup::new(vec![pekora()]));
@@ -258,7 +258,7 @@ async fn alarm_change_failures_reply_once_and_log_the_cause() {
 
 #[tokio::test]
 async fn alarm_list_failure_replies_and_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let alarms = FakeAlarms::default();
     alarms.state.lock().expect("state").fail = true;
     let reply = FakeReply::plain();

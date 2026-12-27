@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: `crates/alarm-youtube/src/youtube/store/handoff.rs`, `youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,request_lock,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `019_epoch4_handoff_settlement_proof.sql`.
+대상: `crates/alarm-youtube/src/youtube/store/handoff.rs`, `youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,request_lock,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `001_schema_epoch5_baseline.sql`의 `handoff_settled_action`·`handoff_settled_claim_xid` 열과 `chk_youtube_send_request_handoff_settled` 제약(epoch-4 019에서 추가한 정의와 같으며 기존 DB는 019를 실행했다).
 
 | 코드 계약 | `HandoffSettleInjectivity.lean`의 정리 |
 | --- | --- |

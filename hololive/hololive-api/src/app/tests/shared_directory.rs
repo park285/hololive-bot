@@ -58,10 +58,10 @@ async fn infrastructure(
     }
 }
 
-async fn store_environment(db: &TestDatabase, dir: &TempDir) -> Env {
+async fn store_environment(dir: &TempDir) -> Env {
     let root = dir.path();
     let private = root.join("private");
-    hololive_dbtest::messages::install(db.pool(), &private.join("templates.db"))
+    hololive_dbtest::messages::install(&private.join("templates.db"))
         .await
         .close()
         .await
@@ -92,7 +92,7 @@ async fn bot_plane(
         .to_string_lossy()
         .into_owned();
     let infra = infrastructure(db, &config.kakao).await;
-    let env = store_environment(db, dir).await;
+    let env = store_environment(dir).await;
     let plane = Box::pin(BotPlane::build(
         &config,
         &env,

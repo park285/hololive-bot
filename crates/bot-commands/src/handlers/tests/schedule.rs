@@ -119,7 +119,7 @@ fn group_lookup() -> FakeLookup {
 
 #[tokio::test]
 async fn schedule_suppresses_member_placeholder_and_clamps_days() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let mut command_ctx = super::cmd("room-sch-1");
     command_ctx.message = "!일정 멤버".to_owned();
@@ -175,7 +175,7 @@ async fn schedule_suppresses_member_placeholder_and_clamps_days() {
 
 #[tokio::test]
 async fn schedule_handles_single_group_idle_and_errors() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let mut streams = FakeScheduleStreams::default();
     streams
         .by_channel
@@ -222,7 +222,7 @@ async fn schedule_handles_single_group_idle_and_errors() {
 
 #[tokio::test]
 async fn schedule_collab_failures_reply_and_log_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let streams = FakeScheduleStreams {
         by_channel: HashMap::from([("UC1".to_owned(), Ok(vec![scheduled("s1", "UC1")]))]),
         ..FakeScheduleStreams::default()
@@ -285,7 +285,7 @@ fn team_schedule() -> Schedule {
 
 #[tokio::test]
 async fn group_waits_for_both_members_and_preserves_order_before_querying_the_odd_tail() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let cmd = super::cmd("room-slow");
     let ctx = DispatchContext {
@@ -334,7 +334,7 @@ async fn group_waits_for_both_members_and_preserves_order_before_querying_the_od
 
 #[tokio::test]
 async fn group_failure_cancels_its_peer_and_never_queries_another_pair() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     for (failed, calls) in [("UC1", 1), ("UC2", 2)] {
         let reply = FakeReply::plain();
         let cmd = super::cmd("room-failure");
@@ -399,7 +399,7 @@ fn large_group_fixture() -> (FakeScheduleStreams, FakeLookup) {
 
 #[tokio::test]
 async fn schedule_covers_single_member_empty_group_and_multichunk_group() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = super::cmd("room-sch-3");
     let ctx = DispatchContext {
@@ -439,7 +439,7 @@ async fn schedule_covers_single_member_empty_group_and_multichunk_group() {
 
 #[tokio::test]
 async fn member_schedule_is_a_list_with_times_as_titles_for_list_sinks() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::with_lists(15);
     let command_ctx = super::cmd("room-sch-list");
     let ctx = DispatchContext {
@@ -479,7 +479,7 @@ async fn member_schedule_is_a_list_with_times_as_titles_for_list_sinks() {
 
 #[tokio::test]
 async fn member_schedule_shows_five_and_links_the_full_schedule() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::with_lists(15);
     let command_ctx = super::cmd("room-sch-more");
     let ctx = DispatchContext {

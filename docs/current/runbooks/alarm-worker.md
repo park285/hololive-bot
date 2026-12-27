@@ -85,7 +85,7 @@ worker는 사용자 template/채널 override에 직접 들어 있는 패딩과 �
 로컬 검증은 실제 DB template→fake Iris 최종 payload의 항목·URL·직접 패딩 보존을 확인합니다.
 운영 메시지 발송은 승인된 테스트 방에서 별도로 수행합니다.
 
-기본 본문은 방 유형별 `plain`·`richtext` 두 변형이며 epoch-4 baseline(`001_schema_epoch4_baseline.sql`)에 들어 있습니다.
+기본 본문은 방 유형별 `plain`·`richtext` 두 변형이며 epoch-5 기준선(`001_schema_epoch5_baseline.sql`)에 들어 있습니다.
 표준 전역 기본값은 `plain`에 평문 본문, `richtext`에 RichText 본문을 둡니다.
 사용자 지정 기본값과 채널 override는 두 변형에 같은 본문을 두어 표시를 유지하고, 이미 저장된 요청은 변경하지 않습니다.
 렌더러가 변형을 골라 조회하므로 API·워커는 같은 창에서 교체합니다.

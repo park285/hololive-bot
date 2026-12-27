@@ -10,7 +10,7 @@ use crate::handlers::{
 
 #[tokio::test]
 async fn help_sends_static_help_album_without_text_fallback() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-help-1");
@@ -38,7 +38,7 @@ async fn help_sends_static_help_album_without_text_fallback() {
 
 #[tokio::test]
 async fn help_falls_back_to_text_when_the_album_is_not_sent() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-help-2");
@@ -64,7 +64,7 @@ async fn help_falls_back_to_text_when_the_album_is_not_sent() {
 
 #[tokio::test]
 async fn help_suppresses_text_fallback_when_image_outcome_is_unknown() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     reply.fail_next_image(SendError::OutcomeUnknown("timeout".to_owned()));

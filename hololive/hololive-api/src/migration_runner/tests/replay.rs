@@ -79,7 +79,7 @@ async fn a_late_baseline_failure_rolls_back_objects_ledgers_and_privileges() {
         .trim()
         .strip_suffix("COMMIT;")
         .expect("committed baseline");
-    let sql = format!("{body}SELECT public.epoch4_injected_late_failure();\nCOMMIT;");
+    let sql = format!("{body}SELECT public.epoch5_injected_late_failure();\nCOMMIT;");
     let broken = File {
         name: BASELINE.to_owned(),
         checksum: sha256_hex([sql.as_bytes()]),

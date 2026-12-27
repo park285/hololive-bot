@@ -5,7 +5,6 @@ WITH clock AS MATERIALIZED (
     FROM alarm_dispatch_deliveries d
     WHERE d.status = 'sending'
       AND d.sending_started_at < (SELECT clock.now FROM clock) - ($2::BIGINT * INTERVAL '1 millisecond')
-      AND d.send_unit_id IS NOT NULL
     ORDER BY d.send_unit_id
     LIMIT $1
 ), locked_units AS MATERIALIZED (

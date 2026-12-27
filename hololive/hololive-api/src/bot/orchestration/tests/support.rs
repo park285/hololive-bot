@@ -23,7 +23,6 @@ use hololive_bot_durability::durability::{
     Error as DurabilityError, Invalid, ReplyInsertOutcome, ReplyOutboxEntry,
 };
 use hololive_db::postgres::Error as PgError;
-use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::alarm::subscription::{RoomSubscription, Subscribe, Unsubscribe};
 use hololive_model::contracts::alarm::{EventGradeRequest, EventGradeResponse};
 use hololive_store::member::{self, CalendarEntry, Member, Roster};
@@ -63,18 +62,13 @@ impl<T> std::ops::Deref for Shared<T> {
     }
 }
 
-const ROLE: &str = "hololive_runtime";
-
-pub async fn seeded_formatter() -> (TestDatabase, Formatter) {
-    let db = TestDatabase::new().await;
-    let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::renderer(&pool).await;
+pub async fn seeded_formatter() -> Formatter {
+    let templates = hololive_dbtest::messages::renderer().await;
     let strings = templates.strings().expect("message strings");
     strings
         .validate(&REQUIRED_MESSAGE_STRINGS)
         .expect("required message strings");
-    let formatter = Formatter::new("!", templates, strings, true);
-    (db, formatter)
+    Formatter::new("!", templates, strings, true)
 }
 
 pub fn text_msg(

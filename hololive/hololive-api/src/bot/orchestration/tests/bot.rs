@@ -149,9 +149,8 @@ async fn test_bot(
     panic_live_query: bool,
     fail_lookup: bool,
     outbox: Arc<MemoryOutbox>,
-) -> (hololive_dbtest::TestDatabase, Bot<StubRuntime, TestInfra>) {
-    let (db, formatter) = seeded_formatter().await;
-    let formatter = Arc::new(formatter);
+) -> Bot<StubRuntime, TestInfra> {
+    let formatter = Arc::new(seeded_formatter().await);
     let stub = StubService {
         panic_live_query,
         fail_lookup,
@@ -162,7 +161,7 @@ async fn test_bot(
     let transport = Arc::new(OutboxTransport::new(outbox, Some(rooms.clone()), false));
     let render_metrics = Arc::new(RenderMetrics::default());
     let (calendar, schedule) = stub_renderers(&render_metrics);
-    let bot = Bot {
+    Bot {
         formatter: Arc::clone(&formatter),
         transport: Arc::clone(&transport),
         ingress: MessageIngress::new(Adapter::new("!"), rooms.clone(), "HoloBot", Some(rooms)),
@@ -192,8 +191,7 @@ async fn test_bot(
         render_metrics,
         fallback_metrics: metrics,
         official_images: None,
-    };
-    (db, bot)
+    }
 }
 
 #[tokio::test]
@@ -229,7 +227,7 @@ async fn calendar_prerender_failures_log_each_cause_once() {
 #[tokio::test]
 async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
     let outbox = Arc::new(MemoryOutbox::default());
-    let (_db, panicking_bot) = test_bot(true, false, Arc::clone(&outbox)).await;
+    let panicking_bot = test_bot(true, false, Arc::clone(&outbox)).await;
     let err = Box::pin(panicking_bot.process_message(&text_msg(
         "room-1",
         "u1",
@@ -241,7 +239,7 @@ async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
     assert!(err.is_outcome_unknown(), "{err:?}");
 
     let outbox_normal = Arc::new(MemoryOutbox::default());
-    let (_db2, bot) = test_bot(false, true, Arc::clone(&outbox_normal)).await;
+    let bot = test_bot(false, true, Arc::clone(&outbox_normal)).await;
     let msg = text_msg("room-1", "u1", Some("Alice"), "!라이브 페코라");
     let err = Box::pin(bot.process_message(&msg))
         .await
@@ -256,7 +254,7 @@ async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
     }
 
     let outbox_fail = Arc::new(MemoryOutbox::default());
-    let (_db3, fail_bot) = test_bot(false, false, Arc::clone(&outbox_fail)).await;
+    let fail_bot = test_bot(false, false, Arc::clone(&outbox_fail)).await;
     *outbox_fail
         .fail_next
         .lock()
@@ -299,13 +297,11 @@ fn test_holodex_provider() -> Arc<hololive_holodex::Provider> {
     Arc::new(hololive_holodex::Provider::new(Arc::new(client), 2))
 }
 
-async fn load_strings_and_formatter(
-    pool: &hololive_db::postgres::Pool,
-) -> (
+async fn load_strings_and_formatter() -> (
     Arc<hololive_store::messagestrings::MessageStrings>,
     Arc<hololive_bot_commands::formatter::Formatter>,
 ) {
-    let templates = hololive_dbtest::messages::renderer(pool).await;
+    let templates = hololive_dbtest::messages::renderer().await;
     let strings = Arc::new(templates.strings().expect("strings"));
     let formatter = Arc::new(hololive_bot_commands::formatter::Formatter::new(
         "!",
@@ -322,7 +318,7 @@ async fn prod_bot_deps(
     alarm: Arc<alarmhttp::Client>,
     temp: &tempfile::TempDir,
 ) -> BotDependencies {
-    let (strings, formatter) = load_strings_and_formatter(&pool).await;
+    let (strings, formatter) = load_strings_and_formatter().await;
     let sqlite = Store::open(temp.path().join("durable").join("bot.sqlite"))
         .await
         .expect("sqlite");

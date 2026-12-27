@@ -27,8 +27,8 @@ pub enum Error {
         #[source]
         source: postgres::Error,
     },
-    #[error("physical contract for {file} is not satisfied")]
-    ContractUnsatisfied { file: String },
+    #[error("physical contract for {file} is not satisfied: {}", failed.join(", "))]
+    ContractUnsatisfied { file: String, failed: Vec<String> },
     #[error("set {setting}: {source}")]
     Session {
         setting: &'static str,

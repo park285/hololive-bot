@@ -256,7 +256,7 @@ async fn pg_broadcast_history_store_multi_channel_paging_and_dispatch_fallback()
 
 #[tokio::test]
 async fn broadcast_history_handler_validates_type_and_formats_entries() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let store = FakeHistoryStore::default();
     store.state.lock().expect("state").result = BroadcastHistoryResult {
         entries: vec![sample_broadcast("dQw4w9WgXcQ")],
@@ -303,7 +303,7 @@ async fn broadcast_history_handler_validates_type_and_formats_entries() {
 
 #[tokio::test]
 async fn broadcast_history_query_failure_replies_once_and_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let store = FakeHistoryStore::default();
     store.state.lock().expect("state").fail = true;
     let reply = FakeReply::plain();
@@ -337,7 +337,7 @@ async fn broadcast_history_query_failure_replies_once_and_logs_the_cause() {
 
 #[tokio::test]
 async fn broadcast_thumbnail_handler_handles_usage_and_success() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let store = FakeHistoryStore::default();
     store.state.lock().expect("state").single = Some(sample_broadcast("dQw4w9WgXcQ"));
     let reply = FakeReply::plain();
@@ -379,7 +379,7 @@ fn verified_ended_at_enforces_uncertainty_and_legacy_origin() {
 
 #[tokio::test]
 async fn broadcast_thumbnail_handler_matches_go_error_paths() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let store = FakeHistoryStore::default();
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-bh-err");
@@ -448,7 +448,7 @@ fn history_group_lookup() -> FakeLookup {
 
 #[tokio::test]
 async fn broadcast_history_handler_covers_group_graduated_and_archive_unavailable() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let mut unavail = sample_broadcast("unavail1234");
     unavail.started_at = None;
     unavail.times_source = "observed".to_owned();

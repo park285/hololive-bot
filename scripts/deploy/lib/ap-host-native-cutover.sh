@@ -281,18 +281,15 @@ import hashlib, os, stat, sys, tempfile
 from pathlib import Path
 action, kind, live, old, new, expected = sys.argv[1:]
 live, old, new = map(Path, (live, old, new))
-host_env_migrations = {b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n':
-                       b'HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n',
-                       b'POSTGRES_POOL_MAX_CONNS=6\n': b'POSTGRES_POOL_MAX_CONNS=5\n'}
-key, suffix, migrated = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json', host_env_migrations),
-                         'issuer': (b'RootDirectory=', 'po-sandbox/rootfs', {})}[kind]
+key, suffix = {'profile': (b'STACK_WORKER_PROFILE_FILE=', 'worker-profile.json'),
+               'issuer': (b'RootDirectory=', 'po-sandbox/rootfs')}[kind]
 def line(release):
     return key + os.fsencode(release / suffix) + b'\n'
 original = (old / live.name).read_bytes()
 lines = original.splitlines(keepends=True)
 assert [s for s in lines if s.startswith(key)] == [line(old)]
 lines[lines.index(line(old))] = line(new)
-candidate = b''.join(migrated.get(s, s) for s in lines)
+candidate = b''.join(lines)
 assert hashlib.sha256(candidate).hexdigest() == expected
 s = live.lstat()
 assert stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and (s.st_uid, s.st_gid) == (os.geteuid(), os.getegid())

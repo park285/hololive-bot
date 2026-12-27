@@ -10,6 +10,7 @@ use hololive_shared::rfc3339::Timestamp;
 use hololive_store::iris::Prepared;
 use hololive_store::messagestrings;
 use serde_json::{Value, json};
+use templates::{Entry, Key, Scope};
 
 use super::{Error, Renderer, Variants, grade_message, group_channel, group_minutes};
 
@@ -17,9 +18,6 @@ const ROLE: &str = "hololive_alarm_worker";
 const INSERT_MEMBER: Statement = Statement::asset(
     "INSERT INTO members (id, slug, channel_id, english_name, japanese_name, korean_name, short_korean_name, aliases, org, sync_source)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Independents', 'manual')",
-);
-const DROP_STRING: Statement = Statement::asset(
-    "DELETE FROM message_strings WHERE namespace = 'misc' AND key = 'alarm_no_title'",
 );
 
 struct MemberSeed {
@@ -122,7 +120,7 @@ async fn render_for(
     events: &[Event],
     card: bool,
 ) -> (Variants, u64) {
-    let templates = hololive_dbtest::messages::renderer(pool).await;
+    let templates = hololive_dbtest::messages::renderer().await;
     let renderer = Renderer::new(pool.clone(), templates, origin.map(str::to_owned));
     let refs: Vec<&Event> = events.iter().collect();
     let mut members = renderer.members();
@@ -376,15 +374,11 @@ fn stored_payloads_decode_to_the_same_canonical_bytes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_message_string_refuses_to_load() {
     let db = TestDatabase::new().await;
-    db.pool()
-        .acquire()
-        .await
-        .expect("admin lease")
-        .execute(&DROP_STRING, &[])
-        .await
-        .expect("drop message string");
     let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::incomplete(&pool).await;
+    let templates = hololive_dbtest::messages::edited(|entries| {
+        entries.retain(|entry| entry.key.name != "misc/alarm_no_title");
+    })
+    .await;
     let renderer = Renderer::new(pool, templates, None);
     let event = broadcast_event("UCtest", "abcdefghijk", "", 1);
     let error = renderer
@@ -401,7 +395,7 @@ async fn a_missing_message_string_refuses_to_load() {
 async fn anniversaries_without_years_are_not_rendered() {
     let db = TestDatabase::new().await;
     let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::renderer(&pool).await;
+    let templates = hololive_dbtest::messages::renderer().await;
     let renderer = Renderer::new(pool, templates, None);
     let event = Event::Celebration(Celebration {
         kind: CelebrationKind::Anniversary,
@@ -573,29 +567,15 @@ fn grouped_notifications_only_use_an_override_shared_by_every_broadcast() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_channel_override_applies_to_the_right_broadcast_and_format() {
     let db = TestDatabase::new().await;
-    let insert = Statement::asset(
-        "INSERT INTO notification_templates (template_key, channel_id, format_variant, body)
-         VALUES ('ALARM_DISPATCH_NOTIFICATION', 'UCtarget', 'plain', $1)",
-    );
-    db.pool()
-        .acquire()
-        .await
-        .unwrap()
-        .execute(&insert, &[&"채널 {{ title }}"])
-        .await
-        .unwrap();
     let pool = db.open_role_pool(ROLE).await;
-    let templates = hololive_dbtest::messages::renderer(&pool).await;
-    db.pool()
-        .acquire()
-        .await
-        .unwrap()
-        .execute(
-            &Statement::asset("DELETE FROM notification_templates WHERE channel_id = 'UCtarget'"),
-            &[],
-        )
-        .await
-        .unwrap();
+    let templates = hololive_dbtest::messages::edited(|entries| {
+        entries.push(Entry {
+            key: Key::new("ALARM_DISPATCH_NOTIFICATION", "ko", "plain"),
+            scope: Scope::Channel("UCtarget".into()),
+            body: "채널 {{ title }}".into(),
+        });
+    })
+    .await;
     let renderer = Renderer::new(pool, templates, None);
     let mut members = renderer.members();
     let target = broadcast_event("UCtarget", "abcdefghijk", "제목", 1);

@@ -26,7 +26,6 @@ const RECORD_CHECKSUM: Statement =
 const RECORD_APPLICATION: Statement =
     Statement::asset(include_str!("queries/record_migration_application.sql"));
 const LEDGER_TABLE: &str = "public.schema_migrations";
-const EPOCH3_SKIPPED_HISTORY: usize = 31;
 
 pub(super) struct Plan<'a> {
     pub(super) files: &'a [File],
@@ -34,7 +33,7 @@ pub(super) struct Plan<'a> {
 }
 
 struct Head {
-    epoch: i32,
+    receipts: usize,
     applied: usize,
 }
 
@@ -74,12 +73,7 @@ impl Plan<'_> {
             return Err(Error::Refused(Refusal::WriterDrainRequired));
         }
         apply_files(tx, pending).await?;
-        let history = if head.epoch == 3 {
-            EPOCH3_SKIPPED_HISTORY
-        } else {
-            0
-        };
-        let skipped = 1 + head.applied + history;
+        let skipped = head.receipts;
         Ok(Outcome {
             applied: pending.len(),
             skipped,
@@ -114,7 +108,9 @@ impl Plan<'_> {
                 return Err(Error::Refused(Refusal::PrivateConnectionRequired));
             }
         }
-        Ok(Head { epoch, applied })
+        let receipts = usize::try_from(column::<i64>(&row, 3)?)
+            .map_err(|_| Error::Refused(Refusal::UnrecognizedHead))?;
+        Ok(Head { receipts, applied })
     }
 
     async fn bootstrap(

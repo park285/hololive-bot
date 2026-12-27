@@ -60,27 +60,6 @@ compose_env_validate_file_format() {
     ' "${env_file}"
 }
 
-compose_env_list_keys_from_file() {
-    local env_file="$1"
-
-    awk '
-        /^[[:space:]]*(#|$)/ { next }
-        {
-            line = $0
-            sub(/\r$/, "", line)
-            if (index(line, "=") == 0) {
-                next
-            }
-            key = substr(line, 1, index(line, "=") - 1)
-            sub(/^[[:space:]]+/, "", key)
-            sub(/[[:space:]]+$/, "", key)
-            if (key != "") {
-                print key
-            }
-        }
-    ' "${env_file}" | sort -u
-}
-
 compose_env_read_value_from_file() {
     local env_file="$1"
     local key="$2"
