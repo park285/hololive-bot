@@ -10,7 +10,7 @@ use std::time::Duration;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
 use http::HeaderMap;
 
-use super::{BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, allowed_json, status};
+use super::{BaseUrl, JsonRequest, ProviderHttpClient, TransportConfig, status};
 use crate::collecterr::{CollectError, RetryHintKind};
 
 const SECRET: &str = "secret-key";
@@ -471,18 +471,4 @@ async fn connection_cap_serializes_requests() {
     assert!(first.is_ok() && second.is_ok());
     assert_eq!(server.peak.load(Ordering::SeqCst), 1);
     assert_eq!(server.active.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn only_json_media_types_are_allowed() {
-    assert!(allowed_json("application/json"));
-    assert!(allowed_json("Application/JSON; charset=utf-8"));
-    for header in [
-        "application/problem+json",
-        "text/html",
-        "application/json, text/html",
-        "",
-    ] {
-        assert!(!allowed_json(header), "{header:?}");
-    }
 }

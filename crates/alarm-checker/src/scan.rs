@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::{self, Notification};
 use hololive_alarm_core::payload::Stream;
-use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 

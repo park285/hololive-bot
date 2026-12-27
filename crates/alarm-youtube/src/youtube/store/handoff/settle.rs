@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 
-use super::{HandoffClaim, REQUEST_LOCK, miss_outcome};
+use super::{HandoffClaim, at_least_millisecond, millis, miss_outcome};
 use crate::youtube::fence::{self, FenceMiss, Observation};
 use crate::youtube::lifecycle::Due;
 use crate::youtube::store::aggregate::{lock_parents, sync_aggregates};
@@ -14,7 +14,7 @@ use crate::youtube::store::groups::{Requested, member_key};
 use crate::youtube::store::ledger::{LedgerRecord, LedgerWrite, load_ledger, record_ledger};
 use crate::youtube::store::send_request::MAX_GENERATION;
 use crate::youtube::store::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, Store, StoreError,
+    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, Store, StoreError, column,
 };
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 
@@ -26,6 +26,8 @@ const ROOM_PAUSE: Statement =
 const REISSUE: Statement =
     Statement::asset(include_str!("../../queries/handoff_request_reissue.sql"));
 const CLOSE: Statement = Statement::asset(include_str!("../../queries/handoff_request_close.sql"));
+const RESCHEDULE: Statement =
+    Statement::asset(include_str!("../../queries/handoff_reschedule.sql"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandoffReason<'a> {
@@ -73,7 +75,8 @@ impl HandoffFailure {
 }
 
 struct Unit {
-    owner: Member,
+    owner_id: i64,
+    sent_at: Option<SystemTime>,
     key: Option<LogicalKey>,
     rows: Vec<Member>,
 }
@@ -86,9 +89,11 @@ struct Members {
     requested: Vec<Requested>,
 }
 
+#[derive(Default)]
 struct Group {
     parents: HashSet<i64>,
     rows: Vec<Member>,
+    detached: HashSet<i64>,
     complete: bool,
 }
 
@@ -195,21 +200,31 @@ impl Store {
     async fn lock_group(
         &self,
         querier: &impl Querier,
+        claim: &HandoffClaim,
         requested: &[Requested],
     ) -> Result<Group, StoreError> {
         if requested.is_empty() {
-            return Ok(Group {
-                parents: HashSet::new(),
-                rows: Vec::new(),
-                complete: false,
-            });
+            return Ok(Group::default());
         }
         let parents = self.group_parents(querier, requested).await?;
         lock_parents(querier, &parents).await?;
-        let rows = self.group_rows(querier, requested).await?;
+        let locked = self.group_rows(querier, requested).await?;
+        let mut detached = HashSet::new();
+        let mut rows = Vec::with_capacity(locked.len());
+        for row in &locked {
+            let member = Member::decode(row)?;
+            let id = member.delivery.id;
+            if claim.sent_members.contains_key(&id)
+                && column::<Option<&str>>(row, 18)? != Some(claim.base_id.as_str())
+            {
+                detached.insert(id);
+            }
+            rows.push(member);
+        }
         Ok(Group {
             parents: parents.into_iter().collect(),
             complete: rows.len() < self.window(requested.len()),
+            detached,
             rows,
         })
     }
@@ -217,34 +232,32 @@ impl Store {
     fn observe_units(
         &self,
         claim: &HandoffClaim,
-        members: &Members,
-        group: &Group,
+        mut members: Members,
+        group: Group,
     ) -> (Vec<Unit>, Vec<Observation>) {
-        let locked: HashMap<i64, &Member> = group
-            .rows
-            .iter()
-            .map(|row| (row.delivery.id, row))
-            .collect();
         let mut by_key: HashMap<&LogicalKey, Vec<Member>> = HashMap::new();
-        for row in &group.rows {
-            if let Ok(key) = member_key(row)
+        for row in group.rows {
+            if let Ok(key) = member_key(&row)
                 && let Some((wanted, _)) = members.owners_by_key.get_key_value(&key)
             {
-                by_key.entry(wanted).or_default().push(row.clone());
+                by_key.entry(wanted).or_default().push(row);
             }
         }
-        let mut units = Vec::new();
-        let mut observed = Vec::new();
+        let mut units = Vec::with_capacity(claim.member_ids.len());
+        let mut observed = Vec::with_capacity(claim.member_ids.len());
         for &id in &claim.member_ids {
-            let Some(row) = locked.get(&id).copied().or_else(|| members.by_id.get(&id)) else {
+            let key = members.key_by_id.remove(&id);
+            let rows = key
+                .as_ref()
+                .and_then(|key| by_key.remove(key))
+                .unwrap_or_default();
+            let locked = rows.iter().find(|row| row.delivery.id == id);
+            let Some(row) = locked.or_else(|| members.by_id.get(&id)) else {
                 continue;
             };
-            let key = members.key_by_id.get(&id);
-            let rows = key
-                .and_then(|key| by_key.get(key))
-                .cloned()
-                .unwrap_or_default();
-            let sole = key.is_some_and(|key| members.owners_by_key.get(key) == Some(&1));
+            let sole = key
+                .as_ref()
+                .is_some_and(|key| members.owners_by_key.get(key) == Some(&1));
             let settled = !rows.iter().any(|row| {
                 matches!(
                     row.delivery.status,
@@ -255,15 +268,17 @@ impl Store {
                 status_matches: row.delivery.status == DeliveryStatus::Sent,
                 version_matches: claim.sent_members.get(&id) == Some(&row.delivery.row_version),
                 membership_matches: group.complete
-                    && locked.contains_key(&id)
+                    && locked.is_some()
+                    && !group.detached.contains(&id)
                     && sole
                     && rows.len() <= self.config.logical_group_limit
                     && settled,
                 ..observation(id, row.delivery.status.label())
             });
             units.push(Unit {
-                owner: row.clone(),
-                key: key.cloned(),
+                owner_id: id,
+                sent_at: row.delivery.sent_at,
+                key,
                 rows,
             });
         }
@@ -277,9 +292,9 @@ impl Store {
         claim: &HandoffClaim,
     ) -> Result<(Vec<Unit>, Vec<Observation>), StoreError> {
         let members = load_members(querier, &claim.member_ids).await?;
-        let group = self.lock_group(querier, &members.requested).await?;
+        let group = self.lock_group(querier, claim, &members.requested).await?;
         grew(action, claim, &members, &group)?;
-        let (units, mut observed) = self.observe_units(claim, &members, &group);
+        let (units, mut observed) = self.observe_units(claim, members, group);
         if matched(claim, &observed) {
             let keys: Vec<LogicalKey> = units.iter().filter_map(|unit| unit.key.clone()).collect();
             let ledger = load_ledger(querier, &keys).await?;
@@ -300,8 +315,7 @@ fn sourced(ledger: &HashMap<LogicalKey, LedgerRecord>, unit: &Unit) -> bool {
         .as_ref()
         .and_then(|key| ledger.get(key))
         .is_some_and(|record| {
-            record.status == LedgerStatus::Sent
-                && record.source_delivery_id == Some(unit.owner.delivery.id)
+            record.status == LedgerStatus::Sent && record.source_delivery_id == Some(unit.owner_id)
         })
 }
 
@@ -313,7 +327,7 @@ fn matched(claim: &HandoffClaim, observed: &[Observation]) -> bool {
 }
 
 fn failed_row(row: &Member, unit: &Unit, failure: HandoffFailure, error: &str) -> Transition {
-    let owner = row.delivery.id == unit.owner.delivery.id;
+    let owner = row.delivery.id == unit.owner_id;
     Transition::new(row.delivery.clone(), |after| {
         after.status = failure.status();
         if owner {
@@ -345,7 +359,7 @@ fn failure_transitions(
     transitions
 }
 
-type Owner<'a> = (&'a LogicalKey, &'a Member);
+type Owner<'a> = (&'a LogicalKey, i64);
 
 fn keyed(units: &[Unit]) -> Result<Vec<Owner<'_>>, StoreError> {
     units
@@ -353,7 +367,7 @@ fn keyed(units: &[Unit]) -> Result<Vec<Owner<'_>>, StoreError> {
         .map(|unit| {
             unit.key
                 .as_ref()
-                .map(|key| (key, &unit.owner))
+                .map(|key| (key, unit.owner_id))
                 .ok_or_else(|| {
                     StoreError::Invalid("handoff unit has no logical identity".to_owned())
                 })
@@ -368,7 +382,7 @@ async fn delete_sent_ledger(querier: &impl Querier, units: &[Owner<'_>]) -> Resu
         .map(|(key, _)| key.logical_id.as_str())
         .collect();
     let rooms: Vec<&str> = units.iter().map(|(key, _)| key.room_id.as_str()).collect();
-    let sources: Vec<i64> = units.iter().map(|(_, owner)| owner.delivery.id).collect();
+    let sources: Vec<i64> = units.iter().map(|&(_, id)| id).collect();
     let deleted = querier
         .execute(&DELETE_SENT, &[&kinds, &logical_ids, &rooms, &sources])
         .await?;
@@ -382,34 +396,18 @@ async fn delete_sent_ledger(querier: &impl Querier, units: &[Owner<'_>]) -> Resu
     }
 }
 
-async fn expect_one(
+async fn close_request(
     querier: &impl Querier,
-    settled_action: Option<HandoffFailure>,
     claim: &HandoffClaim,
+    action: &str,
 ) -> Result<(), StoreError> {
-    let updated = match settled_action {
-        Some(HandoffFailure::Reissue) => {
-            querier
-                .execute(
-                    &REISSUE,
-                    &[&claim.base_id, &claim.generation, &claim.claim_xid],
-                )
-                .await?
-        }
-        Some(action) => {
-            querier
-                .execute(
-                    &CLOSE,
-                    &[&claim.base_id, &action.settled_action(), &claim.claim_xid],
-                )
-                .await?
-        }
-        None => {
-            querier
-                .execute(&CLOSE, &[&claim.base_id, &CLOSED_ACTION, &claim.claim_xid])
-                .await?
-        }
-    };
+    let updated = querier
+        .execute(&CLOSE, &[&claim.base_id, &action, &claim.claim_xid])
+        .await?;
+    expect_one(updated)
+}
+
+fn expect_one(updated: u64) -> Result<(), StoreError> {
     if updated == 1 {
         Ok(())
     } else {
@@ -430,10 +428,10 @@ async fn record_side_effects(
             let observed_at = at.unwrap_or_else(SystemTime::now);
             let writes: Vec<LedgerWrite> = owners
                 .iter()
-                .map(|(key, owner)| LedgerWrite {
-                    key: (*key).clone(),
+                .map(|&(key, id)| LedgerWrite {
+                    key: key.clone(),
                     observed_at,
-                    source_delivery_id: owner.delivery.id,
+                    source_delivery_id: id,
                 })
                 .collect();
             record_ledger(querier, LedgerStatus::Quarantined, &writes).await
@@ -447,65 +445,100 @@ async fn record_side_effects(
     }
 }
 
-struct Settlement<'a> {
-    claim: &'a HandoffClaim,
-    failure: HandoffFailure,
-    error: &'a str,
+#[derive(Clone, Copy)]
+enum Settlement<'a> {
+    Complete,
+    Reschedule {
+        step: i64,
+        horizon: i64,
+    },
+    Failure {
+        failure: HandoffFailure,
+        error: &'a str,
+    },
+}
+
+impl Settlement<'_> {
+    const fn action(self) -> &'static str {
+        match self {
+            Self::Complete => "handoff_complete",
+            Self::Reschedule { .. } => "handoff_reschedule",
+            Self::Failure { failure, .. } => failure.action(),
+        }
+    }
 }
 
 impl Store {
     async fn apply_failure_units(
         &self,
         querier: &impl Querier,
-        settlement: &Settlement<'_>,
+        claim: &HandoffClaim,
         units: &[Unit],
+        failure: HandoffFailure,
+        error: &str,
     ) -> Result<Vec<i64>, StoreError> {
-        let failure = settlement.failure;
         let due = if failure == HandoffFailure::Reissue {
             Due::delayed(self.config.retry_backoff, None)
         } else {
             Due::Keep
         };
-        let transitions = failure_transitions(units, failure, settlement.error, due);
+        let transitions = failure_transitions(units, failure, error, due);
         let applied = apply_rows(querier, failure.action(), &transitions, None).await?;
         let owners = keyed(units)?;
         delete_sent_ledger(querier, &owners).await?;
         record_side_effects(querier, failure, &owners, applied.at).await?;
-        expect_one(querier, Some(failure), settlement.claim).await?;
+        if failure == HandoffFailure::Reissue {
+            let updated = querier
+                .execute(
+                    &REISSUE,
+                    &[&claim.base_id, &claim.generation, &claim.claim_xid],
+                )
+                .await?;
+            expect_one(updated)?;
+        } else {
+            close_request(querier, claim, failure.settled_action()).await?;
+        }
         sync_aggregates(querier, &applied.outbox_ids).await?;
         Ok(applied.outbox_ids)
-    }
-
-    async fn settle_locked(
-        &self,
-        querier: &impl Querier,
-        settlement: &Settlement<'_>,
-    ) -> Result<Settled, StoreError> {
-        let action = settlement.failure.action();
-        let claim = settlement.claim;
-        let (units, observed) = self.lock_units(querier, action, claim).await?;
-        if let Err(miss) = fence::check(action, &claim.member_ids, &observed) {
-            expect_one(querier, None, claim).await?;
-            return Ok(Settled::Closed(miss));
-        }
-        Ok(Settled::Applied(
-            self.apply_failure_units(querier, settlement, &units)
-                .await?,
-        ))
     }
 
     async fn settle_body(
         &self,
         querier: &impl Querier,
-        settlement: &Settlement<'_>,
+        claim: &HandoffClaim,
+        settlement: Settlement<'_>,
     ) -> Result<Settled, StoreError> {
-        let claim = settlement.claim;
-        let fence = claim.fence(querier, &REQUEST_LOCK, None).await?;
-        claim.claim_miss(settlement.failure.action(), fence)?;
-        self.settle_locked(querier, settlement).await
+        let action = settlement.action();
+        claim.lock_request(querier, action).await?;
+        let (units, observed) = self.lock_units(querier, action, claim).await?;
+        if let Err(miss) = fence::check(action, &claim.member_ids, &observed) {
+            close_request(querier, claim, CLOSED_ACTION).await?;
+            return Ok(Settled::Closed(miss));
+        }
+        match settlement {
+            Settlement::Complete => close_request(querier, claim, "complete").await?,
+            Settlement::Reschedule { step, horizon } => {
+                let admitted = units.iter().filter_map(|unit| unit.sent_at).min();
+                let updated = querier
+                    .execute(&RESCHEDULE, &[&claim.base_id, &step, &admitted, &horizon])
+                    .await?;
+                expect_one(updated)?;
+            }
+            Settlement::Failure { failure, error } => {
+                let touched = self
+                    .apply_failure_units(querier, claim, &units, failure, error)
+                    .await?;
+                return Ok(Settled::Applied(touched));
+            }
+        }
+        Ok(Settled::Applied(Vec::new()))
     }
 
-    async fn settle_tx(&self, settlement: &Settlement<'_>) -> Result<Settled, Lost> {
+    async fn settle_tx(
+        &self,
+        claim: &HandoffClaim,
+        settlement: Settlement<'_>,
+    ) -> Result<Settled, Lost> {
         let before = |error| Lost {
             error,
             settled: None,
@@ -515,7 +548,10 @@ impl Store {
             .transaction()
             .await
             .map_err(|error| before(error.into()))?;
-        let settled = self.settle_body(&tx, settlement).await.map_err(before)?;
+        let settled = self
+            .settle_body(&tx, claim, settlement)
+            .await
+            .map_err(before)?;
         match tx.commit().await {
             Ok(()) => Ok(settled),
             Err(error) => Err(Lost {
@@ -523,6 +559,49 @@ impl Store {
                 settled: Some(settled),
             }),
         }
+    }
+
+    async fn update_check(
+        &self,
+        claim: &HandoffClaim,
+        settlement: Settlement<'_>,
+    ) -> Result<ApplyResult, ApplyError> {
+        claim
+            .validate()
+            .map_err(|error| ApplyError::of(ApplyOutcome::Conflict, error))?;
+        let settled = self
+            .settle_tx(claim, settlement)
+            .await
+            .map_err(|lost| ApplyError::of(miss_outcome(&lost.error), lost.error))?;
+        settled_result(settled, None)
+    }
+
+    pub async fn complete_handoff(&self, claim: &HandoffClaim) -> Result<ApplyResult, ApplyError> {
+        self.update_check(claim, Settlement::Complete).await
+    }
+
+    pub async fn reschedule_handoff(
+        &self,
+        claim: &HandoffClaim,
+        step: Duration,
+        horizon: Duration,
+    ) -> Result<ApplyResult, ApplyError> {
+        if !at_least_millisecond(step) || !at_least_millisecond(horizon) {
+            return Err(ApplyError::of(
+                ApplyOutcome::Conflict,
+                StoreError::Invalid(
+                    "handoff_reschedule: step and horizon must be at least 1ms".to_owned(),
+                ),
+            ));
+        }
+        self.update_check(
+            claim,
+            Settlement::Reschedule {
+                step: millis(step),
+                horizon: millis(horizon),
+            },
+        )
+        .await
     }
 
     pub async fn settle_handoff(
@@ -539,14 +618,13 @@ impl Store {
             return conflict(error);
         }
         let error = format!("{}: {}", reason.code, reason.detail);
-        let settlement = Settlement {
-            claim,
+        let settlement = Settlement::Failure {
             failure,
             error: &error,
         };
         let mut prior = None;
         for attempt in 0..=super::super::apply::RETRY_LIMIT {
-            let unsettled = match self.settle_tx(&settlement).await {
+            let unsettled = match self.settle_tx(claim, settlement).await {
                 Ok(settled) => return settled_result(settled, prior),
                 Err(Lost {
                     error,
@@ -557,7 +635,10 @@ impl Store {
                     settled: None,
                 }) => return Err(ApplyError::of(miss_outcome(&error), error)),
             };
-            match self.settle_unknown(&settlement, unsettled, attempt).await {
+            match self
+                .settle_unknown(claim, failure, unsettled, attempt)
+                .await
+            {
                 Unknown::Retry => prior = Some(CommitAdjudication::ConfirmedPre),
                 Unknown::Done(done) => return done,
             }
@@ -570,11 +651,11 @@ impl Store {
 
     async fn settle_unknown(
         &self,
-        settlement: &Settlement<'_>,
+        claim: &HandoffClaim,
+        failure: HandoffFailure,
         (error, settled): (StoreError, Settled),
         attempt: usize,
     ) -> Unknown {
-        let claim = settlement.claim;
         let failed = |outcome, commit, error| {
             Unknown::Done(Err(ApplyError {
                 result: ApplyResult::new(outcome, [], &[]).committed(Some(commit)),
@@ -606,7 +687,7 @@ impl Store {
                 error,
             );
         }
-        if confirms(settlement.failure, &settled, &state, claim) {
+        if confirms(failure, &settled, &state, claim) {
             return Unknown::Done(settled_result(
                 settled,
                 Some(CommitAdjudication::ConfirmedPost),
@@ -626,11 +707,6 @@ impl Store {
         failure: HandoffFailure,
         closed_by_fence: bool,
     ) -> Result<ApplyResult, ApplyError> {
-        let settlement = Settlement {
-            claim,
-            failure,
-            error: "commit unknown test",
-        };
         let settled = if closed_by_fence {
             Settled::Closed(FenceMiss {
                 action: failure.action(),
@@ -643,7 +719,8 @@ impl Store {
         };
         match self
             .settle_unknown(
-                &settlement,
+                claim,
+                failure,
                 (
                     StoreError::Invalid("simulated commit unknown".to_owned()),
                     settled,

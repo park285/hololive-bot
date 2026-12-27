@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use hololive_alarm_youtube::keys::{self, Category};
-use hololive_alarm_youtube::kv::Kv;
+use hololive_alarm_core::keys::{self, Category};
+use hololive_alarm_core::kv::Kv;
 use time::{Duration, OffsetDateTime};
 
 use super::{Dedup, Outstanding, Subject, format_scheduled};

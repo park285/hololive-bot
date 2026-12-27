@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use hololive_shared::kakaobot;
 use hololive_store::iris::{Outcome, SendError};
+use hololive_store::kakaosender;
 use iris_client::Error as IrisError;
 use thiserror::Error;
 
@@ -128,7 +129,7 @@ fn known_unsent(error: &SendError) -> bool {
         SendError::NotQueued | SendError::NoRequestId => false,
         SendError::Kakao(error) => {
             !error.outcome_unknown()
-                && !matches!(error, kakaobot::SendError::Incomplete(receipt) if receipt.sent > 0)
+                && !matches!(error, kakaosender::SendError::Incomplete(receipt) if receipt.sent > 0)
         }
         SendError::Iris(error) => {
             error.is_not_sent()
@@ -151,7 +152,7 @@ fn retry_after(error: &IrisError, metrics: &Metrics) -> Duration {
     hinted
 }
 
-fn kakao(error: &kakaobot::SendError, metrics: &Metrics) -> Verdict {
+fn kakao(error: &kakaosender::SendError, metrics: &Metrics) -> Verdict {
     if error.outcome_unknown() {
         metrics.outcome_unknown(UNKNOWN_TRANSPORT);
         Verdict::Unknown

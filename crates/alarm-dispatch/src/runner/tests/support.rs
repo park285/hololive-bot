@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_alarm_core::config::AlarmDispatchPolicy;
+use hololive_alarm_core::kv::memory::MemoryKv;
 use hololive_alarm_core::ledger::{Delivery, Store};
 use hololive_alarm_core::payload::{Broadcast, Channel, DeliveryContext, Event, Stream};
-use hololive_alarm_youtube::kv::memory::MemoryKv;
 use hololive_db::postgres::{Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_store::iris::Sender;
@@ -22,6 +22,11 @@ pub(super) const CHANNEL: &str = "UCrunnerChannel0000001";
 pub(super) const CLAIM_KEY: &str = "notified:claim:runner-test";
 const ROW: Statement = Statement::asset(
     "SELECT status, attempt_count, last_error_code FROM alarm_dispatch_deliveries ORDER BY id LIMIT 1",
+);
+const PINNED_REPLY: Statement = Statement::asset(
+    "SELECT jsonb_build_object('clientRequestId', client_request_id, 'room', room_id,
+                               'type', request_route, 'data', request_body)
+     FROM alarm_dispatch_send_units",
 );
 
 pub(super) fn policy() -> AlarmDispatchPolicy {
@@ -112,6 +117,18 @@ impl Fixture {
             .query_one(&Statement::asset(sql), &[])
             .await
             .unwrap_or_else(|error| panic!("admin query {sql}: {error}"))
+            .get(0)
+    }
+
+    pub(super) async fn pinned_reply(&self) -> serde_json::Value {
+        self.db
+            .pool()
+            .acquire()
+            .await
+            .expect("admin lease")
+            .query_one(&PINNED_REPLY, &[])
+            .await
+            .expect("one pinned send unit")
             .get(0)
     }
 

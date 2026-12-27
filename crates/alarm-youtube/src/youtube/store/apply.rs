@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
 
-use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{self, Querier, Row, Statement};
 use thiserror::Error;
 
 use super::{Delivery, Store, StoreError, column, millis, sorted_unique, truncated};
@@ -10,6 +10,8 @@ use crate::youtube::lifecycle::{Due, Rule};
 
 const APPLY_ROWS: Statement =
     Statement::asset(include_str!("../queries/transition_apply_rows.sql"));
+const WAIT_WRITER: Statement =
+    Statement::asset(include_str!("../queries/transition_wait_writer.sql"));
 const READ_ROWS: Statement = Statement::asset(include_str!("../queries/transition_read_rows.sql"));
 pub(super) const RETRY_LIMIT: usize = 1;
 
@@ -312,17 +314,20 @@ pub(super) async fn apply_rows(
     })
 }
 
-pub(super) async fn read_rows(
-    querier: &impl Querier,
-    ids: &[i64],
-) -> Result<Vec<Delivery>, StoreError> {
-    let ids = sorted_unique(ids.iter().copied());
-    querier
-        .query(&READ_ROWS, &[&ids])
-        .await?
-        .iter()
-        .map(Delivery::decode)
-        .collect()
+pub(super) async fn readback_until<T>(
+    deadline: Instant,
+    read: impl Future<Output = Result<T, StoreError>>,
+) -> Result<T, StoreError> {
+    let deadline = tokio::time::Instant::from_std(deadline);
+    let result = tokio::time::timeout_at(deadline, read)
+        .await
+        .map_err(|_| postgres::Error::DeadlineExceeded)?;
+    if tokio::time::Instant::now() >= deadline
+        && matches!(result, Ok(_) | Err(StoreError::Atomicity { .. }))
+    {
+        return Err(postgres::Error::DeadlineExceeded.into());
+    }
+    result
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -465,21 +470,30 @@ impl Store {
         &self,
         transitions: &[Transition],
         deadline: Option<Instant>,
+        commit_unknown: bool,
     ) -> Result<Envelope, StoreError> {
-        let ids: Vec<i64> = transitions
-            .iter()
-            .map(|transition| transition.before.id)
-            .collect();
         let lease = match deadline {
             Some(deadline) => self.settlement_lease_until(deadline).await?,
             None => self.lease().await?,
         };
-        let actual = read_rows(&lease, &ids).await?;
-        Ok(if actual.len() == ids.len() {
-            classify(transitions, &actual)
-        } else {
-            Envelope::Missing
-        })
+        if commit_unknown
+            && lease
+                .query_opt(&WAIT_WRITER, &[&transitions[0].before.id])
+                .await?
+                .is_none()
+        {
+            return Ok(Envelope::Missing);
+        }
+        let ids: Vec<i64> = transitions.iter().map(|t| t.before.id).collect();
+        let rows = lease.query(&READ_ROWS, &[&ids]).await?;
+        if rows.len() != transitions.len() {
+            return Ok(Envelope::Missing);
+        }
+        let actual = rows
+            .iter()
+            .map(Delivery::decode)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(classify(transitions, &actual))
     }
 
     async fn adjudicate(
@@ -497,11 +511,16 @@ impl Store {
         if transitions.is_empty() {
             return attempt.failed(ApplyOutcome::Indeterminate, None, error);
         }
-        if let Ok(envelope) = self.envelope(transitions, attempt.deadline).await {
+        let commit_unknown = matches!(error, StoreError::Commit(_));
+        let read = self.envelope(transitions, attempt.deadline, commit_unknown);
+        let envelope = match attempt.deadline {
+            Some(deadline) => readback_until(deadline, read).await,
+            None => read.await,
+        };
+        if let Ok(envelope) = envelope {
             return attempt.verdict(envelope, transitions, error);
         }
-        let commit =
-            matches!(error, StoreError::Commit(_)).then_some(CommitAdjudication::Indeterminate);
+        let commit = commit_unknown.then_some(CommitAdjudication::Indeterminate);
         attempt.failed(ApplyOutcome::Indeterminate, commit, error)
     }
 }

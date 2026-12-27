@@ -2,7 +2,7 @@ mod collection;
 pub mod config;
 pub mod error;
 mod metrics;
-pub mod roster;
+mod roster;
 mod store;
 mod supervisor;
 

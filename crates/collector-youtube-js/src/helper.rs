@@ -7,7 +7,6 @@ use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use hololive_collector_core::collecterr::{CollectError, configuration};
@@ -20,7 +19,7 @@ use rustix::process::Signal;
 use thiserror::Error;
 use tokio::process::Command;
 use tokio::sync::{Mutex, OnceCell};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout_at};
 
 use super::PROTOCOL_VERSION;
 use super::config::{Config, Resolved, helper_env};
@@ -45,13 +44,23 @@ fn runtime(base: &Path) -> Result<RuntimeDir, CollectError> {
     })
 }
 
+fn startup_deadline_error() -> CollectError {
+    CollectError::new(
+        CollectionErrorCode::CollectionTimeout,
+        FailureClass::Timeout,
+        "startup deadline elapsed",
+    )
+}
+
 fn spawn(
     resolved: &Resolved,
     socket: &Path,
     extra: &[&str],
     env: Vec<(OsString, OsString)>,
+    deadline: Instant,
 ) -> Result<Process, CollectError> {
-    let child = Command::new(&resolved.node)
+    let mut command = Command::new(&resolved.node);
+    command
         .arg(format!("--max-old-space-size={MAX_OLD_SPACE_MIB}"))
         .arg(&resolved.script)
         .arg("--socket")
@@ -65,11 +74,13 @@ fn spawn(
         .stdin(Stdio::null())
         .stdout(io::stderr())
         .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| {
-            CollectError::unclassified(format!("start youtube.js helper process: {error}"))
-        })?;
+        .kill_on_drop(true);
+    if Instant::now() >= deadline {
+        return Err(startup_deadline_error());
+    }
+    let child = command.spawn().map_err(|error| {
+        CollectError::unclassified(format!("start youtube.js helper process: {error}"))
+    })?;
     Process::watch(child).map_err(|error| {
         CollectError::unclassified(format!("watch youtube.js helper process: {error}"))
     })
@@ -106,7 +117,10 @@ impl CloseError {
     fn display_text(&self) -> String {
         let mut text = self.failures.join("; ");
         if self.cleanup_timed_out {
-            text.push_str("; CLEANUP_TIMED_OUT");
+            if !text.is_empty() {
+                text.push_str("; ");
+            }
+            text.push_str("CLEANUP_TIMED_OUT");
         }
         text
     }
@@ -121,6 +135,10 @@ pub struct StartError {
 }
 
 impl StartError {
+    pub fn into_parts(self) -> (CollectError, Option<CloseError>) {
+        (self.error, self.cleanup)
+    }
+
     pub const fn error(&self) -> &CollectError {
         &self.error
     }
@@ -156,7 +174,6 @@ pub struct Helper {
     socket: HelperSocket,
     max_inflight: u16,
     shutdown_timeout: Duration,
-    forced_kills: AtomicU32,
     closed: OnceCell<Result<(), CloseError>>,
     proof: Mutex<Option<ProofRead>>,
 }
@@ -168,52 +185,76 @@ struct ProofRead {
 }
 
 impl Helper {
-    pub async fn start(config: &Config) -> Result<(Self, Rpc), StartError> {
-        Self::launch(config, &[]).await
+    pub async fn start_before(
+        config: &Config,
+        deadline: Instant,
+    ) -> Result<(Self, Rpc), StartError> {
+        Self::launch(config, &[], deadline).await
     }
 
-    async fn launch(config: &Config, extra: &[&str]) -> Result<(Self, Rpc), StartError> {
+    async fn launch(
+        config: &Config,
+        extra: &[&str],
+        deadline: Instant,
+    ) -> Result<(Self, Rpc), StartError> {
+        if Instant::now() >= deadline {
+            return Err(startup_deadline_error().into());
+        }
         let resolved = config.resolve()?;
         let runtime = runtime(&resolved.base)?;
         let socket = runtime.socket();
-        let process = spawn(&resolved, &socket, extra, helper_env(std::env::vars_os()))?;
+        let process = spawn(
+            &resolved,
+            &socket,
+            extra,
+            helper_env(std::env::vars_os()),
+            deadline,
+        )?;
         let helper = Self {
             process,
             runtime,
             socket: HelperSocket::new(&socket, resolved.request_timeout, resolved.health_timeout),
             max_inflight: resolved.limits.max_inflight,
             shutdown_timeout: resolved.shutdown_timeout,
-            forced_kills: AtomicU32::new(0),
             closed: OnceCell::new(),
             proof: Mutex::new(None),
         };
-        let ready = timeout(resolved.startup_timeout, helper.ready(&socket, &resolved)).await;
-        let error = match ready {
-            Ok(Ok(())) => {
-                let rpc = helper
-                    .socket
-                    .rpc(resolved.limiter, resolved.limits.response_body_bytes);
-                return Ok((helper, rpc));
-            }
-            Ok(Err(error)) => error,
-            Err(_) => CollectError::new(
+        if let Err(error) = helper.wait_ready(&socket, &resolved, deadline).await {
+            let cleanup = helper.close_by(deadline, !helper.exited()).await.err();
+            return Err(StartError { error, cleanup });
+        }
+        let rpc = helper
+            .socket
+            .rpc(resolved.limiter, resolved.limits.response_body_bytes);
+        Ok((helper, rpc))
+    }
+
+    async fn wait_ready(
+        &self,
+        socket: &Path,
+        resolved: &Resolved,
+        deadline: Instant,
+    ) -> Result<(), CollectError> {
+        let started = Instant::now();
+        if started >= deadline {
+            return Err(startup_deadline_error());
+        }
+        let end = started
+            .checked_add(resolved.startup_timeout)
+            .map_or(deadline, |local| local.min(deadline));
+        match timeout_at(end, self.ready(socket, resolved)).await {
+            Ok(Err(error)) => Err(error),
+            Ok(Ok(())) if Instant::now() < end => Ok(()),
+            _ if end == deadline => Err(startup_deadline_error()),
+            _ => Err(CollectError::new(
                 CollectionErrorCode::CollectionTimeout,
                 FailureClass::Timeout,
                 format!(
                     "youtube.js helper startup exceeded {:?}",
                     resolved.startup_timeout
                 ),
-            ),
-        };
-        let reported = helper.exited();
-        let cleanup = helper
-            .closed
-            .get_or_init(|| helper.shutdown(helper.shutdown_timeout, !reported))
-            .await;
-        Err(StartError {
-            error,
-            cleanup: cleanup.clone().err(),
-        })
+            )),
+        }
     }
 
     async fn ready(&self, socket: &Path, resolved: &Resolved) -> Result<(), CollectError> {
@@ -285,38 +326,50 @@ impl Helper {
     }
 
     pub fn forced_kills(&self) -> u32 {
-        self.forced_kills.load(Ordering::Relaxed)
-    }
-
-    pub async fn close(&self) -> Result<(), CloseError> {
-        self.close_within(self.shutdown_timeout).await
+        u32::from(self.process.forced())
     }
 
     pub async fn close_before(&self, deadline: Instant) -> Result<(), CloseError> {
-        self.close_within(grace_before(deadline, self.shutdown_timeout))
-            .await
+        self.close_by(deadline, true).await
     }
 
-    async fn close_within(&self, grace: Duration) -> Result<(), CloseError> {
-        self.closed
-            .get_or_init(|| self.shutdown(grace, true))
-            .await
-            .clone()
+    async fn close_by(&self, deadline: Instant, report_exit: bool) -> Result<(), CloseError> {
+        let close = self.closed.get_or_init(|| {
+            self.shutdown(grace_before(deadline, self.shutdown_timeout), report_exit)
+        });
+        if Instant::now() < deadline
+            && let Ok(result) = timeout_at(deadline, close).await
+            && Instant::now() < deadline
+        {
+            return result.clone();
+        }
+        let mut error = self
+            .closed
+            .get()
+            .and_then(|result| result.as_ref().err())
+            .cloned()
+            .unwrap_or_else(|| CloseError {
+                failures: self.signal_failures(),
+                cleanup_timed_out: false,
+            });
+        error.cleanup_timed_out = true;
+        Err(error)
+    }
+
+    fn signal_failures(&self) -> Vec<String> {
+        self.process
+            .signal_failures()
+            .map(|errno| format!("stop youtube.js helper: {errno}"))
+            .collect()
     }
 
     async fn shutdown(&self, grace: Duration, report_exit: bool) -> Result<(), CloseError> {
         let stopped = self.process.stop(grace).await;
         let mut error = CloseError {
-            failures: stopped
-                .signal_failures
-                .iter()
-                .map(|errno| format!("stop youtube.js helper: {errno}"))
-                .collect(),
+            failures: self.signal_failures(),
             cleanup_timed_out: stopped.reap_timed_out,
         };
-        if stopped.forced {
-            self.forced_kills.fetch_add(1, Ordering::Relaxed);
-        } else {
+        if !stopped.forced {
             error
                 .failures
                 .extend(failure(&self.process).filter(|_| report_exit));

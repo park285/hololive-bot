@@ -13,7 +13,7 @@ use hololive_process::goflag::{self, FlagError, Kind};
 use hololive_shared::entrypoint;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::health::Health;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::Instant;
 
 use super::VERSION;
 use crate::config::RuntimeConfig;
@@ -214,12 +214,24 @@ async fn build(
         deadline,
         retry: infra::DATABASE_RETRY,
     };
-    timeout_at(deadline, app::build(config, env, health, &wait))
-        .await
-        .unwrap_or_else(|_| {
-            Err(Failure::new(format!(
-                "collector runtime build exceeded the {} startup timeout",
-                duration::format(startup.timeout)
-            )))
-        })
+    let result = app::build(config, env, health, &wait).await;
+    finish_build(result, deadline, startup.timeout).await
+}
+
+async fn finish_build(
+    result: Result<Runtime, Failure>,
+    deadline: Instant,
+    timeout: Duration,
+) -> Result<Runtime, Failure> {
+    if Instant::now() < deadline {
+        return result;
+    }
+    let elapsed = format!(
+        "collector runtime build exceeded the {} startup timeout",
+        duration::format(timeout)
+    );
+    match result {
+        Ok(runtime) => Err(runtime.abandon(Failure::new(elapsed), deadline).await),
+        Err(error) => Err(error.with_note(elapsed)),
+    }
 }

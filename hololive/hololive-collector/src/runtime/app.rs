@@ -77,21 +77,23 @@ pub async fn build(
     let infra = Infrastructure::open(config, env, wait)
         .await
         .context("init infrastructure")?;
-    match assemble(config, &infra) {
-        Ok((scheduler, served)) => {
-            let collection = Collection {
-                infra,
-                scheduler,
-                instance_id: config.collector.instance_id.clone(),
-            };
-            serve(config, health, served, Some(collection))
+    let assembled = assemble(config, &infra).and_then(|(scheduler, served)| {
+        let runtime = serve(config, health, served)?;
+        if Instant::now() >= wait.deadline {
+            return Err(Failure::new("collector startup deadline exceeded"));
         }
-        Err(error) => {
-            let cleanup = infra.close(wait.deadline).await.err();
-            Err(Failure::join(std::iter::once(error).chain(cleanup))
-                .unwrap_or_else(|| Failure::new("build collector runtime")))
-        }
-    }
+        Ok((scheduler, runtime))
+    });
+    let (scheduler, mut runtime) = match assembled {
+        Ok(ready) => ready,
+        Err(error) => return Err(infra.abandon(error, wait.deadline).await),
+    };
+    runtime.collection = Some(Arc::new(Collection {
+        infra,
+        scheduler,
+        instance_id: config.collector.instance_id.clone(),
+    }));
+    Ok(runtime)
 }
 
 fn disabled(config: &RuntimeConfig, health: Arc<Health>) -> Result<Runtime, Failure> {
@@ -110,7 +112,7 @@ fn disabled(config: &RuntimeConfig, health: Arc<Health>) -> Result<Runtime, Fail
         sources: Sources::default(),
         workers: built,
     };
-    serve(config, health, served, None)
+    serve(config, health, served)
 }
 
 struct Served {
@@ -288,12 +290,7 @@ fn runners(
     ]
 }
 
-fn serve(
-    config: &RuntimeConfig,
-    health: Arc<Health>,
-    served: Served,
-    collection: Option<Collection>,
-) -> Result<Runtime, Failure> {
+fn serve(config: &RuntimeConfig, health: Arc<Health>, served: Served) -> Result<Runtime, Failure> {
     let registry = Arc::new(served.workers.registry);
     let metrics: Metrics = Sources {
         workers: Some(registry),
@@ -314,7 +311,7 @@ fn serve(
     Ok(Runtime {
         bound,
         checker: served.workers.checker,
-        collection: collection.map(Arc::new),
+        collection: None,
     })
 }
 
@@ -325,6 +322,14 @@ type Stop = Box<dyn FnOnce(Instant) -> Stopping + Send>;
 type RuntimeOptions = Options<Start, fn(&'static str), Stop>;
 
 impl Runtime {
+    pub(crate) async fn abandon(self, cause: Failure, deadline: Instant) -> Failure {
+        drop(self.bound);
+        match self.collection {
+            Some(collection) => collection.infra.abandon(cause, deadline).await,
+            None => cause,
+        }
+    }
+
     pub fn metrics_addr(&self) -> Option<std::net::SocketAddr> {
         self.bound.metrics_addr()
     }

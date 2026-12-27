@@ -24,8 +24,8 @@ const MAX_BACKLOG_FINALIZATIONS: i32 = 2000;
 const POSTGRES_EPOCH_SECONDS: u64 = 946_684_800;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Roster {
-    pub time_finalization_backlog_batch_size: i32,
+pub(super) struct Roster {
+    pub(super) time_finalization_backlog_batch_size: i32,
 }
 
 fn query(action: &'static str) -> impl Fn(postgres::Error) -> Error {

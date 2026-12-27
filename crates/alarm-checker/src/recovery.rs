@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::{self, Candidate, CandidateOutcome, Notification};
-use hololive_alarm_youtube::kv::{Hashes, Kv};
 use time::OffsetDateTime;
 
 use super::scan::{Shared, Streams};

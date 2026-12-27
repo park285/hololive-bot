@@ -1,3 +1,4 @@
+mod build;
 mod endpoint;
 
 use std::time::Duration;

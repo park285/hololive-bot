@@ -1,49 +1,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use hololive_alarm_core::ledger::{Checks, Reason};
 use thiserror::Error;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Reason {
-    Missing,
-    StatusChanged,
-    OwnerChanged,
-    VersionChanged,
-    LeaseExpired,
-    MemberTerminal,
-    MembershipChanged,
-    RequestChanged,
-    PeerMissed,
-}
-
-impl Reason {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Missing => "missing",
-            Self::StatusChanged => "status_changed",
-            Self::OwnerChanged => "owner_changed",
-            Self::VersionChanged => "version_changed",
-            Self::LeaseExpired => "lease_expired",
-            Self::MemberTerminal => "member_terminal",
-            Self::MembershipChanged => "membership_changed",
-            Self::RequestChanged => "request_changed",
-            Self::PeerMissed => "peer_missed",
-        }
-    }
-
-    pub const fn ownership_held(self) -> bool {
-        matches!(
-            self,
-            Self::MemberTerminal
-                | Self::MembershipChanged
-                | Self::RequestChanged
-                | Self::PeerMissed
-        )
-    }
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[expect(
@@ -65,23 +27,16 @@ pub struct Observation {
 
 impl Observation {
     const fn reason(&self) -> Reason {
-        if !self.status_matches {
-            Reason::StatusChanged
-        } else if !self.owner_matches {
-            Reason::OwnerChanged
-        } else if !self.version_matches {
-            Reason::VersionChanged
-        } else if !self.lease_valid {
-            Reason::LeaseExpired
-        } else if !self.members_non_terminal {
-            Reason::MemberTerminal
-        } else if !self.membership_matches {
-            Reason::MembershipChanged
-        } else if !self.request_matches {
-            Reason::RequestChanged
-        } else {
-            Reason::PeerMissed
+        Checks {
+            status: self.status_matches,
+            owner: self.owner_matches,
+            version: self.version_matches,
+            lease: self.lease_valid,
+            membership: self.membership_matches,
+            members_live: self.members_non_terminal,
+            request: self.request_matches,
         }
+        .reason()
     }
 }
 

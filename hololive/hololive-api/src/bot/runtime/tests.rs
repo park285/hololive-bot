@@ -1108,14 +1108,124 @@ async fn stage_official_pushes(state: &DurableState<FakeBot, FakeIris>, rooms: &
 }
 
 #[tokio::test]
+async fn empty_official_receipts_neither_confirm_nor_retry_callbacks_and_pushes() {
+    let receipt = kakaotalk_bot::wire::decode_send_response(
+        StatusCode::OK,
+        br#"{"totalCount":0,"sendCount":0,"errorCount":0}"#,
+    )
+    .expect("valid empty receipt");
+    assert_official_settlements(
+        DeliveryOutcome::from_receipt(receipt),
+        "dead",
+        true,
+        "delivered nothing sent=0 total=0",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn partial_official_receipts_keep_provider_counts_without_replaying() {
+    let receipt = kakaotalk_bot::wire::decode_send_response(
+        StatusCode::OK,
+        br#"{"totalCount":3,"sendCount":1,"errorCount":2}"#,
+    )
+    .expect("partial receipt");
+    assert_official_settlements(
+        DeliveryOutcome::from_receipt(receipt),
+        "dead",
+        true,
+        "partially delivered sent=1 total=3",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn inconsistent_official_receipts_preserve_callbacks_and_pushes_for_review() {
+    let error = kakaotalk_bot::wire::decode_send_response(
+        StatusCode::OK,
+        br#"{"totalCount":1,"sendCount":0,"errorCount":0}"#,
+    )
+    .expect_err("inconsistent counts");
+    let kakaotalk_bot::wire::DecodeError::OutcomeUnknown(unknown) = error else {
+        panic!("unexpected rejection: {error}");
+    };
+    assert_official_settlements(
+        DeliveryOutcome::OutcomeUnknown(unknown),
+        "manual_review",
+        false,
+        "outcome unknown:",
+    )
+    .await;
+}
+
+async fn assert_official_settlements(
+    outcome: DeliveryOutcome,
+    status: &str,
+    payload_cleared: bool,
+    diagnostic: &str,
+) {
+    let (_dir, store) = open_store().await;
+    let mock = MockSender::new();
+    mock.push_callback_outcome(outcome.clone());
+    mock.push_send_outcome(outcome);
+    let state = official_state(&store, &mock);
+    stage_official_rows(
+        &state,
+        &[("message:kakao:1", "kakao:group-1", "cb-token-0001")],
+    )
+    .await;
+    stage_official_pushes(&state, &["kakao:group-2"]).await;
+
+    let stop = CancellationToken::new();
+    let wake = &state.wakeups.outbox;
+    assert!(process_next_outbox(&state, &stop, wake).await);
+    assert!(process_next_outbox(&state, &stop, wake).await);
+    assert!(!process_next_outbox(&state, &stop, wake).await);
+    assert_eq!(mock.recorded_callbacks().len(), 1);
+    assert_eq!(mock.recorded_sends().len(), 1);
+    assert_official_rows(&store, status, payload_cleared, diagnostic).await;
+    store.close().await.expect("close");
+}
+
+async fn assert_official_rows(
+    store: &Store,
+    status: &str,
+    payload_cleared: bool,
+    diagnostic: &str,
+) {
+    for (id, route) in [
+        ("message:kakao:1", "callback"),
+        ("message:schedule-notice:1:kakao:group-2", "push"),
+    ] {
+        let (actual, cleared, error): (String, bool, String) = fixture::read(store, move |conn| {
+            conn.query_row(
+                "SELECT status, payload IS NULL, last_error FROM bot_reply_outbox WHERE message_id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+        })
+        .await
+        .expect("official settlement");
+        assert_eq!(actual, status, "{id}");
+        assert_eq!(cleared, payload_cleared, "{id}");
+        assert!(
+            error.starts_with(&format!("kakao {route} {diagnostic}")),
+            "{id}: {error}"
+        );
+        assert!(!error.contains("cb-token-0001"));
+    }
+}
+
+#[tokio::test]
 async fn official_outbox_pushes_staged_notices_to_their_group() {
     let (_dir, store) = open_store().await;
     let mock = MockSender::new();
-    mock.push_send_outcome(DeliveryOutcome::AllSent(SendReceipt {
-        total: 1,
-        sent: 1,
-        failed: 0,
-    }));
+    let receipt = kakaotalk_bot::wire::decode_send_response(
+        StatusCode::OK,
+        br#"{"totalCount":2,"sendCount":2,"errorCount":0}"#,
+    )
+    .expect("complete push receipt");
+    mock.push_send_outcome(DeliveryOutcome::from_receipt(receipt));
     mock.push_send_outcome(DeliveryOutcome::NotSent {
         detail: "connect refused".to_owned(),
     });

@@ -64,7 +64,7 @@ pub async fn persist(
 fn evidence(observation: &Observation) -> Result<Evidence, Error> {
     let payload: ScheduleSnapshotV1 = decode(observation, "decode schedule payload")?;
     let provider = observation.provider();
-    let items = payload
+    let items: Vec<Item> = payload
         .items
         .into_iter()
         .map(|item| Item {

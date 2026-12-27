@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use hololive_alarm_core::kv::Kv;
 use hololive_shared::privacylog::identifier_token;
 use hololive_store::kakaoroom::RoomLister;
 
 use super::Task;
-use crate::kv::Kv;
 use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode, Sent};
 use crate::youtube::engine::classify::{SendFailure, SendState, Verdict};

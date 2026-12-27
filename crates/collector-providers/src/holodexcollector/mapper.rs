@@ -94,7 +94,7 @@ fn parse_row(raw: &RawValue) -> Option<LiveRow> {
         wire.channel_id.trim().to_owned(),
         channel.id.trim().to_owned(),
     )?;
-    let mentions = wire
+    let mentions: BTreeSet<String> = wire
         .mentions
         .into_iter()
         .flatten()
@@ -206,7 +206,7 @@ pub fn photo_payload(
 }
 
 pub fn schedule_payload(rows: &[LiveRow], allowed: &BTreeSet<&str>) -> ScheduleSnapshotV1 {
-    let items = rows
+    let items: Vec<ScheduleItemV1> = rows
         .iter()
         .filter(|row| allowed.contains(row.channel_id.as_str()))
         .filter_map(|row| schedule_item(row, allowed))

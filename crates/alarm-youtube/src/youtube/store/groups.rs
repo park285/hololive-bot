@@ -249,9 +249,8 @@ impl Store {
         &self,
         querier: &impl Querier,
         requested: &[Requested],
-    ) -> Result<Vec<Member>, StoreError> {
-        let rows = self.group_query(querier, &GROUP_ROWS, requested).await?;
-        rows.iter().map(Member::decode).collect()
+    ) -> Result<Vec<Row>, StoreError> {
+        self.group_query(querier, &GROUP_ROWS, requested).await
     }
 
     pub(super) async fn group_parents(
@@ -279,7 +278,11 @@ impl Store {
             ));
         }
         let keys = unique_keys(requested);
-        let members = self.snapshots(rows, scope.current, &keys)?;
+        let members = rows
+            .iter()
+            .map(Member::decode)
+            .collect::<Result<Vec<Member>, _>>()?;
+        let members = self.snapshots(members, scope.current, &keys)?;
         if let Some(fence) = scope.fence {
             let loaded: Vec<Member> = members.rows.values().cloned().collect();
             claim_fence(fence.action, fence.claimed, &loaded)?;

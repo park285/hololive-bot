@@ -3,41 +3,16 @@ use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 
-use super::{ApplyError, ApplyOutcome, ApplyResult, Store, StoreError, column, millis};
-use crate::youtube::fence::{self, FenceMiss, Observation};
+use super::{ApplyOutcome, Store, StoreError, column, millis};
+use crate::youtube::fence::{self, Observation};
 
 mod settle;
 
 pub use settle::{HandoffFailure, HandoffReason};
 
 const CLAIM_DUE: Statement = Statement::asset(include_str!("../queries/handoff_claim_due.sql"));
-const FENCE_FRAGMENT: &str = "/* fragment:handoff_request_fence */";
-const FENCE: &str = include_str!("../queries/handoff_request_fence.sql");
-
-static COMPLETE: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(|| {
-    super::compose(
-        include_str!("../queries/handoff_complete.sql"),
-        FENCE_FRAGMENT,
-        FENCE,
-    )
-});
-static RESCHEDULE: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(|| {
-    super::compose(
-        include_str!("../queries/handoff_reschedule.sql"),
-        FENCE_FRAGMENT,
-        FENCE,
-    )
-});
-static REQUEST_LOCK: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(|| {
-    super::compose(
-        include_str!("../queries/handoff_request_lock.sql"),
-        FENCE_FRAGMENT,
-        FENCE,
-    )
-});
-
-const COMPLETE_ACTION: &str = "handoff_complete";
-const RESCHEDULE_ACTION: &str = "handoff_reschedule";
+const REQUEST_LOCK: Statement =
+    Statement::asset(include_str!("../queries/handoff_request_lock.sql"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandoffClaim {
@@ -96,116 +71,59 @@ impl HandoffClaim {
         Err(StoreError::Invalid(invalid.to_owned()))
     }
 
-    async fn fence(
+    async fn lock_request(
         &self,
         querier: &impl Querier,
-        statement: &Statement,
-        extra: Option<&Reschedule>,
-    ) -> Result<RequestFence, StoreError> {
-        let base = [
-            &self.base_id as &(dyn hololive_db::postgres::ToSql + Sync),
-            &self.check_token,
-            &self.iris_request_id,
-            &self.generation,
-            &self.message_hash,
-            &self.member_ids,
-            &self.claim_xid,
-        ];
-        let rows = match extra {
-            None => querier.query(statement, &base).await?,
-            Some(more) => {
-                let mut params = base.to_vec();
-                params.extend([
-                    &more.ids as &(dyn hololive_db::postgres::ToSql + Sync),
-                    &more.versions,
-                    &more.step,
-                    &more.horizon,
-                ]);
-                querier.query(statement, &params).await?
+        action: &'static str,
+    ) -> Result<(), StoreError> {
+        let rows = querier
+            .query(
+                &REQUEST_LOCK,
+                &[
+                    &self.base_id,
+                    &self.check_token,
+                    &self.iris_request_id,
+                    &self.generation,
+                    &self.message_hash,
+                    &self.member_ids,
+                    &self.claim_xid,
+                ],
+            )
+            .await?;
+        let (token_matches, request_matches) = match rows.as_slice() {
+            [] => return Ok(fence::check(action, &self.member_ids, &[])?),
+            [row] => (column::<bool>(row, 0)?, column::<bool>(row, 1)?),
+            _ => {
+                return Err(StoreError::Invalid(format!(
+                    "scan handoff fence: {} request rows",
+                    rows.len()
+                )));
             }
         };
-        RequestFence::from_rows(&rows)
-    }
-
-    fn observations(&self, fence: RequestFence) -> Vec<Observation> {
-        if !fence.present {
-            return Vec::new();
+        if token_matches && request_matches {
+            return Ok(());
         }
-        self.member_ids
+        let observed: Vec<Observation> = self
+            .member_ids
             .iter()
             .map(|&id| Observation {
                 id,
                 status: String::new(),
                 status_matches: true,
                 owner_matches: true,
-                version_matches: fence.token_matches,
+                version_matches: token_matches,
                 lease_valid: true,
                 membership_matches: true,
-                members_non_terminal: fence.members_match,
-                request_matches: fence.request_matches,
+                members_non_terminal: true,
+                request_matches,
                 applied: false,
             })
-            .collect()
-    }
-
-    fn claim_miss(&self, action: &'static str, fence: RequestFence) -> Result<(), FenceMiss> {
-        if fence.present && fence.token_matches && fence.request_matches {
-            return Ok(());
-        }
-        let held = RequestFence {
-            members_match: true,
-            ..fence
-        };
-        fence::check(action, &self.member_ids, &self.observations(held))
+            .collect();
+        Ok(fence::check(action, &self.member_ids, &observed)?)
     }
 }
 
-#[derive(Clone, Copy)]
-struct RequestUpdate<'a> {
-    action: &'static str,
-    statement: &'a Statement,
-}
-
-struct Reschedule {
-    ids: Vec<i64>,
-    versions: Vec<i64>,
-    step: i64,
-    horizon: i64,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the request fence query returns four independent predicates"
-)]
-struct RequestFence {
-    present: bool,
-    token_matches: bool,
-    request_matches: bool,
-    members_match: bool,
-    applied: bool,
-}
-
-impl RequestFence {
-    fn from_rows(rows: &[Row]) -> Result<Self, StoreError> {
-        match rows {
-            [] => Ok(Self::default()),
-            [row] => Ok(Self {
-                present: true,
-                token_matches: column(row, 0)?,
-                request_matches: column(row, 1)?,
-                members_match: column(row, 2)?,
-                applied: column(row, 3)?,
-            }),
-            _ => Err(StoreError::Invalid(format!(
-                "scan handoff fence: {} request rows",
-                rows.len()
-            ))),
-        }
-    }
-}
-
-pub(super) fn miss_outcome(error: &StoreError) -> ApplyOutcome {
+fn miss_outcome(error: &StoreError) -> ApplyOutcome {
     match error {
         StoreError::Fence(miss) if miss.only_missing() => ApplyOutcome::Missing,
         StoreError::Fence(_) => ApplyOutcome::Conflict,
@@ -236,89 +154,5 @@ impl Store {
             .iter()
             .map(HandoffClaim::decode)
             .collect()
-    }
-
-    async fn apply_request(
-        &self,
-        update: RequestUpdate<'_>,
-        claim: &HandoffClaim,
-        extra: Option<&Reschedule>,
-    ) -> Result<ApplyResult, ApplyError> {
-        let RequestUpdate { action, statement } = update;
-        let fail = |outcome, error| Err(ApplyError::of(outcome, error));
-        if let Err(error) = claim.validate() {
-            return fail(ApplyOutcome::Conflict, error);
-        }
-        let lease = match self.lease().await {
-            Ok(lease) => lease,
-            Err(error) => return fail(ApplyOutcome::Indeterminate, error),
-        };
-        let fence = match claim.fence(&lease, statement, extra).await {
-            Ok(fence) => fence,
-            Err(error) => return fail(ApplyOutcome::Indeterminate, error),
-        };
-        if let Err(miss) = claim.claim_miss(action, fence) {
-            let error = StoreError::Fence(miss);
-            return fail(miss_outcome(&error), error);
-        }
-        if !fence.members_match {
-            let closed = fence::check(action, &claim.member_ids, &claim.observations(fence))
-                .err()
-                .map_or_else(
-                    || StoreError::Invalid(format!("{action}: members changed")),
-                    StoreError::HandoffClosed,
-                );
-            return fail(ApplyOutcome::Conflict, closed);
-        }
-        if !fence.applied {
-            return fail(
-                ApplyOutcome::Indeterminate,
-                StoreError::Invalid(format!("{action}: fenced request was not updated")),
-            );
-        }
-        Ok(ApplyResult::applied([]))
-    }
-
-    pub async fn complete_handoff(&self, claim: &HandoffClaim) -> Result<ApplyResult, ApplyError> {
-        self.apply_request(
-            RequestUpdate {
-                action: COMPLETE_ACTION,
-                statement: &COMPLETE,
-            },
-            claim,
-            None,
-        )
-        .await
-    }
-
-    pub async fn reschedule_handoff(
-        &self,
-        claim: &HandoffClaim,
-        step: Duration,
-        horizon: Duration,
-    ) -> Result<ApplyResult, ApplyError> {
-        if !at_least_millisecond(step) || !at_least_millisecond(horizon) {
-            return Err(ApplyError::of(
-                ApplyOutcome::Conflict,
-                StoreError::Invalid(format!(
-                    "{RESCHEDULE_ACTION}: step and horizon must be at least 1ms"
-                )),
-            ));
-        }
-        let extra = Reschedule {
-            ids: claim.sent_members.keys().copied().collect(),
-            versions: claim.sent_members.values().copied().collect(),
-            step: millis(step),
-            horizon: millis(horizon),
-        };
-        self.apply_request(
-            RequestUpdate {
-                action: RESCHEDULE_ACTION,
-                statement: &RESCHEDULE,
-            },
-            claim,
-            Some(&extra),
-        )
-        .await
     }
 }

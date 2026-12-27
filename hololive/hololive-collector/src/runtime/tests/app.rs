@@ -57,7 +57,7 @@ fn endpoint(database: &TestDatabase) -> (String, u16) {
     (host, port)
 }
 
-fn postgres(database: &TestDatabase) -> PostgresSettings {
+pub fn postgres(database: &TestDatabase) -> PostgresSettings {
     let config = database.config();
     let (host, port) = endpoint(database);
     PostgresSettings {
@@ -95,7 +95,7 @@ fn write_identity(dir: &Path) -> (String, String) {
     )
 }
 
-fn runtime_config(dir: &Path) -> RuntimeConfig {
+pub fn runtime_config(dir: &Path) -> RuntimeConfig {
     let mut config = production(dir);
     let (cert, key) = write_identity(dir);
     config.server.h3_addr = "127.0.0.1:0".to_owned();
@@ -207,9 +207,12 @@ async fn an_unconfigured_helper_names_the_start_action_once() {
     let mut collector = fixture_config();
     collector.limits.youtubejs_node_path = String::new();
     collector.limits.youtubejs_script_path = String::new();
-    let Err(error) = start_helper(&collector).await else {
+    let Err(error) = start_helper(&collector, Instant::now() + Duration::from_secs(5)).await else {
         panic!("start succeeded without a helper script");
     };
+    assert!(std::error::Error::source(&error).is_some_and(
+        <dyn std::error::Error + 'static>::is::<hololive_collector_core::collecterr::CollectError>
+    ));
     let message = render(&error);
     assert!(
         message.starts_with("start youtube.js helper: "),

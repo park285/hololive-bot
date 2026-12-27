@@ -52,9 +52,15 @@ mod leak {
     }
 
     async fn cycle(config: &Config) {
-        let (helper, _) = Helper::start(config).await.expect("start");
+        let (helper, _) =
+            Helper::start_before(config, tokio::time::Instant::now() + config.startup_timeout)
+                .await
+                .expect("start");
         helper.healthy().await.expect("healthy");
-        helper.close().await.expect("close");
+        helper
+            .close_before(tokio::time::Instant::now() + Duration::from_secs(10))
+            .await
+            .expect("close");
         assert!(helper.exited());
     }
 

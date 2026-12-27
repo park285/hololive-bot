@@ -20,7 +20,7 @@ hololive-render-calendar.workspace = true
 hololive-youtube-observation.workspace = true
 hololive-model.workspace = true
 hololive-db.workspace = true
-hololive-store.workspace = true
+hololive-store = { workspace = true, features = ["sender", "templates"] }
 hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 hololive-http.workspace = true
@@ -34,7 +34,7 @@ hololive-api-shared.workspace = true
 hololive-bot-commands.workspace = true
 hololive-bot-durability.workspace = true
 hololive-process.workspace = true
-hololive-shared.workspace = true
+hololive-shared = { workspace = true, features = ["iris"] }
 hololive-youtube.workspace = true
 iris-client.workspace = true
 kakaoformat.workspace = true
@@ -44,7 +44,7 @@ http.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["formatting"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true
@@ -64,6 +64,7 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "http2", "server"] }
 iris-h3.workspace = true
 tempfile.workspace = true
+time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

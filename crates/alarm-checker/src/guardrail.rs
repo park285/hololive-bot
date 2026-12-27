@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::payload::Stream;
-use hololive_alarm_youtube::kv::{Hashes, Kv};
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
+use tokio::time::Instant;
 
 use super::{GameClient, Helper, HelperError, bootstrap};
 use crate::eventgrade::secret::{self, GameConfig};
@@ -215,18 +216,83 @@ async fn bootstrap_rejects_mismatched_protocol_and_oversized_responses() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn shipped_server_bootstraps_rejects_invalid_requests_and_closes() {
-    let path = std::env::var_os("PATH").expect("PATH is set");
-    let node = std::env::split_paths(&path)
-        .map(|dir| dir.join("node"))
-        .find(|candidate| candidate.is_file())
-        .expect("node is on PATH for the event grade helper tests");
+#[tokio::test]
+async fn expired_startup_does_not_attempt_to_spawn() {
     let dir = TempDir::new().expect("dir");
     let secret = write_secret(dir.path(), VALID, 0o400);
-    let helper = Helper::open(&node, Path::new(SCRIPT), &secret)
+    let missing = dir.path().join("missing-node");
+    let error = Helper::open_before(&missing, Path::new(SCRIPT), &secret, Instant::now())
+        .await
+        .expect_err("expired startup");
+    assert_eq!(error, HelperError::StartupTimeout);
+}
+
+#[tokio::test]
+async fn late_bootstrap_rejects_readiness_but_retains_known_failure() {
+    let deadline = Instant::now();
+    let ready = super::await_ready(std::future::ready(Ok(())), deadline).await;
+    assert_eq!(ready, Err(HelperError::StartupTimeout));
+    let failure = std::future::ready(Err(HelperError::NotReady));
+    assert_eq!(
+        super::await_ready(failure, deadline).await,
+        Err(HelperError::NotReady)
+    );
+}
+
+fn node_path() -> PathBuf {
+    let path = std::env::var_os("PATH").expect("PATH is set");
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("node"))
+        .find(|candidate| candidate.is_file())
+        .expect("node is on PATH for the event grade helper tests")
+}
+
+#[tokio::test]
+async fn expired_cleanup_preserves_startup_failure_without_claiming_exit() {
+    let dir = TempDir::new().expect("dir");
+    let secret = write_secret(dir.path(), VALID, 0o400);
+    let deadline = Instant::now()
+        .checked_add(super::STARTUP_TIMEOUT)
+        .expect("startup deadline");
+    let helper = Helper::open_before(&node_path(), Path::new(SCRIPT), &secret, deadline)
         .await
         .expect("open");
+    let error = helper
+        .abandon(HelperError::ProtocolMismatch, Instant::now())
+        .await;
+    assert_eq!(
+        error,
+        HelperError::Startup {
+            cause: Box::new(HelperError::ProtocolMismatch),
+            cleanup: Box::new(HelperError::Close(vec![
+                "event grade helper startup cleanup timed out".to_owned()
+            ])),
+        }
+    );
+    assert!(!helper.exited());
+    assert_eq!(
+        helper.close_before(Instant::now()).await,
+        Err(HelperError::Close(vec!["CLEANUP_TIMED_OUT".to_owned()]))
+    );
+    helper
+        .close_before(Instant::now() + std::time::Duration::from_secs(10))
+        .await
+        .expect("reap helper");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shipped_server_bootstraps_rejects_invalid_requests_and_closes() {
+    let node = node_path();
+    let dir = TempDir::new().expect("dir");
+    let secret = write_secret(dir.path(), VALID, 0o400);
+    let helper = Helper::open_before(
+        &node,
+        Path::new(SCRIPT),
+        &secret,
+        Instant::now() + super::STARTUP_TIMEOUT,
+    )
+    .await
+    .expect("open");
     let runtime = helper.runtime.path.clone();
     let query = BorderQuery {
         region: "jp".to_owned(),
@@ -243,7 +309,12 @@ async fn shipped_server_bootstraps_rejects_invalid_requests_and_closes() {
             reason: Some("invalid_request".to_owned())
         })
     );
-    assert_eq!(helper.close().await, Ok(()));
+    assert_eq!(
+        helper
+            .close_before(Instant::now() + std::time::Duration::from_secs(10))
+            .await,
+        Ok(())
+    );
     assert!(helper.exited());
     assert!(!runtime.exists());
 }

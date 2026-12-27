@@ -285,7 +285,7 @@ fn row<'a>(
     cursor: Option<&'a RawValue>,
     collection_latency_ms: i64,
 ) -> Result<Row<'a>, Error> {
-    let payload = serde_json::from_str(&observation.payload)
+    let payload: &RawValue = serde_json::from_str(&observation.payload)
         .map_err(|_| Error::invalid(format!("observation {ordinal} payload is not JSON")))?;
     Ok(Row {
         ordinal,

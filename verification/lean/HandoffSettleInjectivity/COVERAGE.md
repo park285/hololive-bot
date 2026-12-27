@@ -4,7 +4,7 @@
 
 ## 대상과 대응
 
-대상: `crates/alarm-youtube/src/youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,complete,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `019_epoch4_handoff_settlement_proof.sql`.
+대상: `crates/alarm-youtube/src/youtube/store/handoff.rs`, `youtube/store/handoff/settle.rs`, `youtube/store/complete.rs`, `youtube/queries/handoff_{admit,request_lock,request_close,request_reissue,reschedule,request_state}.sql`, 마이그레이션 `019_epoch4_handoff_settlement_proof.sql`.
 
 | 코드 계약 | `HandoffSettleInjectivity.lean`의 정리 |
 | --- | --- |
@@ -17,7 +17,11 @@
 
 ## 가정과 제외 범위
 
-- SQL `handoff_{request_close,request_reissue,complete,reschedule}.sql`이 단일 트랜잭션에서 `handoff_settled_action`과 `handoff_settled_claim_xid`를 기록하고 `handoff_admit.sql`이 이를 `NULL`로 초기화한다고 가정한다(실제 PostgreSQL 시험 `settle_unknown_requires_matching_action_and_claim_xid`로 확인).
+- `settle_body`는 요청을 잠그고 발송 구성원과 원장을 확인한다. `handoff_request_close.sql`은 완료에 `complete`, 소유권 불일치에 `closed`, 실패에는 해당 동작을 쓴다. `handoff_request_reissue.sql`은 `reissue`를 쓴다. 모두 같은 트랜잭션에서 선점 XID를 기록한다. `handoff_admit.sql`과 정상 `handoff_reschedule.sql`은 두 표식을 지운다.
+- `closed`는 전이 없이 확인을 끝냈다는 증거다. 같은 선점으로 어떤 호출이 닫았는지는 증명하지 않는다. `check_closed_proof`와 `settle_unknown_requires_matching_action_and_claim_xid`가 실제 PostgreSQL에서 `closed`와 실패 적용을 구별한다. 행 잠금 순서와 발송 소유권 판정은 Lean의 증명 대상이 아니다.
+- `handoff_request_state.sql`은 먼저 쓰던 트랜잭션이 끝나야 요청의 현재 상태를 읽는다. 접수 증거가 필요한 `read_sent`는 원장까지 확인할 때 같은 요청 잠금을 유지한다. `unknown_commit_waits_for_the_original_request_writer_before_reporting_pre_state`와 `sent_confirmation_holds_the_request_until_ledger_readback_finishes`에서 이 전제를 검사한다. 통신 단절 자체를 재현한 시험은 아니다.
+- `transition_apply_rows.sql`은 모든 대상 행을 갱신한 경우에만 커밋 단계로 넘어간다. 커밋 응답이 불명일 때는 `transition_wait_writer.sql`로 그중 한 행의 잠금을 기다린다. 이 문장이 끝나면 잠금을 놓고 `transition_read_rows.sql`의 새 스냅샷으로 전체를 판정한다. 여러 행을 잠근 채 기다리면 일부 행을 먼저 선점한 재활성화 작업과 서로를 기다릴 수 있다.
+- `delivery_readback_does_not_retry_an_unresolved_completion`은 커밋과 롤백을, `delivery_readback_does_not_block_revival_of_the_same_group`은 같은 그룹의 다른 행을 잡은 작업과의 경합을 대조한다. `delivery_readback_cannot_use_the_connection_cancel_grace_as_extra_budget`은 DB 취소 유예가 정산 재조회 기한을 늘리지 않는지 검사한다. 이 순서와 시간 경계는 Rust와 PostgreSQL 시험의 범위이며 Lean에서는 정산 후 요청 행의 투영만 다룬다.
 - 세대는 자연수다. 실제 재발급 SQL은 `generation < 2`에서만 증가하므로 이 경로에서 Rust의 포화 덧셈은 자연수 덧셈과 같다. 비재발급 정산의 세부 내부 전이와 동시 워커 인터리빙, DB에서 읽은 액션 문자열의 파싱은 범위 밖이다.
 - `complete.rs`의 `confirm_sent`는 커밋 불명 뒤 같은 요청·세대, 또는 그 요청에서 재발급된 다음 세대(`iris_request_id`가 없음)에 정산 표식이 있으면 admission이 커밋된 것으로 본다(`settled_after`).
   이 판정은 `admit_clears_confirmation`(admission이 표식을 지움)과 세대가 줄지 않는다는 SQL 성질에 기대며, 세대 단조성 자체는 이 증명이 다루지 않는다.

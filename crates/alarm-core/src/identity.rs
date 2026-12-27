@@ -1,6 +1,5 @@
-use hololive_alarm_youtube::requestid::digest;
 use hololive_shared::hex::hex;
-use hololive_shared::sha256::sha256;
+use hololive_shared::sha256::{Sha256, sha256};
 
 use super::payload::{Broadcast, Event};
 
@@ -15,6 +14,18 @@ const GROUP_PREFIX: &str = "alarm-group-v1:";
 const GROUP_DOMAIN: &str = "alarm-dispatch-group-v1";
 const SEND_UNIT_DOMAIN: &str = "alarm-send-unit-v1";
 const SEND_UNIT_REQUEST_PREFIX: &str = "hololive-alarm:";
+
+#[must_use]
+pub fn digest<'a>(parts: impl IntoIterator<Item = &'a str>) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            hasher.update(&[0_u8]);
+        }
+        hasher.update(part.as_bytes());
+    }
+    hasher.finish()
+}
 
 impl Event {
     pub fn key(&self) -> String {
@@ -67,11 +78,11 @@ impl Event {
                     "prelive"
                 };
                 let minutes = broadcast.minutes_until.to_string();
-                digest(&[GROUP_DOMAIN, room, "notification", "LIVE", phase, &minutes])
+                digest([GROUP_DOMAIN, room, "notification", "LIVE", phase, &minutes])
             }
             Self::Celebration(celebration) => {
                 let member = celebration.member_id.to_string();
-                digest(&[
+                digest([
                     GROUP_DOMAIN,
                     room,
                     "celebration",
@@ -79,10 +90,10 @@ impl Event {
                     &member,
                 ])
             }
-            Self::XSpace(space) => digest(&[GROUP_DOMAIN, room, "x-space", &space.space_id]),
+            Self::XSpace(space) => digest([GROUP_DOMAIN, room, "x-space", &space.space_id]),
             Self::EventGrade(grade) => {
                 let request = grade.request_id.to_string();
-                digest(&[GROUP_DOMAIN, room, "event-grade", &request])
+                digest([GROUP_DOMAIN, room, "event-grade", &request])
             }
         };
         format!("{GROUP_PREFIX}{}", hex(&sum))
@@ -163,11 +174,10 @@ pub fn send_units(deliveries: &[(&str, &str)]) -> Vec<SendUnit> {
         .flat_map(|group| group.chunks(SEND_UNIT_SIZE))
         .map(|members| {
             let group = deliveries[members[0]].0;
-            let parts: Vec<&str> = [SEND_UNIT_DOMAIN, group]
+            let parts = [SEND_UNIT_DOMAIN, group]
                 .into_iter()
-                .chain(members.iter().map(|&member| deliveries[member].1))
-                .collect();
-            let sum = digest(&parts);
+                .chain(members.iter().map(|&member| deliveries[member].1));
+            let sum = digest(parts);
             SendUnit {
                 key: hex(&sum),
                 client_request_id: format!("{SEND_UNIT_REQUEST_PREFIX}{}", hex(&sum[..16])),

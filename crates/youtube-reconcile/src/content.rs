@@ -178,7 +178,7 @@ pub fn reduce_observation(
         .iter()
         .map(|entity| entity.video_id.as_str())
         .collect();
-    let previous = observed
+    let previous: BTreeMap<String, EntityState> = observed
         .iter()
         .filter_map(|&id| state.videos.get_key_value(id))
         .map(|(id, entity)| (id.clone(), entity.clone()))
@@ -353,7 +353,7 @@ impl Session<'_> {
 
     fn decision(mut self) -> Result<Decision, ReduceError> {
         let notifications = self.notifications()?;
-        let tracking = notifications
+        let tracking: Vec<NotificationIntent> = notifications
             .iter()
             .filter(|intent| intent.kind == OutboxKind::NewShort)
             .cloned()

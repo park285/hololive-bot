@@ -39,8 +39,12 @@ fn config(base: &Path) -> Config {
     }
 }
 
+fn test_deadline() -> tokio::time::Instant {
+    tokio::time::Instant::now() + Duration::from_secs(30)
+}
+
 async fn start(base: &Path, mode: &str) -> Result<Helper, super::StartError> {
-    Helper::launch(&config(base), &["--mode", mode])
+    Helper::launch(&config(base), &["--mode", mode], test_deadline())
         .await
         .map(|(helper, _)| helper)
 }
@@ -83,8 +87,14 @@ async fn helpers_get_private_runtime_dirs_and_leave_none_behind() {
     assert_ne!(first.runtime.path, second.runtime.path);
     assert_private(&first);
     assert_private(&second);
-    first.close().await.expect("close first");
-    second.close().await.expect("close second");
+    first
+        .close_before(test_deadline())
+        .await
+        .expect("close first");
+    second
+        .close_before(test_deadline())
+        .await
+        .expect("close second");
     assert_clean(base.path());
     assert!(decoy.exists());
 }
@@ -95,10 +105,19 @@ async fn graceful_close_reaps_without_a_kill() {
     let helper = start(base.path(), "ready").await.expect("start");
     let health = helper.healthy().await.expect("healthy");
     assert_eq!((health.state.as_str(), health.max_inflight), ("READY", 4));
-    helper.close().await.expect("close");
+    helper.close_before(test_deadline()).await.expect("close");
     assert_eq!(helper.forced_kills(), 0);
     assert!(helper.exited());
     assert!(helper.exit_status().expect("status").success());
+    let late = helper
+        .close_before(tokio::time::Instant::now())
+        .await
+        .expect_err("expired");
+    assert!(late.cleanup_timed_out());
+    helper
+        .close_before(test_deadline())
+        .await
+        .expect("cached success");
     assert_clean(base.path());
     let error = helper.healthy().await.expect_err("exited");
     assert_eq!(
@@ -112,10 +131,10 @@ async fn helpers_ignoring_term_are_killed() {
     let base = base();
     let mut config = config(base.path());
     config.shutdown_timeout = Duration::from_millis(200);
-    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"])
+    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"], test_deadline())
         .await
         .expect("start");
-    helper.close().await.expect("close");
+    helper.close_before(test_deadline()).await.expect("close");
     assert_eq!(helper.forced_kills(), 1);
     assert!(helper.exited());
     assert_clean(base.path());
@@ -126,7 +145,7 @@ async fn closing_before_a_deadline_cuts_the_term_grace_short() {
     let base = base();
     let mut config = config(base.path());
     config.shutdown_timeout = Duration::from_secs(30);
-    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"])
+    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"], test_deadline())
         .await
         .expect("start");
     let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
@@ -143,12 +162,21 @@ async fn close_reports_a_failing_exit_status() {
     let helper = start(base.path(), "exit-error-on-term")
         .await
         .expect("start");
-    let error = helper.close().await.expect_err("exit status");
+    let error = helper
+        .close_before(test_deadline())
+        .await
+        .expect_err("exit status");
     assert_eq!(
         helper.exit_status().and_then(|status| status.code()),
         Some(7)
     );
     assert!(!error.cleanup_timed_out());
+    let late = helper
+        .close_before(tokio::time::Instant::now())
+        .await
+        .expect_err("expired");
+    assert!(late.cleanup_timed_out());
+    assert!(late.to_string().contains("exit status: 7"));
     assert_eq!(helper.forced_kills(), 0);
     assert_clean(base.path());
 }
@@ -157,9 +185,60 @@ async fn close_reports_a_failing_exit_status() {
 async fn concurrent_closes_share_one_shutdown() {
     let base = base();
     let helper = start(base.path(), "ready").await.expect("start");
-    let closed = tokio::join!(helper.close(), helper.close(), helper.close());
+    let closed = tokio::join!(
+        helper.close_before(test_deadline()),
+        helper.close_before(test_deadline()),
+        helper.close_before(test_deadline())
+    );
     assert_eq!(closed, (Ok(()), Ok(()), Ok(())));
     assert_eq!(helper.forced_kills(), 0);
+    assert_clean(base.path());
+}
+
+#[tokio::test]
+async fn a_short_waiter_times_out_without_interrupting_shutdown() {
+    let base = base();
+    let mut config = config(base.path());
+    config.shutdown_timeout = Duration::from_millis(500);
+    let (helper, _) = Helper::launch(&config, &["--mode", "ignore-term"], test_deadline())
+        .await
+        .expect("start");
+    let short = async {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(25);
+        let error = helper
+            .close_before(deadline)
+            .await
+            .expect_err("short deadline");
+        assert!(error.cleanup_timed_out());
+        assert!(!helper.exited());
+    };
+    let (closed, ()) = tokio::join!(biased; helper.close_before(test_deadline()), short);
+    closed.expect("original shutdown");
+    assert_eq!(helper.forced_kills(), 1);
+    assert!(helper.exited());
+    assert_clean(base.path());
+}
+
+#[tokio::test]
+async fn a_long_waiter_resumes_reaping_after_the_short_initializer_is_cancelled() {
+    let base = base();
+    let helper = start(base.path(), "ignore-term").await.expect("start");
+    let mut long = std::pin::pin!(helper.close_before(test_deadline()));
+    {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        let mut short = std::pin::pin!(helper.close_before(deadline));
+        tokio::select! {
+            biased;
+            result = &mut short => panic!("unexpected short completion: {result:?}"),
+            result = &mut long => panic!("unexpected long completion: {result:?}"),
+            () = std::future::ready(()) => {}
+        }
+        assert_eq!(helper.forced_kills(), 1);
+        assert!(!helper.exited());
+    }
+    long.await.expect("resume reaping");
+    assert!(helper.exited());
+    assert_eq!(helper.forced_kills(), 1);
     assert_clean(base.path());
 }
 
@@ -179,8 +258,11 @@ async fn startup_failures_clean_up() {
             "collection_internal_invariant",
         ),
     ];
+    let config = config(base.path());
     for (mode, message, code) in cases {
-        let error = start(base.path(), mode).await.expect_err(mode);
+        let error = Helper::launch(&config, &["--mode", mode], test_deadline())
+            .await
+            .expect_err(mode);
         assert!(error.to_string().contains(message), "{mode}: {error}");
         assert_eq!(error.error().code().as_str(), code, "{mode}: {error}");
         assert!(error.cleanup().is_none(), "{mode}: {error}");
@@ -189,12 +271,68 @@ async fn startup_failures_clean_up() {
 }
 
 #[tokio::test]
+async fn expired_startup_deadline_precedes_path_resolution() {
+    let base = base();
+    let mut config = config(base.path());
+    config.node_path = base.path().join("missing");
+    let error = Helper::start_before(&config, tokio::time::Instant::now())
+        .await
+        .expect_err("deadline");
+    assert_eq!(error.error().code().as_str(), "collection_timeout");
+    assert!(error.cleanup().is_none());
+    assert_clean(base.path());
+}
+
+#[tokio::test(start_paused = true)]
+async fn startup_deadline_does_not_claim_cleanup_on_drop() {
+    let base = base();
+    let config = config(base.path());
+    let deadline = tokio::time::Instant::now()
+        .checked_add(Duration::from_millis(5))
+        .expect("deadline");
+    let error = Helper::start_before(&config, deadline)
+        .await
+        .expect_err("deadline before socket poll");
+    assert!(deadline.elapsed() < Duration::from_millis(20));
+    assert!(error.to_string().contains("startup deadline elapsed"));
+    assert_eq!(error.error().code().as_str(), "collection_timeout");
+    assert!(error.cleanup().expect("cleanup").cleanup_timed_out());
+    assert!(error.to_string().ends_with("; cleanup: CLEANUP_TIMED_OUT"));
+    assert_clean(base.path());
+}
+
+#[tokio::test]
+async fn local_startup_timeout_still_leaves_time_for_cleanup() {
+    let base = base();
+    let mut config = config(base.path());
+    config.startup_timeout = Duration::from_millis(1);
+    let deadline = tokio::time::Instant::now()
+        .checked_add(Duration::from_secs(15))
+        .expect("deadline");
+    let error = Helper::start_before(&config, deadline)
+        .await
+        .expect_err("local timeout before socket poll");
+    assert!(
+        error
+            .to_string()
+            .contains("youtube.js helper startup exceeded")
+    );
+    assert_eq!(error.error().code().as_str(), "collection_timeout");
+    assert!(
+        !error
+            .cleanup()
+            .is_some_and(super::CloseError::cleanup_timed_out)
+    );
+    assert_clean(base.path());
+}
+
+#[tokio::test]
 async fn the_heap_limit_reaches_node() {
     let base = base();
     let helper = start(base.path(), "require-heap-limit")
         .await
         .expect("start");
-    helper.close().await.expect("close");
+    helper.close_before(test_deadline()).await.expect("close");
 }
 
 #[tokio::test]
@@ -210,7 +348,9 @@ async fn unusable_paths_fail_before_spawning() {
     let started = Instant::now();
     let mut config = config(base.path());
     config.node_path = not_node;
-    let error = Helper::start(&config).await.expect_err("spawn");
+    let error = Helper::start_before(&config, test_deadline())
+        .await
+        .expect_err("spawn");
     assert!(
         error
             .to_string()
@@ -250,7 +390,7 @@ async fn dropped_helpers_are_killed_and_removed() {
     let config = config(base.path());
     let abandoned = tokio::time::timeout(
         Duration::from_millis(5),
-        Helper::launch(&config, &["--mode", "ignore-term"]),
+        Helper::launch(&config, &["--mode", "ignore-term"], test_deadline()),
     )
     .await;
     assert!(abandoned.is_err());
@@ -302,7 +442,7 @@ async fn proof_metrics_follow_the_helper_health() {
         .await
         .expect("start");
     assert_eq!(proof(&helper).await, PROOF);
-    helper.close().await.expect("close");
+    helper.close_before(test_deadline()).await.expect("close");
     assert_eq!(
         proof(&helper).await,
         "# HELP youtubejs_helper_health_scrape_success Whether the YouTube.js helper /health response was read and decoded at scrape time.\n# TYPE youtubejs_helper_health_scrape_success gauge\nyoutubejs_helper_health_scrape_success 0\n"
@@ -325,6 +465,6 @@ async fn concurrent_scrapes_share_one_helper_health_read() {
     assert_eq!(attached(&second), attached(&third));
     let later = proof(&helper).await;
     assert_ne!(attached(&later), attached(&first));
-    helper.close().await.expect("close");
+    helper.close_before(test_deadline()).await.expect("close");
     assert_clean(base.path());
 }

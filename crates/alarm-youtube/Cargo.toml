@@ -11,9 +11,10 @@ name = "hololive_alarm_youtube"
 path = "src/lib.rs"
 
 [dependencies]
-hololive-model.workspace = true
+hololive-alarm-core.workspace = true
 hololive-db.workspace = true
-hololive-store.workspace = true
+hololive-model.workspace = true
+hololive-store = { workspace = true, features = ["sender", "templates"] }
 hololive-valkey.workspace = true
 hololive-shared.workspace = true
 iris-client.workspace = true
@@ -26,14 +27,13 @@ tokio-util.workspace = true
 tracing.workspace = true
 workercontract.workspace = true
 
-[features]
-test-support = []
-
 [dev-dependencies]
-hololive-valkey = { workspace = true, features = ["test-support"] }
+hololive-alarm-core = { workspace = true, features = ["test-support"] }
+hololive-db = { workspace = true, features = ["test-support"] }
 hololive-dbtest.workspace = true
 iris-client = { workspace = true, features = ["test-support"] }
 kakaotalk-bot.workspace = true
+time = { workspace = true, features = ["formatting", "macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

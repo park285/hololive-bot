@@ -22,6 +22,10 @@ use tokio_util::task::TaskTracker;
 
 use super::{BODY_READ_TIMEOUT, Metrics, Router};
 
+#[cfg(test)]
+#[path = "tests/serve/shutdown.rs"]
+mod shutdown;
+
 const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
@@ -193,17 +197,57 @@ impl H3Task {
     }
 }
 
+#[derive(Clone, Default)]
+struct Connections {
+    tasks: TaskTracker,
+    force: CancellationToken,
+}
+
+impl Connections {
+    fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let force = self.force.clone();
+        self.tasks.spawn(async move {
+            tokio::select! {
+                biased;
+                () = force.cancelled() => {}
+                () = task => {}
+            }
+        });
+    }
+
+    async fn drain(&self, deadline: Instant) -> bool {
+        self.tasks.close();
+        if tokio::time::timeout_at(deadline, self.tasks.wait())
+            .await
+            .is_ok()
+        {
+            return true;
+        }
+        self.force.cancel();
+        self.tasks.wait().await;
+        false
+    }
+}
+
 struct Listening {
     name: &'static str,
     stop: CancellationToken,
-    connections: TaskTracker,
+    connections: Connections,
     accept: JoinHandle<()>,
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.stop.cancel();
+        self.accept.abort();
+        self.connections.force.cancel();
+    }
 }
 
 impl Listening {
     fn spawn(endpoint: TcpEndpoint) -> Self {
         let stop = CancellationToken::new();
-        let connections = TaskTracker::new();
+        let connections = Connections::default();
         let serving = Serving {
             name: endpoint.name,
             router: endpoint.router,
@@ -220,18 +264,27 @@ impl Listening {
         }
     }
 
-    async fn shutdown(self, deadline: Instant) -> Result<(), Failure> {
+    async fn shutdown(mut self, deadline: Instant) -> Result<(), Failure> {
         self.stop.cancel();
-        let _ = self.accept.await;
-        self.connections.close();
-        tokio::time::timeout_at(deadline, self.connections.wait())
-            .await
-            .map_err(|_| {
-                Failure::new(format!(
-                    "{} server shutdown failed: {DEADLINE_EXCEEDED}",
-                    self.name
-                ))
-            })
+        let (joined, timed_out) =
+            if let Ok(result) = tokio::time::timeout_at(deadline, &mut self.accept).await {
+                (result, false)
+            } else {
+                self.accept.abort();
+                ((&mut self.accept).await, true)
+            };
+        let drained = self.connections.drain(deadline).await;
+        let failed = joined
+            .err()
+            .filter(|error| !timed_out || !error.is_cancelled())
+            .map(|error| Failure::wrap(format!("{} server accept task failed", self.name), error));
+        let expired = (timed_out || !drained).then(|| {
+            Failure::new(format!(
+                "{} server shutdown failed: {DEADLINE_EXCEEDED}",
+                self.name
+            ))
+        });
+        Failure::join([failed, expired].into_iter().flatten()).map_or(Ok(()), Err)
     }
 }
 
@@ -239,7 +292,7 @@ struct Serving {
     name: &'static str,
     router: Arc<Router>,
     stop: CancellationToken,
-    connections: TaskTracker,
+    connections: Connections,
     slots: Arc<Semaphore>,
 }
 
@@ -267,6 +320,11 @@ impl Serving {
     }
 }
 
+async fn accept_backoff(stop: &CancellationToken, delay: Duration) -> Option<Duration> {
+    stop.run_until_cancelled(tokio::time::sleep(delay)).await?;
+    Some((delay * 2).min(ACCEPT_BACKOFF_CEILING))
+}
+
 async fn accept(listener: TcpListener, serving: Serving) {
     let mut backoff = ACCEPT_BACKOFF_FLOOR;
     while let Some(slot) = serving.slot().await {
@@ -285,8 +343,10 @@ async fn accept(listener: TcpListener, serving: Serving) {
                     retry_in_ms = u64::try_from(backoff.as_millis()).unwrap_or(u64::MAX),
                     "TCP server accept failed"
                 );
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(ACCEPT_BACKOFF_CEILING);
+                let Some(next) = accept_backoff(&serving.stop, backoff).await else {
+                    return;
+                };
+                backoff = next;
             }
         }
     }

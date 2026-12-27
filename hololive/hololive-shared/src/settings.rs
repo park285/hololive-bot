@@ -1,6 +1,7 @@
 mod bot;
 mod cache;
 mod envload;
+#[cfg(feature = "iris")]
 mod iris;
 mod logging;
 mod notification;
@@ -18,6 +19,7 @@ pub use cache::CacheSettings;
 pub use envload::{
     comma_separated, dot_env, required_millis, required_positive_int, required_seconds,
 };
+#[cfg(feature = "iris")]
 pub use iris::IrisSettings;
 pub use notification::{NotificationSettings, NotificationSettingsError, settings_file_path};
 pub use official_schedule::{

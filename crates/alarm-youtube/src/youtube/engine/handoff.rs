@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hololive_alarm_core::handoff::{Claims, Disposition, Due, Ledger, LedgerError, Settlement};
 use hololive_store::iris::Decision;
 use thiserror::Error;
 
 use super::metrics::Metrics;
-use crate::handoff::{Claims, Due, Ledger, LedgerError, Settlement};
 use crate::youtube::store::{
     ApplyError, ApplyOutcome, ApplyResult, HandoffClaim, HandoffFailure, HandoffReason, Store,
     StoreError,
@@ -63,13 +63,14 @@ impl HandoffError {
 }
 
 impl LedgerError for HandoffError {
-    fn rechecked(&self) -> bool {
+    fn disposition(&self) -> Disposition {
         match self {
-            Self::Store(error) | Self::Apply(ApplyError { error, .. }) => matches!(
-                error,
-                StoreError::Fence(_) | StoreError::HandoffClosed(_) | StoreError::Commit(_)
-            ),
-            Self::NotApplied(_) | Self::TimedOut => true,
+            Self::Store(error) | Self::Apply(ApplyError { error, .. }) => match error {
+                StoreError::HandoffClosed(_) => Disposition::CheckClosed,
+                StoreError::Fence(_) | StoreError::Commit(_) => Disposition::Recheck,
+                _ => Disposition::Failed,
+            },
+            Self::NotApplied(_) | Self::TimedOut => Disposition::Recheck,
         }
     }
 }

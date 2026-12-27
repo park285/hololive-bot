@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hololive_alarm_core::keys;
+use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_valkey::Valkey;
 use hololive_valkey::testvalkey::{self, Service};
 
 use super::ValkeyKv;
-use crate::keys;
-use crate::kv::{Hashes, Kv};
 
 const VALKEY_DB: i64 = 8;
 const TTL: Duration = Duration::from_secs(30);

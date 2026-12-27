@@ -76,7 +76,7 @@ impl<'a> Participants<'a> {
     }
 
     pub fn for_channel(&self, channel: &str, row: &Row) -> Korean {
-        let with_ko = self
+        let with_ko: Vec<String> = self
             .channels
             .iter()
             .filter(|&&id| id != channel)

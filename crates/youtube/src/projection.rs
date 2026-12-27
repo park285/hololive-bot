@@ -1,5 +1,6 @@
 use std::time::{Duration, SystemTime};
 
+use hololive_db::postgres::Tx;
 use hololive_model::contracts::sourceobservation::{MAX_PROJECTION_TARGET_COUNT, ObservationKind};
 
 mod error;
@@ -13,43 +14,51 @@ mod store;
 mod tests;
 
 pub use error::{Error, Invalid};
-pub use policy::{
-    Builder, InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, PolicyInputs,
-    Schedule, Schedules, TimeFinalizationVideo, build_policy_targets, default_policy_schedules,
-    live_freshness_budget,
+pub(crate) use policy::{
+    InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, TimeFinalizationVideo,
+    default_policy_schedules, live_freshness_budget,
 };
-pub use refresh::{Refreshed, Refresher};
-pub use retention::{Retainer, RetentionRequest, RetentionResult};
+pub(crate) use refresh::{Refreshed, Refresher};
+pub use retention::RetentionResult;
+pub(crate) use retention::{Retainer, RetentionRequest};
 
-pub const MAX_TARGET_COUNT: usize = MAX_PROJECTION_TARGET_COUNT;
-pub const MAX_REASON_COUNT: usize = 50_000;
-pub const MAX_INPUT_CHANNEL_COUNT: usize = 10_000;
-pub const MAX_INPUT_LIVE_CHECK_VIDEO_COUNT: usize = 1_000;
-pub const MIN_VALIDITY: Duration = Duration::from_secs(5);
-pub const MAX_VALIDITY: Duration = Duration::from_hours(24);
+pub(crate) const MAX_TARGET_COUNT: usize = MAX_PROJECTION_TARGET_COUNT;
+const MAX_REASON_COUNT: usize = 50_000;
+pub(crate) const MAX_INPUT_CHANNEL_COUNT: usize = 10_000;
+pub(crate) const MAX_INPUT_LIVE_CHECK_VIDEO_COUNT: usize = 1_000;
+pub(crate) const MIN_VALIDITY: Duration = Duration::from_secs(5);
+pub(crate) const MAX_VALIDITY: Duration = Duration::from_hours(24);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TargetSpec {
-    pub subject_key: String,
-    pub kind: ObservationKind,
-    pub priority: i16,
-    pub poll_interval: Duration,
-    pub enabled: bool,
-    pub not_before: Option<SystemTime>,
+struct TargetSpec {
+    subject_key: String,
+    kind: ObservationKind,
+    priority: i16,
+    poll_interval: Duration,
+    enabled: bool,
+    not_before: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct TargetReason {
-    pub subject_key: String,
-    pub kind: ObservationKind,
-    pub reason_kind: String,
-    pub reason_key: String,
+struct TargetReason {
+    subject_key: String,
+    kind: ObservationKind,
+    reason_kind: String,
+    reason_key: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Projection {
-    pub targets: Vec<TargetSpec>,
-    pub reasons: Vec<TargetReason>,
+pub(crate) struct Projection {
+    targets: Vec<TargetSpec>,
+    reasons: Vec<TargetReason>,
+}
+
+pub(crate) trait Builder: Sync {
+    fn build(
+        &self,
+        tx: &Tx<'_>,
+        now: SystemTime,
+    ) -> impl Future<Output = Result<Projection, Error>> + Send;
 }
 
 const KINDS: [ObservationKind; 9] = [

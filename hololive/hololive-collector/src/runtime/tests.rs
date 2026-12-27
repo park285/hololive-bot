@@ -1,4 +1,4 @@
-mod app;
+pub mod app;
 mod decision;
 mod executor;
 mod metrics;

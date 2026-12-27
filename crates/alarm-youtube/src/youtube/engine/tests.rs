@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_alarm_core::kv::memory::MemoryKv;
 use hololive_db::postgres::{FromSql, Pool, Querier, Statement, ToSql};
 use hololive_dbtest::TestDatabase;
 use hololive_model::contracts::youtube::{Community, OutboxKind, Short, Video, VideoFields};
@@ -9,7 +10,6 @@ use iris_client::Client;
 use tokio_util::sync::CancellationToken;
 
 use super::{Config, Engine, Instrumentation, Parts};
-use crate::kv::memory::MemoryKv;
 
 mod dispatch;
 mod fanout;

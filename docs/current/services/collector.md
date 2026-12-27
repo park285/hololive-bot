@@ -17,6 +17,8 @@
 
 collector는 Rust 크레이트 `hololive/hololive-collector`(`src/`, 설정·runtime·바이너리)와 이를 받치는 `hololive-collector-core`·`hololive-collector-lease`·`hololive-collector-youtubejs`·`hololive-collector-providers` 크레이트입니다.
 순수 job 계약·target snapshot·수집 입력/결과·retry 값은 `crates/collector-core/src/collection`이 소유하며 SQL adapter에 의존하지 않습니다.
+`collector-lease`는 `collector-core`의 수집 계약·오류 분류·행 변환만 사용합니다. Holodex와 공식 일정 클라이언트는 `provider-http`, 로컬 헬퍼는 `helper-process`가 필요합니다. YouTube.js 어댑터는 후자만 사용합니다.
+단독 빌드의 의존성은 `cargo tree --locked -p hololive-collector-lease -e normal`처럼 패키지별로 확인합니다. 여러 패키지를 함께 검사하면 기능이 합쳐지며, 시험용 DB는 메시지 템플릿도 준비합니다.
 Lease 전이·membership 판정은 `crates/collector-lease/src`, observation publish/checkpoint는 같은 크레이트의 `src/publish`가 소유하고, 두 쪽 SQL은 `crates/collector-lease/src/queries`와 `crates/collector-lease/src/publish/queries`에서 `include_str!`로 읽습니다.
 발행의 lease terminal(완료·충돌 완료·PARTIAL defer)은 `src/publish`가 고르고, 발행 트랜잭션 안에서 lease 전이 함수로 실행합니다.
 공용 envelope·canonical JSON·hash·lease 값은 `crates/model/src/contracts/sourceobservation`, consume·canonical/replay/retention과 private reducer는 `hololive-api`가 링크하는 `crates/youtube-observation/src/`·`crates/youtube-canonical/src/`·`crates/youtube-reconcile/src/`에 있습니다.

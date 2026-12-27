@@ -1,20 +1,18 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
+use hololive_alarm_core::kv::{Hash, Hashes, Kv, KvError};
 use hololive_valkey::{Queue, Valkey};
-
-use super::{Hashes, Kv, KvError};
 
 #[cfg(test)]
 mod tests;
 
-pub struct ValkeyKv {
+pub(super) struct ValkeyKv {
     valkey: Valkey,
     queue: Queue,
 }
 
 impl ValkeyKv {
-    pub fn new(valkey: Valkey) -> Self {
+    pub(super) fn new(valkey: Valkey) -> Self {
         let queue = valkey.queue();
         Self { valkey, queue }
     }
@@ -49,7 +47,7 @@ impl Kv for ValkeyKv {
 }
 
 impl Hashes for ValkeyKv {
-    async fn hash_all(&self, keys: &[String]) -> Result<Vec<HashMap<String, String>>, KvError> {
+    async fn hash_all(&self, keys: &[String]) -> Result<Vec<Hash>, KvError> {
         self.valkey.hash_all(keys).await.map_err(KvError::new)
     }
 

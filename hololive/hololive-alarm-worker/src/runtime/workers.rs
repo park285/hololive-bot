@@ -5,8 +5,8 @@ use std::time::{Instant, SystemTime};
 use hololive_alarm_core::config::{
     AlarmWorkerProfile, WORKER_ALARM_DISPATCH, WORKER_YOUTUBE_DELIVERY,
 };
+use hololive_alarm_core::kv::Kv;
 use hololive_alarm_core::ledger;
-use hololive_alarm_youtube::kv::Kv;
 use hololive_alarm_youtube::youtube::engine::{Engine, Instrumentation};
 use hololive_alarm_youtube::youtube::store::StoreError;
 use hololive_store::kakaoroom::RoomLister;

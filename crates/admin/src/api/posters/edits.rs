@@ -197,8 +197,9 @@ macro_rules! polish_request {
 
         impl $name {
             fn edit(&self, key: Option<SlotKey>) -> Option<SlotEdit> {
-                let trimmed =
-                    |items: &[String]| items.iter().map(|item| item.trim().to_owned()).collect();
+                let trimmed = |items: &[String]| {
+                    items.iter().map(|item| item.trim().to_owned()).collect::<Vec<String>>()
+                };
                 let seen: Timestamp = self.expected_updated_at.parse().ok()?;
                 Some(SlotEdit {
                     key: key?,

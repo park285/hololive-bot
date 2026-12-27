@@ -836,7 +836,6 @@ name = "hololive-alarm-checker"
 version = "0.1.0"
 dependencies = [
  "hololive-alarm-core",
- "hololive-alarm-youtube",
  "hololive-db",
  "hololive-dbtest",
  "hololive-holodex",
@@ -854,7 +853,6 @@ dependencies = [
 name = "hololive-alarm-core"
 version = "0.1.0"
 dependencies = [
- "hololive-alarm-youtube",
  "hololive-db",
  "hololive-dbtest",
  "hololive-holodex",
@@ -872,6 +870,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -879,7 +878,6 @@ name = "hololive-alarm-dispatch"
 version = "0.1.0"
 dependencies = [
  "hololive-alarm-core",
- "hololive-alarm-youtube",
  "hololive-db",
  "hololive-dbtest",
  "hololive-model",
@@ -961,6 +959,7 @@ dependencies = [
 name = "hololive-alarm-youtube"
 version = "0.1.0"
 dependencies = [
+ "hololive-alarm-core",
  "hololive-db",
  "hololive-dbtest",
  "hololive-model",
@@ -1486,7 +1485,6 @@ dependencies = [
  "iris-shared-kakaoformat",
  "iris-shared-logging",
  "iris-shared-workercontract",
- "kakaotalk-bot",
  "percent-encoding",
  "regex",
  "rustix",
@@ -1522,6 +1520,7 @@ dependencies = [
  "iris-shared-kakaoformat",
  "iris-shared-templates",
  "iris-shared-templates-sqlite",
+ "kakaotalk-bot",
  "minijinja",
  "serde",
  "serde_json",

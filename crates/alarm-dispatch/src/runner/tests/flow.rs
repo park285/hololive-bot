@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use hololive_alarm_core::kv::Kv;
 use hololive_alarm_core::payload::Event;
-use hololive_alarm_youtube::kv::Kv;
 use tokio_util::sync::CancellationToken;
 
-use super::support::{CLAIM_KEY, Fixture, delivery, policy, row};
+use super::support::{CLAIM_KEY, Fixture, ROOM, delivery, policy, row};
 use crate::runner::fake_iris::{ACCEPTED, BUSY, OUTCOME_UNKNOWN, PRE_HANDOFF, Reply};
 
 async fn dispatched(fixture: &Fixture) {
@@ -92,10 +92,32 @@ async fn a_render_failure_is_routed_before_anything_is_sent() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_transport_ambiguous_send_is_retried_on_the_same_request() {
-    let fixture = Fixture::new([Reply::Abort]).await;
+    let fixture = Fixture::new([Reply::Abort, Reply::Json(200, ACCEPTED)]).await;
     fixture.publish(delivery("vecAbort001", &[])).await;
     dispatched(&fixture).await;
     assert_eq!(fixture.row().await, row("retry", 1, "network"));
+    let pinned = fixture.pinned_reply().await;
+    assert_eq!(pinned["room"], ROOM);
+    assert_eq!(pinned["type"], "text");
+    for field in ["clientRequestId", "data"] {
+        assert_ne!(pinned[field].as_str().expect("pinned field"), "");
+    }
+
+    fixture
+        .exec(
+            "UPDATE alarm_dispatch_deliveries SET next_attempt_at = now() - interval '1 second'",
+            &[],
+        )
+        .await;
+    dispatched(&fixture).await;
+    assert_eq!(fixture.row().await.0, "sent");
+
+    let requests = fixture.iris.requests();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let reply: serde_json::Value = serde_json::from_str(&request).expect("Iris reply");
+        assert_eq!(reply, pinned);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -362,7 +362,7 @@ fn targets(revisions: &[Revision], addressed: DeliveryId) -> Result<Vec<Target>,
     }
     let mut targets: Vec<Target> = Vec::with_capacity(revisions.len());
     for revision in revisions {
-        let id = revision.id.parse()?;
+        let id: DeliveryId = revision.id.parse()?;
         let at = revision.updated_at;
         if at.is_zero() || at.get().year() < 1 || targets.iter().any(|seen| seen.id == id) {
             return Err(Error::InvalidInput);

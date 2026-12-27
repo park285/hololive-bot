@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
 
-pub use hololive_alarm_youtube::youtube::fence::Reason;
 use hololive_db::postgres::{Querier, Row, Statement, ToSql};
 
 use super::{Error, Status, column, status};
@@ -51,23 +50,62 @@ impl Action {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reason {
+    Missing,
+    StatusChanged,
+    OwnerChanged,
+    VersionChanged,
+    LeaseExpired,
+    MemberTerminal,
+    MembershipChanged,
+    RequestChanged,
+    PeerMissed,
+}
+
+impl Reason {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::StatusChanged => "status_changed",
+            Self::OwnerChanged => "owner_changed",
+            Self::VersionChanged => "version_changed",
+            Self::LeaseExpired => "lease_expired",
+            Self::MemberTerminal => "member_terminal",
+            Self::MembershipChanged => "membership_changed",
+            Self::RequestChanged => "request_changed",
+            Self::PeerMissed => "peer_missed",
+        }
+    }
+
+    pub const fn ownership_held(self) -> bool {
+        matches!(
+            self,
+            Self::MemberTerminal
+                | Self::MembershipChanged
+                | Self::RequestChanged
+                | Self::PeerMissed
+        )
+    }
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "one flag per fence column of the shared fenced-statement result"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Checks {
-    pub(super) status: bool,
-    pub(super) owner: bool,
-    pub(super) version: bool,
-    pub(super) lease: bool,
-    pub(super) membership: bool,
-    pub(super) members_live: bool,
-    pub(super) request: bool,
+pub struct Checks {
+    pub status: bool,
+    pub owner: bool,
+    pub version: bool,
+    pub lease: bool,
+    pub membership: bool,
+    pub members_live: bool,
+    pub request: bool,
 }
 
 impl Checks {
-    const fn reason(self) -> Reason {
+    pub const fn reason(self) -> Reason {
         if !self.status {
             Reason::StatusChanged
         } else if !self.owner {

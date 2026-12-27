@@ -83,7 +83,7 @@ impl Control {
         let Some(policy) = self.cancel else {
             return Err(self.abandon());
         };
-        let grace = (deadline + policy.deadline_delay).into();
+        let grace: tokio::time::Instant = (deadline + policy.deadline_delay).into();
         let delayed = (deadline + policy.cancel_delay).into();
         if let Ok(result) = tokio::time::timeout_at(delayed, operation.as_mut()).await {
             return result.map_err(Error::Db);

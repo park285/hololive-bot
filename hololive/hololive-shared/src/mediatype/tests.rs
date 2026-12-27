@@ -1,4 +1,27 @@
-use super::essence;
+use super::{essence, is_json};
+
+#[test]
+fn only_json_media_types_are_allowed() {
+    for header in [
+        "application/json",
+        "Application/JSON; charset=utf-8",
+        "\tAPPLICATION/json ; a=1; a=2",
+        "application/json;",
+    ] {
+        assert!(is_json(header), "{header:?}");
+    }
+    for header in [
+        "application/problem+json",
+        "text/html",
+        "application/json, text/html",
+        "application /json",
+        "application/json/x",
+        "text/plain; type=application/json",
+        "",
+    ] {
+        assert!(!is_json(header), "{header:?}");
+    }
+}
 
 #[test]
 fn essence_is_the_lowercase_type_and_subtype() {

@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use hololive_alarm_youtube::keys;
-use hololive_alarm_youtube::kv::{Hashes, Kv, KvError};
-use hololive_alarm_youtube::youtube::payload::{MarkerVerdict, marker_verdict};
+use hololive_alarm_core::keys;
+use hololive_alarm_core::kv::{Hashes, Kv, KvError};
+use hololive_alarm_core::marker::{MarkerVerdict, marker_verdict};
 use hololive_shared::privacylog::pseudonym;
 use hololive_shared::rfc3339::{self, Timestamp};
 use serde::{Deserialize, Serialize};

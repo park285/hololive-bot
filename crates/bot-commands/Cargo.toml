@@ -15,7 +15,7 @@ hololive-render-schedule.workspace = true
 hololive-render-calendar.workspace = true
 hololive-model.workspace = true
 hololive-db.workspace = true
-hololive-store.workspace = true
+hololive-store = { workspace = true, features = ["templates"] }
 hololive-holodex.workspace = true
 hololive-valkey.workspace = true
 bytes.workspace = true
@@ -32,7 +32,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros"] }
 tokio-util.workspace = true
 tracing.workspace = true
@@ -48,6 +48,7 @@ http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
+time = { workspace = true, features = ["parsing"] }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

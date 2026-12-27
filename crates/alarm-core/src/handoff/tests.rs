@@ -11,7 +11,9 @@ use hololive_store::iris::{Code, Decision};
 use iris_client::{Error as IrisError, ReplyStatusSnapshot};
 use tokio_util::sync::CancellationToken;
 
-use super::{BATCH, Due, Ledger, LedgerError, Reconciler, ReplyStatus, Settlement};
+use super::{
+    BATCH, Disposition, Due, Ledger, LedgerError, Reconciler, ReplyStatus, Settle, Settlement,
+};
 
 const HORIZON: Duration = Duration::from_mins(5);
 const POLL: Duration = Duration::from_secs(2);
@@ -23,9 +25,35 @@ type Settled = (String, Decision, Duration);
 struct Lost;
 
 impl LedgerError for Lost {
-    fn rechecked(&self) -> bool {
-        true
+    fn disposition(&self) -> Disposition {
+        Disposition::Recheck
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn waiting_for_a_settlement_slot_does_not_close_the_check_on_timeout() {
+    let book = Book::default();
+    let reconciler = Reconciler::new(Arc::new(book), iris(&[]), HORIZON, POLL);
+    let shared = &reconciler.shared;
+    let slots = shared
+        .settle_slots
+        .acquire_many(u32::try_from(super::SETTLE_CONCURRENCY).expect("settlement concurrency"))
+        .await
+        .expect("all slots");
+    let claim = due("a", "req-a", Duration::ZERO);
+    let failed = shared
+        .settle(&claim, &claim, &Decision::Complete)
+        .await
+        .expect_err("full");
+    assert!(matches!(failed, Settle::SlotTimeout));
+    assert_eq!(failed.disposition(), Disposition::Recheck);
+    assert_eq!(shared.ledger.settled(), Vec::<Settled>::new());
+    drop(slots);
+    shared
+        .settle(&claim, &claim, &Decision::Complete)
+        .await
+        .expect("next check");
+    assert_eq!(shared.ledger.settled().len(), 1);
 }
 
 #[derive(Default)]
@@ -180,11 +208,21 @@ async fn kakao_official_receipts_settle_without_an_iris_lookup() {
             &Receipt::BotNotInRoom.request_id("crid-absent"),
             early,
         ),
+        due(
+            "stored-sent",
+            "kakao-official:delivered:hololive-alarm:abc",
+            early,
+        ),
+        due(
+            "stored-absent",
+            "kakao-official:absent:hololive-alarm:def",
+            early,
+        ),
     ]]);
     let reconciler = Reconciler::new(Arc::clone(&book), iris(&[]), HORIZON, POLL);
     assert_eq!(
         reconciler.run_once(&CancellationToken::new()).await.ok(),
-        Some(2)
+        Some(4)
     );
     let step = Duration::from_mins(1);
     assert_eq!(
@@ -192,6 +230,8 @@ async fn kakao_official_receipts_settle_without_an_iris_lookup() {
         [
             ("absent".to_owned(), Decision::RoomNotJoined, step),
             ("sent".to_owned(), Decision::Complete, step),
+            ("stored-absent".to_owned(), Decision::RoomNotJoined, step),
+            ("stored-sent".to_owned(), Decision::Complete, step),
         ]
     );
 }
