@@ -61,6 +61,8 @@ const SUCCESS_ORDER: &[&str] = &[
     "systemctl daemon-reload",
     "migrator-command",
     "systemctl start hololive-db-migrate.service",
+    "journal sync",
+    "journal migration 70",
     "writer-sql hololive_runtime",
     "pair activate hololive-api candidate",
     "systemctl daemon-reload",
@@ -74,6 +76,8 @@ const FIRST_ADOPTION_ORDER: &[&str] = &[
     "pair candidate hololive-alarm-worker candidate",
     "migrator-command",
     "systemctl start hololive-db-migrate.service",
+    "journal sync",
+    "journal migration 70",
     "pair activate hololive-alarm-worker candidate",
     "systemctl restart hololive-alarm-worker.service",
     "pair verify-live hololive-alarm-worker candidate",
@@ -210,6 +214,9 @@ fn migrator_rejects_unverified_loaded_command() {
         "bootstrap",
         "missing_command",
         "multiple_commands",
+        "joined_tail",
+        "joined_entrypoint",
+        "ignore_errors",
     ] {
         let h = Harness::new();
         let c = DeployCase::new(&h, API, true, REVISION);
@@ -295,8 +302,25 @@ fn an_invalid_publication_prevents_migration_and_restart() {
 }
 
 #[test]
+fn existing_migration_is_never_adopted() {
+    for reason in ["active_migrator", "migrating", "queued_migrator"] {
+        let h = Harness::new();
+        let c = DeployCase::new(&h, API, true, REVISION);
+        fails(reason, &c.deploy(reason));
+        c.assert_no_call(reason, r"^(pair activate |systemctl (start|restart))");
+    }
+}
+
+#[test]
 fn migration_failure_stops_before_activation() {
-    for name in ["migration_failure", "fence_during_migration"] {
+    for name in [
+        "migration_failure",
+        "fence_during_migration",
+        "migration_sync_failure",
+        "skipped_migration",
+        "stale_invocation",
+        "mismatched_invocation",
+    ] {
         let h = Harness::new();
         let c = DeployCase::new(&h, API, true, REVISION);
         let r = c.deploy(name);

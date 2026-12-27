@@ -678,7 +678,7 @@ run_migration() {
   if [[ "$mode" == resume ]]; then
     python3 -I -B "$ROOT_DIR/scripts/deploy/lib/writer-drain-guard.py"
   else
-    systemctl start hololive-db-migrate.service
+    python3 -I -B "$ROOT_DIR/scripts/deploy/lib/writer-drain-guard.py" --single
   fi
   assert_no_fence_marker
   if [[ "$mode" == resume ]]; then

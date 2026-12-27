@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -89,6 +90,13 @@ fn spawn(
 fn failure(process: &Process) -> Option<String> {
     match process.status()? {
         Ok(status) if status.success() => None,
+        Ok(status)
+            if status
+                .signal()
+                .is_some_and(|signal| process.sent_stop_signal(signal)) =>
+        {
+            None
+        }
         Ok(status) => Some(format!("youtube.js helper {status}")),
         Err(error) => Some(format!("wait youtube.js helper: {error}")),
     }
@@ -376,20 +384,20 @@ impl Helper {
             .and_then(|result| result.as_ref().err())
             .cloned()
             .unwrap_or_else(|| CloseError {
-                failures: self.close_failures(report_exit, self.process.forced()),
+                failures: self.close_failures(report_exit),
                 cleanup_timed_out: false,
             });
         error.cleanup_timed_out = true;
         Err(error)
     }
 
-    fn close_failures(&self, report_exit: bool, forced: bool) -> Vec<String> {
+    fn close_failures(&self, report_exit: bool) -> Vec<String> {
         let mut failures: Vec<String> = self
             .process
             .signal_failures()
             .map(|errno| format!("stop youtube.js helper: {errno}"))
             .collect();
-        if report_exit && !forced {
+        if report_exit {
             failures.extend(failure(&self.process));
         }
         failures
@@ -398,7 +406,7 @@ impl Helper {
     async fn shutdown(&self, grace: Duration, report_exit: bool) -> Result<(), CloseError> {
         let stopped = self.process.stop(grace).await;
         let mut error = CloseError {
-            failures: self.close_failures(report_exit, stopped.forced),
+            failures: self.close_failures(report_exit),
             cleanup_timed_out: stopped.reap_timed_out,
         };
         if let Err(remove) = self.runtime.remove() {

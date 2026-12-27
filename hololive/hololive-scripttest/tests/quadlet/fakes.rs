@@ -31,7 +31,9 @@ if [[ "$1 $2" == 'exec -i' ]]; then
   fi
   [[ "$3 $4" == 'holo-postgres env' ]] || exit 2
   if [[ " $* " == *' PGAPPNAME=hololive-writers-draining '* ]]; then
+    printf 'drain session opened\n' >>"$state/calls"
     while IFS= read -r line; do printf 't\n'; done
+    printf 'drain session closed\n' >>"$state/calls"
   elif [[ " $* " == *' PGAPPNAME=hololive-writers-gate '* ]]; then
     grep -q 'CREATE EVENT TRIGGER hololive_writer_admission ON login' || exit 3
     printf 'writers-gate\n' >>"$state/calls"
@@ -111,6 +113,27 @@ esac
     (
         "journalctl",
         r#"set -eu
+if [[ "$*" == --sync ]]; then
+  printf 'journal sync\n' >>"$FAKE_STATE/calls"
+  [[ "$FAKE_CASE" != migration_sync_failure ]] || exit 1
+  : >"$FAKE_STATE/migration-synced"
+  exit 0
+fi
+if [[ "$9" == UNIT=hololive-db-migrate.service ]]; then
+  [[ -f "$FAKE_STATE/migration-synced" ]] || exit 2
+  rm -- "$FAKE_STATE/migration-synced"
+  [[ "$1 $2 $3 $4 $5 $6" == '--boot --quiet --no-pager -o json --output-fields=INVOCATION_ID,MESSAGE_ID,JOB_RESULT' &&
+    "$7" =~ ^--since=@[0-9]+\.[0-9]{6}$ && "$8" == _PID=1 &&
+    "${10} ${11} ${12} ${13}" == 'JOB_ID=70 JOB_TYPE=start MESSAGE_ID=7d4958e842da4a758f6c1cdc7b36dcc5 MESSAGE_ID=39f53479d3a045ac8e11786248231fbf' ]] || exit 2
+  printf 'journal migration 70\n' >>"$FAKE_STATE/calls"
+  [[ "$FAKE_CASE" != skipped_migration ]] || exit 0
+  id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  if [[ "$FAKE_CASE" == stale_invocation ]]; then id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
+  printf '{"MESSAGE_ID":"%s","INVOCATION_ID":"%s"}\n' "${12#MESSAGE_ID=}" "$id"
+  if [[ "$FAKE_CASE" == mismatched_invocation ]]; then id=cccccccccccccccccccccccccccccccc; fi
+  printf '{"MESSAGE_ID":"%s","INVOCATION_ID":"%s","JOB_RESULT":"done"}\n' "${13#MESSAGE_ID=}" "$id"
+  exit 0
+fi
 if [[ "$6" == --output-fields=INVOCATION_ID ]]; then
   [[ "$1 $2 $3 $4 $5" == '--boot --quiet --no-pager -o json' && "$7" =~ ^--since=@[0-9]+\.[0-9]{6}$ &&
     "$8" == _PID=1 && "$9" == UNIT=*.service && "${10}" =~ ^JOB_ID=[1-9][0-9]*$ &&
@@ -141,30 +164,59 @@ printf '{"INVOCATION_ID":"%s","MESSAGE_ID":"%s","JOB_ID":"%s","JOB_RESULT":"done
 "#,
     ),
     (
+        "busctl",
+        r#"[[ "$*" == '--system --json=short get-property org.freedesktop.systemd1 /org/freedesktop/systemd1/unit/hololive_2ddb_2dmigrate_2eservice org.freedesktop.systemd1.Service ExecStartEx' ]] || exit 2
+printf 'migrator-command\n' >>"$FAKE_STATE/calls"
+exec "$FAKE_REAL_PYTHON3" -I -B - <<'PYTHON'
+import json, os, shlex
+from pathlib import Path
+case = os.environ["FAKE_CASE"]
+pin = Path(os.environ["FAKE_QUADLET_DIR"]) / "hololive-db-migrate.container.d/50-migrator-image.conf"
+image = pin.read_text().split("Image=")[1].strip()
+generated = Path(os.environ["FAKE_STATE"]) / "generated-command"
+argv = ["/usr/bin/podman", "run", "--name", "hololive-db-migrate", "--entrypoint=/app/bin/db-migrate",
+        "--env", "PGUSER=${HOLOLIVE_MIGRATOR_USER}", image, "--schema-only"]
+if generated.exists():
+    argv = shlex.split(generated.read_text())
+if case == "earlier_tag":
+    argv.insert(-2, "localhost/hololive-api:old")
+elif case == "stale_image":
+    argv[-2] = os.environ["FAKE_WORKER_ID"]
+elif case == "wrong_entrypoint":
+    argv[4] = "--entrypoint=/app/bin/hololive-api"
+elif case == "bootstrap":
+    argv[-1] = "--configure-login-roles"
+elif case == "joined_tail":
+    argv[-2:] = [" ".join(argv[-2:])]
+elif case == "joined_entrypoint":
+    argv[3:5] = [" ".join(argv[3:5])]
+elif case == "missing_command":
+    raise SystemExit(1)
+flags = ["ignore-failure"] if case == "ignore_errors" else []
+rows = [[argv[0], argv, flags, 0, 0, 0, 0, 0, 0, 0]]
+print(json.dumps({"type":"a(sasasttttuii)", "data":rows * (2 if case == "multiple_commands" else 1)}))
+PYTHON
+"#,
+    ),
+    (
         "systemctl",
         r#"state="${FAKE_STATE:?}"
 case "$*" in
+  'show hololive-db-migrate.service --all --property=Type,ActiveState,Job,InvocationID')
+    active=inactive job='' id=''
+    case "$FAKE_CASE" in
+      active_migrator) active=active ;;
+      migrating) active=activating job=69 ;;
+      queued_migrator) job=69 ;;
+      stale_invocation) id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+    esac
+    printf 'Type=oneshot\nActiveState=%s\nJob=%s\nInvocationID=%s\n' "$active" "$job" "$id"
+    exit 0 ;;
   show-environment)
     [[ ! -f "${state}/manager-environment" ]] || cat "${state}/manager-environment"
     exit 0 ;;
   'show --property=UnitPath --value')
     printf '%s\n' "${HOLOLIVE_QUADLET_TEST_ROOT}/etc/systemd/system" "${HOLOLIVE_QUADLET_TEST_ROOT}/custom-systemd"
-    exit 0 ;;
-  'show hololive-db-migrate.service --property=ExecStart --value --full')
-    printf 'migrator-command\n' >>"$state/calls"
-    image=$(sed -n 's/^Image=//p' "$FAKE_QUADLET_DIR/hololive-db-migrate.container.d/50-migrator-image.conf")
-    entry=/app/bin/db-migrate mode=--schema-only
-    case "$FAKE_CASE" in
-      earlier_tag) image="localhost/hololive-api:old $image" ;;
-      stale_image) image="$FAKE_WORKER_ID" ;;
-      wrong_entrypoint) entry=/app/bin/hololive-api ;;
-      bootstrap) mode=--configure-login-roles ;;
-      missing_command) exit 1 ;;
-      multiple_commands) echo '{ path=/usr/bin/true ; argv[]=/usr/bin/true ; ignore_errors=no ; pid=0 }' ;;
-    esac
-    cmd="/usr/bin/podman run --name hololive-db-migrate --entrypoint=$entry --env PGUSER=\${HOLOLIVE_MIGRATOR_USER} $image $mode"
-    if [[ -f "$state/generated-command" ]]; then cmd=$(<"$state/generated-command"); fi
-    printf '{ path=/usr/bin/podman ; argv[]=%s ; ignore_errors=no ; pid=0 }\n' "$cmd"
     exit 0 ;;
   show\ *.service\ --property=NeedDaemonReload\ --value)
     if [[ -e "${state}/manager-reload-required" ]]; then echo yes; else echo no; fi
@@ -182,6 +234,10 @@ case "$*" in
     exit 0 ;;
 esac
 launch_job=''
+if [[ "$*" == '--job-mode=fail --show-transaction start hololive-db-migrate.service' ]]; then
+  printf 'Enqueued anchor job 70 hololive-db-migrate.service/start.\n' >&2
+  shift 2
+fi
 if [[ "$1" == --show-transaction ]]; then
   [[ "$#" == 3 && "$2" == start && "${FAKE_COORDINATED:-false}" == true &&
     "$LC_ALL $SYSTEMD_LOG_COLOR $SYSTEMD_LOG_LEVEL $SYSTEMD_LOG_TARGET" == 'C 0 info console' ]] || exit 2
