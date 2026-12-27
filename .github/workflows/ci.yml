@@ -106,6 +106,10 @@ jobs:
             if [[ -n "${sealed[$path]:-}" ]]; then
               formal=true
             fi
+            case "$path" in
+              deploy/quadlet/README.md|verification/tla/AlarmDispatchClaim/COVERAGE.md|verification/tla/CollectionJobLease/COVERAGE.md)
+                if [[ ! -f "$path" ]]; then script_tests=true; fi ;;
+            esac
             if { [[ "${path}" == *.md ]] && is_metadata_path "${path}"; } || [[ "${path}" == .gitignore || "${path}" == .env.example || "${path}" == LICENSE ]]; then
               continue
             fi
@@ -167,11 +171,6 @@ jobs:
             esac
           done
 
-          script_test_packages=
-          if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
-            script_test_packages="$(select_scripttest_packages "${changed[@]}")"
-          fi
-
           rust_out=
           production=
           if [[ "$rust_all" == true ]]; then
@@ -193,6 +192,14 @@ jobs:
             fi
           done
 
+          script_test_packages=
+          if [[ "$EVENT_NAME" == pull_request && "$script_tests" == true ]]; then
+            script_test_packages="$(select_scripttest_packages "${changed[@]}")"
+            if [[ -n "$script_test_packages" && " $script_test_packages " != *" collectorartifact "* &&
+                  ( "$artifacts_all" == true || "$production" == all || " $production " == *" hololive-collector "* ) ]]; then
+              script_test_packages+=" collectorartifact"
+            fi
+          fi
           helper_names="${!helpers[*]}"
           {
             echo "formal=${formal}"
