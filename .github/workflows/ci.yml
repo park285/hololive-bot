@@ -118,6 +118,9 @@ jobs:
             if [[ "${path}" == scripts/* || "${path}" == deploy/* || "${path}" == runtime-config/* || "${path}" == build-all.sh || "${path}" == VERSION || "${path}" == hololive/*/VERSION || "${path}" == .python-version || "${path}" == rust-toolchain.toml || "${path}" == Cargo.toml || "${path}" == Cargo.lock ]]; then
               script_tests=true
             fi
+            if [[ "$EVENT_NAME" == pull_request ]] && is_metadata_path "$path"; then
+              continue
+            fi
             if [[ "$script_tests" == false ]]; then
               scripttest_packages_for "$path"
               if (( ${#SCRIPTTEST_MATCHES[@]} )); then
@@ -235,7 +238,9 @@ jobs:
         run: bash scripts/ci/verify-tools.sh scan
 
       - name: Architecture gates
-        run: bash scripts/architecture/ci-boundary-gate.sh
+        run: |
+          bash scripts/check-release-version.sh
+          bash scripts/architecture/ci-boundary-gate.sh
 
       - name: PostgreSQL capacity gate
         run: bash scripts/ci/check-postgres-capacity.sh

@@ -11,6 +11,8 @@ stack AGENTS.md의 기준에 따라 checker 자체 테스트, 문서 동기화�
 `changes`는 `cargo metadata --locked --offline --no-deps`로 변경된 크레이트와 소비자를 찾습니다. 개별 `Cargo.toml`은 해당 크레이트부터, 공통 입력과 소유자를 찾을 수 없는 경로는 전체를 검사합니다. Rust 시험에는 개발 의존성과 OpenAPI·SQL·헬퍼 파일을 직접 읽는 시험도 포함합니다.
 
 `ci.yml`이나 검사 범위를 정하는 `scripts/ci/local-ci-packages.sh`·`scripts/ci/affected-packages.jq`가 바뀌면 전체 게이트와 세 서비스의 릴리스 검사를 실행합니다.
+릴리스 번호만 바뀐 PR은 세 `VERSION` 파일과 배포 스크립트를 검사합니다. 서비스 바이너리가 직접 읽지 않는 버전 파일만으로 Rust 작업공간과 릴리스 산출물을 다시 빌드하지 않습니다. `main`과 수동 실행은 기존 검사 범위를 유지합니다.
+
 서비스별 빌드·검사 명령은 `scripts/build/rust-artifacts.json`에 지정한 바이너리와 기능 조합을 모두 요구합니다. 범용 `build-rust-artifact.sh`와 `check-rust-artifact.sh`는 `--package`와 `--bin`으로 빌드하거나 검사할 대상을 고를 수 있습니다. 예를 들어 전체 산출물에서 마이그레이션 도구만 검사하려면 `--package hololive-api --bin db-migrate:db-migrate:deployment-only`를 사용합니다. 부분 검사는 릴리스 전체 검사를 대신하지 않습니다.
 
 릴리스 빌드는 일반·빌드 의존성을 따라갑니다. `tests/`, `benches/`, `src` 아래의 `tests.rs`와 `tests/`에 있는 Rust 시험 코드만 바뀌면 영향받는 패키지는 검사하되 릴리스를 다시 빌드하지 않습니다. 제품 파일도 바뀌면 그 파일의 소비자를 기준으로 빌드합니다. 기본 기능이 없는 라이브러리에서 시험만 켜는 선택 의존성은 제외합니다. 실행 파일을 포함하거나 소비자가 기능을 켜거나 전달할 수 있으면 선택 의존성도 포함합니다.
