@@ -260,6 +260,7 @@ async fn an_incomplete_timeline_does_not_restart_the_give_up_clock() {
         .await;
     interrupted.store(true, Ordering::Relaxed);
     offset.store(3600, Ordering::Relaxed);
+    fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await
@@ -327,6 +328,7 @@ fn match_calls(fx: &Pipeline) -> usize {
 async fn an_incomplete_timeline_keeps_a_finished_match_for_the_next_cycle() {
     let (fx, faults, mut state) = untranslated_match().await;
     faults.timeline.store(true, Ordering::Relaxed);
+    fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await
@@ -381,6 +383,7 @@ async fn a_superseded_row_set_drops_its_match_even_while_the_timeline_is_incompl
     )
     .await;
     faults.timeline.store(true, Ordering::Relaxed);
+    fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await
@@ -513,6 +516,7 @@ async fn an_earlier_change_rematches_the_weekly_poster_without_reading_it_again(
     let first = readings_after_a_cycle(&fx, &models, Some("title_ko"), &mut state).await;
     assert_eq!((match_calls(&fx), first), (1, (1, 1, 3)));
     *models.page.lock().expect("page") = POSTER_AND_EARLIER_PAGE;
+    fx.next_poll();
     let second = readings_after_a_cycle(&fx, &models, None, &mut state).await;
     assert_eq!((match_calls(&fx), second), (3, (1, 1, 3)));
     assert_eq!(
@@ -628,11 +632,13 @@ async fn official_reload_preserves_collection_scope(result: CollectionResult) {
     let fx = Box::pin(deferred_official_post(result, Arc::clone(&recovered))).await;
     let decisions = fx.server.requests("/v1beta/decisions").len();
     let mut state = ChangesLoop::default();
+    fx.next_poll();
     fx.shared.detect_changes(&mut state).await.expect("resume");
     assert_collection_result(&fx, &state, result);
     assert_change_scope(&fx, decisions, result == CollectionResult::Completed).await;
 
     recovered.store(true, Ordering::Relaxed);
+    fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await

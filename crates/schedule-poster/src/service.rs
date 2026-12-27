@@ -18,7 +18,7 @@ use super::changes::ChangesLoop;
 use super::collected::CollectedBackoff;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::{CollectionResult, Metrics, TimelineTask};
+use super::metrics::{CollectionResult, Metrics};
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
@@ -27,9 +27,12 @@ use super::source::{
 };
 use super::vertex::{Vertex, base_url};
 
+mod candidates;
 #[cfg(test)]
 mod tests;
 pub mod timeline;
+
+pub use candidates::CandidateHistory;
 
 pub const MAX_TIMELINE_PAGES: usize = 20;
 pub const LOOKBACK: Duration = Duration::from_hours(8 * 24);
@@ -303,16 +306,21 @@ async fn collect_loop(
     shutdown: CancellationToken,
 ) {
     let mut wake = Instant::now() + INITIAL_COLLECT_WAIT;
+    let mut history = CandidateHistory::default();
     loop {
         tokio::select! {
             biased;
             () = shutdown.clone().cancelled_owned() => return,
-            _ = tokio::time::timeout_at(wake, requests.recv()) => {}
+            request = tokio::time::timeout_at(wake, requests.recv()) => {
+                if request.is_ok() {
+                    history = CandidateHistory::default();
+                }
+            }
         }
         let outcome = tokio::select! {
             biased;
             () = shutdown.clone().cancelled_owned() => return,
-            outcome = Box::pin(shared.collect()) => outcome,
+            outcome = Box::pin(shared.collect(&mut history)) => outcome,
         };
         report("collect", outcome);
         wake = Instant::now() + shared.config.poll_interval();
@@ -394,10 +402,10 @@ pub fn purge_cutoff(now: OffsetDateTime) -> time::Date {
 }
 
 impl Shared {
-    pub(super) async fn collect(&self) -> Result<(), Failure> {
+    pub(super) async fn collect(&self, history: &mut CandidateHistory) -> Result<(), Failure> {
         let now = self.now();
         let auto_review = self.judge.is_some();
-        let mut errors = self.collect_x_targets(now, auto_review).await;
+        let mut errors = history.collect(self, now, auto_review).await;
         let community: Vec<String> = self
             .config
             .targets
@@ -417,41 +425,6 @@ impl Shared {
         }
         errors.extend(self.expire_and_purge(now).await);
         Failure::join(errors).map_or(Ok(()), Err)
-    }
-
-    async fn collect_x_targets(&self, now: OffsetDateTime, auto_review: bool) -> Vec<Failure> {
-        let mut errors = Vec::new();
-        let cutoff = ago(now, LOOKBACK);
-        for target in self
-            .config
-            .targets
-            .iter()
-            .filter(|t| !t.x_user_id.is_empty())
-        {
-            let mut candidates = Vec::new();
-            let end = self
-                .collect_pages(TimelineTask::Collect, target, MAX_TIMELINE_PAGES, |page| {
-                    take_page(page, target, cutoff, &mut candidates)
-                })
-                .await;
-            if let Some(error) = end.into_error() {
-                errors.push(Failure::wrap(
-                    format!("collect target {}", target.x_user_id),
-                    error,
-                ));
-            }
-            let inserted = self.store.insert_candidates(&candidates, auto_review).await;
-            match inserted {
-                Ok(0) => {}
-                Ok(inserted) => tracing::info!(
-                    channel_id = target.channel_id,
-                    inserted,
-                    "Schedule poster candidates found"
-                ),
-                Err(e) => errors.push(Failure::wrap("insert schedule poster candidates", e)),
-            }
-        }
-        errors
     }
 
     async fn expire_and_purge(&self, now: OffsetDateTime) -> Vec<Failure> {
@@ -573,23 +546,24 @@ fn take_page(
     cutoff: OffsetDateTime,
     candidates: &mut Vec<Candidate>,
 ) -> bool {
-    let own: Vec<&Status> = page
-        .results
-        .iter()
-        .filter(|item| item.author.id == target.x_user_id && !item.reposted())
-        .collect();
-    let recent: Vec<(&Status, OffsetDateTime)> = own
-        .iter()
-        .map(|item| (*item, super::dates::unix(item.created_timestamp)))
-        .filter(|(_, posted_at)| *posted_at >= cutoff)
-        .collect();
-    candidates.extend(
-        recent
-            .iter()
-            .filter(|(item, _)| item.original())
-            .filter_map(|(item, posted_at)| candidate_from(item, target, *posted_at)),
-    );
-    !own.is_empty() && recent.is_empty()
+    let mut own = false;
+    let mut recent = false;
+    for item in &page.results {
+        if item.author.id != target.x_user_id || item.reposted() {
+            continue;
+        }
+        own = true;
+        let posted_at = super::dates::unix(item.created_timestamp);
+        if posted_at >= cutoff {
+            recent = true;
+            if item.original()
+                && let Some(candidate) = candidate_from(item, target, posted_at)
+            {
+                candidates.push(candidate);
+            }
+        }
+    }
+    own && !recent
 }
 
 fn candidate_from(item: &Status, target: &Target, posted_at: OffsetDateTime) -> Option<Candidate> {

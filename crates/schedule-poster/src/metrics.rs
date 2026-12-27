@@ -147,6 +147,10 @@ impl TimelineTask {
 #[derive(Clone, Copy)]
 pub enum TimelineEvent {
     Joined,
+    Cached,
+    Slowdown,
+    Throttled,
+    Unchanged,
     Eligible,
     Retried,
     DeadlineSkipped,
@@ -156,8 +160,12 @@ pub enum TimelineEvent {
 }
 
 impl TimelineEvent {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 11] = [
         Self::Joined,
+        Self::Cached,
+        Self::Slowdown,
+        Self::Throttled,
+        Self::Unchanged,
         Self::Eligible,
         Self::Retried,
         Self::DeadlineSkipped,
@@ -169,6 +177,10 @@ impl TimelineEvent {
     const fn label(self) -> &'static str {
         match self {
             Self::Joined => "joined",
+            Self::Cached => "cached",
+            Self::Slowdown => "slowdown",
+            Self::Throttled => "throttled",
+            Self::Unchanged => "unchanged",
             Self::Eligible => "eligible",
             Self::Retried => "retried",
             Self::DeadlineSkipped => "deadline_skipped",
@@ -366,7 +378,7 @@ impl Metrics {
                 families.add_count(
                     Metric::counter(
                         "hololive_schedule_poster_x_events_total",
-                        "X timeline sharing, retry and incomplete scan events by task.",
+                        "X timeline page reuse, pacing, retry and scan events by task.",
                     ),
                     &[("task", task.label()), ("event", event.label())],
                     counts.events[event as usize].load(Ordering::Relaxed),

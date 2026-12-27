@@ -2,6 +2,7 @@ use hololive_api_shared::scheduleposter::MAX_POST_CHARS;
 use serde_json::{Value, json};
 
 use super::super::ChangesLoop;
+use crate::service::CandidateHistory;
 use crate::tests::pipeline::{Pipeline, SOPHIA_USER, interrupted_timeline};
 use crate::tests::server::Reply;
 
@@ -251,9 +252,45 @@ async fn recovery_reads_past_a_page_ending_at_the_last_completed_second() {
     let mut state = ChangesLoop::default();
     fx.shared.detect_changes(&mut state).await.expect("initial");
     assert_eq!(fx.texts(BODIES).await, ["first"]);
+    fx.next_poll();
     fx.shared.detect_changes(&mut state).await.expect("next");
     assert_eq!(fx.texts(BODIES).await, ["first", "late", "newer"]);
     assert!(!state.incomplete);
+}
+
+#[tokio::test]
+async fn accounts_sharing_a_channel_do_not_advance_each_others_floor() {
+    let mut fx = Pipeline::new(false, |seen| {
+        let (id, at, author, text, bottom) = if seen.uri.contains("id:1234/") {
+            if seen.uri.ends_with("&cursor=older") {
+                (703, 1_794_270_000, "1234", "second tail", "")
+            } else {
+                (702, 1_794_280_000, "1234", "second head", "older")
+            }
+        } else {
+            (701, 1_794_366_000, SOPHIA_USER, "first account", "")
+        };
+        let mut item = status(id, at, text);
+        item["author"]["id"] = json!(author);
+        Reply::json(
+            200,
+            json!({"results": [item], "cursor": {"bottom": bottom}}).to_string(),
+        )
+    })
+    .await;
+    let mut other = fx.shared.config.targets[0].clone();
+    other.x_user_id = "1234".to_owned();
+    fx.shared.config.targets.push(other);
+    fx.publish_rows().await;
+    fx.shared
+        .detect_changes(&mut ChangesLoop::default())
+        .await
+        .expect("both accounts");
+    assert_eq!(fx.server.requests("&cursor=older").len(), 1);
+    assert_eq!(
+        fx.texts(BODIES).await,
+        ["first account", "second head", "second tail"]
+    );
 }
 
 async fn shared_poll(fx: &Pipeline, state: &mut ChangesLoop, observed: &tokio::sync::Notify) {
@@ -264,7 +301,8 @@ async fn shared_poll(fx: &Pipeline, state: &mut ChangesLoop, observed: &tokio::s
         () = observed.notified() => {}
         result = &mut changes => panic!("changes ended before shared page: {result:?}"),
     }
-    let (collect, changes) = tokio::join!(biased; fx.shared.collect(), changes);
+    let mut history = CandidateHistory::default();
+    let (collect, changes) = tokio::join!(biased; fx.shared.collect(&mut history), changes);
     changes.expect("change poll");
     let error = collect.expect_err("candidate continuation failed");
     assert!(hololive_shared::failure::render(&error).contains("unexpected status 503"));
@@ -329,11 +367,13 @@ async fn timeline_shared_page_keeps_independent_cutoffs_prefixes_and_recovery() 
     assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_attempts_total{result="failed",task="collect"} 1"#));
 
+    fx.next_poll();
     shared_poll(&fx, &mut state, &observed).await;
     assert!(state.incomplete);
     assert_eq!(fx.texts(BODIES).await, ["initial", "recent"]);
     assert_eq!(fx.server.requests("/statuses").len(), 4);
     assert_eq!(fx.server.requests("&cursor=partial").len(), 1);
+    fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await

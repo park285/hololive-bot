@@ -76,7 +76,7 @@ impl FetchError {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Hash)]
 pub struct Author {
     #[serde(default, deserialize_with = "null_default")]
     pub id: String,
@@ -84,7 +84,7 @@ pub struct Author {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Hash)]
 pub struct Status {
     #[serde(default, deserialize_with = "null_default")]
     pub id: String,
@@ -157,18 +157,36 @@ pub struct Cursor {
     pub bottom: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Default, Deserialize)]
+struct TimelineResponse {
+    code: Option<u16>,
+    results: Option<Vec<Status>>,
+    cursor: Option<Cursor>,
+}
+
+#[derive(Debug)]
 pub struct StatusPage {
-    #[serde(default, deserialize_with = "null_default")]
     pub results: Vec<Status>,
-    #[serde(default, deserialize_with = "null_default")]
     pub cursor: Cursor,
+    pub encoded_len: usize,
 }
 
 pub fn decode_status_page(body: &[u8]) -> Result<StatusPage, SourceError> {
-    serde_json::from_slice::<Option<StatusPage>>(body)
-        .map(Option::unwrap_or_default)
-        .map_err(SourceError::Decode)
+    let response = serde_json::from_slice::<Option<TimelineResponse>>(body)
+        .map_err(SourceError::Decode)?
+        .unwrap_or_default();
+    if let Some(code) = response.code
+        && code != 200
+    {
+        return Err(SourceError::Decode(serde::de::Error::custom(format_args!(
+            "unexpected timeline result code {code}"
+        ))));
+    }
+    Ok(StatusPage {
+        encoded_len: response.results.as_ref().map_or(0, |_| body.len()),
+        results: response.results.unwrap_or_default(),
+        cursor: response.cursor.unwrap_or_default(),
+    })
 }
 
 pub fn https_host(raw: &str) -> Option<String> {

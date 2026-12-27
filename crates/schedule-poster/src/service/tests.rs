@@ -7,13 +7,16 @@ use serde_json::json;
 use time::OffsetDateTime;
 use tokio::time::{Instant, advance, pause, resume, sleep, timeout_at};
 
-use super::{purge_cutoff, take_page};
+use super::{CandidateHistory, purge_cutoff, take_page};
 use crate::config::Target;
 use crate::metrics::TimelineTask::{Changes, Collect};
 use crate::source::{REQUEST_TIMEOUT, SourceError, decode_status_page};
 use crate::tests::harness::{date, go_testdata};
 use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline, now};
 use crate::tests::server::Reply;
+
+mod incremental;
+mod reuse;
 
 const POSTER_ID: i64 = 2_119_784_604_752_343_207;
 
@@ -41,7 +44,8 @@ async fn collect_stores_only_recent_own_poster_originals() {
         }
     })
     .await;
-    fx.shared.collect().await.expect("collect");
+    let mut history = CandidateHistory::default();
+    fx.shared.collect(&mut history).await.expect("collect");
     let cursors: Vec<String> = fx
         .server
         .requests("/statuses")
@@ -68,7 +72,10 @@ async fn collect_stores_only_recent_own_poster_originals() {
         }
     );
     assert_eq!(poster.review_status, ReviewStatus::Pending);
-    fx.shared.collect().await.expect("second collect");
+    fx.shared
+        .collect(&mut history)
+        .await
+        .expect("second collect");
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters")
             .await
@@ -93,9 +100,10 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
     )
     .await;
     let ids = "SELECT id::text FROM schedule_posters ORDER BY id";
+    let mut history = CandidateHistory::default();
     let error = fx
         .shared
-        .collect()
+        .collect(&mut history)
         .await
         .expect_err("second page unavailable");
     assert!(hololive_shared::failure::render(&error).contains("unexpected status 500"));
@@ -110,7 +118,7 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
     assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 0"#));
     recovered.store(true, Ordering::Relaxed);
-    fx.shared.collect().await.expect("next poll");
+    fx.shared.collect(&mut history).await.expect("next poll");
     assert_eq!(
         fx.texts(ids).await,
         [(POSTER_ID - 1).to_string(), POSTER_ID.to_string()]
@@ -125,7 +133,10 @@ async fn timeline_retries_one_500_with_the_same_cursor_and_counts_both_attempts(
         c => page(c),
     })
     .await;
-    fx.shared.collect().await.expect("recovered timeline");
+    fx.shared
+        .collect(&mut CandidateHistory::default())
+        .await
+        .expect("recovered timeline");
     let requests = fx.server.requests("/statuses");
     let cursors: Vec<_> = requests.iter().map(|r| cursor(&r.uri)).collect();
     assert_eq!(cursors, ["", "page2", "page2", "page3"]);
@@ -360,6 +371,7 @@ async fn timeline_overlap_shares_one_retry_but_not_the_scans_or_next_poll() {
     assert!(metrics.contains(r#"x_events_total{event="recovered",task="collect"} 1"#));
     assert_page_episodes(&metrics, 1, 0);
     assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 1"#));
+    fx.next_poll();
     let next = fx.shared.collect_pages(Changes, target, 1, |_| false).await;
     assert!(matches!(next, super::PageEnd::Completed));
     assert_eq!(fx.server.requests("/statuses").len(), 3);
@@ -487,8 +499,9 @@ async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll()
         }
     })
     .await;
+    let mut history = CandidateHistory::default();
     fx.shared
-        .collect()
+        .collect(&mut history)
         .await
         .expect_err("retry limit on page 3");
     let requests = fx.server.requests("/statuses");
@@ -497,7 +510,11 @@ async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll()
         cursors,
         ["", "", "", "page2", "page2", "page2", "page3", "page3"]
     );
-    fx.shared.collect().await.expect("fresh retry budget");
+    fx.next_poll();
+    fx.shared
+        .collect(&mut history)
+        .await
+        .expect("fresh retry budget");
     let requests = fx.server.requests("/statuses");
     let cursors: Vec<_> = requests[8..].iter().map(|r| cursor(&r.uri)).collect();
     assert_eq!(cursors, ["", "", "page2", "page3"]);
@@ -519,11 +536,27 @@ async fn lookback_spanning_twelve_pages_completes_and_keeps_every_recent_poster(
         Reply::json(200, page.to_string())
     })
     .await;
+    let mut history = CandidateHistory::default();
     fx.shared
-        .collect()
+        .collect(&mut history)
         .await
         .expect("lookback reached on page 12");
     assert_eq!(fx.server.requests("/statuses").len(), 12);
+    assert_eq!(
+        fx.texts("SELECT id::text FROM schedule_posters")
+            .await
+            .len(),
+        11
+    );
+    fx.next_poll();
+    fx.shared.collect(&mut history).await.expect("unchanged");
+    let requests = fx.server.requests("/statuses");
+    assert_eq!(requests.len(), 13);
+    assert_eq!(cursor(&requests[12].uri), "");
+    assert!(
+        fx.metrics()
+            .contains(r#"x_events_total{event="unchanged",task="collect"} 1"#)
+    );
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters")
             .await
@@ -561,7 +594,7 @@ async fn assert_pages(cursors: Vec<String>, requests: usize, expected_error: Opt
         });
         Reply::json(200, page.to_string())
     }).await;
-    let result = fx.shared.collect().await;
+    let result = fx.shared.collect(&mut CandidateHistory::default()).await;
     if let Some(reason) = expected_error {
         let error = hololive_shared::failure::render(&result.expect_err("incomplete pages"));
         assert!(error.contains(reason), "{error}");
@@ -580,7 +613,11 @@ async fn assert_pages(cursors: Vec<String>, requests: usize, expected_error: Opt
 #[tokio::test]
 async fn collect_reports_a_failing_page_and_keeps_going() {
     let fx = Pipeline::new(false, |_| Reply::json(503, "")).await;
-    let error = fx.shared.collect().await.expect_err("page fails");
+    let error = fx
+        .shared
+        .collect(&mut CandidateHistory::default())
+        .await
+        .expect_err("page fails");
     assert!(hololive_shared::failure::render(&error).contains(SOPHIA_USER));
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters").await,
