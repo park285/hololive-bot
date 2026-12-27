@@ -205,7 +205,7 @@ impl Shared {
         let mut floor = schedule.posted_at.max(jst_midnight(schedule.week.start()));
         if let Some(mark) = state
             .collected
-            .get(&target.channel_id)
+            .get(&target.x_user_id)
             .filter(|mark| mark.poster_id == schedule.poster_id)
         {
             floor = floor.max(mark.newest.unwrap_or(floor));
@@ -321,13 +321,13 @@ fn remember_collection(
     let mut newest = collected.newest;
     if let Some(mark) = state
         .collected
-        .get(&target.channel_id)
+        .get(&target.x_user_id)
         .filter(|mark| mark.poster_id == schedule.poster_id)
     {
         newest = newest.max(mark.newest);
     }
     state.collected.insert(
-        target.channel_id.clone(),
+        target.x_user_id.clone(),
         CollectMark {
             poster_id: schedule.poster_id,
             newest,

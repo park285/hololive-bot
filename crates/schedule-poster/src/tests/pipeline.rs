@@ -96,6 +96,12 @@ fn decisions(base_url: &str) -> gemini::Client {
 }
 
 impl Pipeline {
+    pub fn next_poll(&self) {
+        self.shared
+            .flights
+            .expire_idle_pages(Duration::from_mins(5));
+    }
+
     pub async fn new(
         judged: bool,
         handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
