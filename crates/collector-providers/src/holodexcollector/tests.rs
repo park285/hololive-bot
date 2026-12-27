@@ -220,13 +220,16 @@ fn client_builds_the_live_request() {
     let client =
         HolodexClient::new(http_client(Provider::Holodex), BASE, "  key  ", 64).expect("client");
     assert_eq!(
-        client.endpoint().as_str(),
+        client.endpoint(false).as_str(),
         "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming&include=mentions"
     );
     let secrets = ["key"];
-    let request = client.request(&secrets).expect("request");
+    let request = client.request(&secrets, true).expect("request");
     assert_eq!(request.action, "request holodex live");
-    assert_eq!(request.url, client.endpoint());
+    assert_eq!(
+        request.url.as_str(),
+        "https://holodex.net/api/v2/live?org=Hololive&status=live%2Cupcoming&include=mentions%2Cdescription"
+    );
     assert_eq!(request.secrets, ["key"]);
     assert_eq!(request.max_body, 64);
     assert_live_headers(&request.headers);
@@ -323,6 +326,27 @@ async fn schedule_items_name_rostered_mentions_as_guest_channels() {
     assert!(
         live.iter().all(|payload| !payload.contains("UC_A")),
         "{live:?}"
+    );
+}
+
+#[tokio::test]
+async fn only_schedule_carries_the_description_even_without_mentions() {
+    let body = SAMPLE_LIVE.replace(
+        "\"title\": \"Upcoming stream\",",
+        r#""title":"Upcoming stream","description":"同期枠\n本日おやすみ　@OtonoseKanade","#,
+    );
+    let payload = payloads("holodex_schedule", &body).await;
+    let guests = schedule_guests(&payload[0]);
+    assert_eq!(
+        guests[1].description,
+        "同期枠\n本日おやすみ　@OtonoseKanade"
+    );
+    assert_eq!(guests[0].description, "");
+    assert!(
+        payloads("holodex_live", &body)
+            .await
+            .iter()
+            .all(|p| !p.contains("OtonoseKanade"))
     );
 }
 

@@ -26,6 +26,8 @@ const PUBLISHED_POSTER_SQL: &str = include_str!("queries/published_poster.sql");
 const SCHEDULE_COLUMNS: &str = include_str!("queries/schedule_columns.sql");
 const NOTICE_POSTER: &str = include_str!("queries/notice_poster.sql");
 
+pub(super) const CLAIM_COLLAB: Statement = asset!("claim_collab");
+pub(super) const SETTLE_COLLAB: Statement = asset!("settle_collab");
 pub(super) const CLAIM_NOTICE: Statement = asset!("claim_notice");
 pub(super) const COLLECTED_GUEST_STREAMS: Statement = asset!("collected_guest_streams");
 pub(super) const COLLECTED_MEMBER_STREAMS: Statement = asset!("collected_member_streams");
@@ -65,6 +67,10 @@ pub(super) static NOTICE_REVISIONS: LazyLock<Statement> =
     filled!("notice_revisions", "notice_revision", NOTICE_REVISION);
 pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
+pub(super) static STREAM_POSTS: LazyLock<Statement> =
+    filled!("stream_posts", "post_window", POST_WINDOW);
+pub(super) static CORRECT_STREAM_POSTS: LazyLock<Statement> =
+    filled!("correct_stream_posts", "post_window", POST_WINDOW);
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
     filled!("pending_posts", "post_window", POST_WINDOW);
 pub(super) const PENDING_ROWS: Statement = asset!("pending_rows");

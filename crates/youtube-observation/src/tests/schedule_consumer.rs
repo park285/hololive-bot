@@ -38,6 +38,7 @@ fn sample(initial: Timestamp, stale: bool) -> ScheduleItemV1 {
     } else {
         ScheduleItemV1 {
             collabo_talent_names: vec!["Latest guest".to_owned()],
+            description: "本日おやすみ　@OtonoseKanade".to_owned(),
             scheduled_at: shift(initial, HOUR),
             is_live: true,
             ..item("Latest title")
@@ -65,6 +66,13 @@ async fn newest_item_survives_reverse_observation_order() {
         )
         .await;
     assert_eq!(row, want);
+    let description: String = fixture
+        .scalar(
+            "SELECT description FROM youtube_schedule_items WHERE external_id = 'vid-a'",
+            &[],
+        )
+        .await;
+    assert_eq!(description, "本日おやすみ　@OtonoseKanade");
 }
 
 #[tokio::test]

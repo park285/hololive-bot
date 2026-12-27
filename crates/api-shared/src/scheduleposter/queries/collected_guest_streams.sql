@@ -15,11 +15,11 @@ WITH candidate_ids AS (
       )
 ), matched AS MATERIALIZED (
     SELECT i.video_id, i.provider, i.channel_id, i.title, i.scheduled_at, i.is_live, i.ended_at,
-           i.collabo_talent_names, i.updated_at, i.group_key, i.external_id
+           i.updated_at, i.group_key, i.external_id
     FROM youtube_schedule_items i
     WHERE i.video_id IN (SELECT video_id FROM candidate_ids)
 ), o AS (
-    SELECT DISTINCT ON (video_id) video_id, title, scheduled_at, is_live, ended_at, collabo_talent_names, updated_at
+    SELECT DISTINCT ON (video_id) video_id, title, scheduled_at, is_live, ended_at, updated_at
     FROM matched
     WHERE provider = 'hololive_official'
     ORDER BY video_id, updated_at DESC, group_key, external_id
@@ -29,7 +29,7 @@ WITH candidate_ids AS (
     WHERE provider <> 'hololive_official' AND channel_id <> ''
     ORDER BY video_id, updated_at DESC, group_key, provider, external_id
 ), m AS (
-    SELECT DISTINCT ON (video_id) video_id, collabo_talent_names, updated_at
+    SELECT DISTINCT ON (video_id) video_id, updated_at
     FROM matched
     WHERE provider = 'holodex'
     ORDER BY video_id, updated_at DESC, group_key, external_id
@@ -58,7 +58,7 @@ SELECT c.video_id,
        a.availability,
        COALESCE(v.is_short, false) AS is_short,
        d.broadcast_type,
-       COALESCE(o.collabo_talent_names, '{}') || COALESCE(m.collabo_talent_names, '{}') AS collabo_talent_names,
+       guests.participating AS collabo_talent_names,
        GREATEST(
            s.title_observed_at,
            s.schedule_observed_at,
@@ -72,6 +72,7 @@ SELECT c.video_id,
        r.end_reason,
        COALESCE(s.scheduled_start_time, h.scheduled_at, o.scheduled_at) AS scheduled_at
 FROM candidate_ids c
+JOIN youtube_confirmed_collabs guests ON guests.video_id = c.video_id
 LEFT JOIN o ON o.video_id = c.video_id
 LEFT JOIN h ON h.video_id = c.video_id
 LEFT JOIN m ON m.video_id = c.video_id
@@ -86,32 +87,3 @@ LEFT JOIN youtube_broadcast_type_decisions d
 LEFT JOIN youtube_live_reconciliation_heads r ON r.video_id = c.video_id
 WHERE COALESCE(s.started_at, s.scheduled_start_time, h.scheduled_at, o.scheduled_at) >= $1
   AND COALESCE(s.started_at, s.scheduled_start_time, h.scheduled_at, o.scheduled_at) < $2
-UNION ALL
-SELECT i.video_id,
-       i.channel_id,
-       i.provider,
-       false AS from_session,
-       CASE
-           WHEN i.ended_at IS NOT NULL THEN 'ENDED'
-           WHEN i.is_live THEN 'LIVE'
-           ELSE 'UPCOMING'
-       END AS status,
-       i.title,
-       i.scheduled_at AS effective_start,
-       NULL::timestamptz AS started_at,
-       i.ended_at,
-       ''::text AS topic_id,
-       NULL::boolean AS is_premiere,
-       NULL::text AS availability,
-       false AS is_short,
-       NULL::text AS broadcast_type,
-       i.collabo_talent_names,
-       i.updated_at AS observed_at,
-       NULL::text AS end_reason,
-       i.scheduled_at
-FROM youtube_schedule_items i
-WHERE i.video_id = ''
-  AND i.provider IN ('hololive_official', 'holodex')
-  AND cardinality(i.collabo_talent_names) > 0
-  AND i.scheduled_at >= $1
-  AND i.scheduled_at < $2

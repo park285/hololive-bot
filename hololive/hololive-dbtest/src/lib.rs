@@ -1,4 +1,5 @@
 mod cluster;
+mod collabs;
 mod database;
 mod live_runtime_state;
 pub mod messages;
@@ -9,6 +10,7 @@ mod template;
 mod tests;
 
 pub use cluster::{ClusterLock, cluster_lock};
+pub use collabs::confirm_collabs;
 pub use database::TestDatabase;
 pub use live_runtime_state::{refresh_all_live_runtime_state, refresh_all_live_runtime_state_in};
 pub use migrations::{

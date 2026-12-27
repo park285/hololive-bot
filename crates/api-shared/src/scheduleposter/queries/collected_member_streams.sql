@@ -8,17 +8,17 @@ WITH session_base AS MATERIALIZED (
       AND COALESCE(s.started_at, s.scheduled_start_time) >= $2
       AND COALESCE(s.started_at, s.scheduled_start_time) < $3
 ), matched_items AS MATERIALIZED (
-    SELECT i.video_id, i.provider, i.title, i.collabo_talent_names, i.updated_at, i.group_key, i.external_id
+    SELECT i.video_id, i.provider, i.title, i.updated_at, i.group_key, i.external_id
     FROM youtube_schedule_items i
     WHERE i.video_id <> ''
       AND i.video_id IN (SELECT video_id FROM session_base)
 ), o AS (
-    SELECT DISTINCT ON (video_id) video_id, title, collabo_talent_names, updated_at
+    SELECT DISTINCT ON (video_id) video_id, title, updated_at
     FROM matched_items
     WHERE provider = 'hololive_official'
     ORDER BY video_id, updated_at DESC, group_key, external_id
 ), h AS (
-    SELECT DISTINCT ON (video_id) video_id, title, collabo_talent_names, updated_at
+    SELECT DISTINCT ON (video_id) video_id, title, updated_at
     FROM matched_items
     WHERE provider = 'holodex'
     ORDER BY video_id, updated_at DESC, group_key, external_id
@@ -37,11 +37,12 @@ SELECT s.video_id::text,
        a.availability,
        COALESCE(v.is_short, false) AS is_short,
        d.broadcast_type,
-       COALESCE(o.collabo_talent_names, '{}') || COALESCE(h.collabo_talent_names, '{}') AS collabo_talent_names,
+       COALESCE(guests.participating, '{}') AS collabo_talent_names,
        GREATEST(s.session_observed_at, o.updated_at, h.updated_at) AS observed_at,
        r.end_reason,
        s.scheduled_start_time AS scheduled_at
 FROM session_base s
+LEFT JOIN youtube_confirmed_collabs guests ON guests.video_id = s.video_id
 LEFT JOIN o ON o.video_id = s.video_id
 LEFT JOIN h ON h.video_id = s.video_id
 LEFT JOIN youtube_video_availability a ON a.video_id = s.video_id
@@ -77,7 +78,7 @@ SELECT i.video_id,
        a.availability,
        COALESCE(v.is_short, false) AS is_short,
        d.broadcast_type,
-       i.collabo_talent_names,
+       COALESCE(guests.participating, '{}'),
        GREATEST(
            s.title_observed_at,
            s.schedule_observed_at,
@@ -89,6 +90,7 @@ SELECT i.video_id,
        r.end_reason,
        i.scheduled_at
 FROM youtube_schedule_items i
+LEFT JOIN youtube_confirmed_collabs guests ON guests.video_id = i.video_id
 LEFT JOIN youtube_live_sessions s ON i.video_id <> '' AND s.video_id = i.video_id
 LEFT JOIN youtube_video_availability a ON i.video_id <> '' AND a.video_id = i.video_id
 LEFT JOIN youtube_videos v ON i.video_id <> '' AND v.video_id = i.video_id

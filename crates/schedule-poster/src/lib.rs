@@ -1,3 +1,4 @@
+mod attendance;
 mod changes;
 mod check;
 mod collected;

@@ -17,6 +17,8 @@ use super::super::text::rune_count;
 use super::collect::{Collected, clean_post_text, display_name, one_line};
 use super::{ChangeError, ChangesLoop, ENTRY_HEAD, JudgeKey};
 
+mod corrections;
+
 const MAX_POST_VIDEOS: usize = 3;
 const MAX_STREAM_TITLE_RUNES: usize = 200;
 const MAX_STREAM_CAST: usize = 8;
@@ -214,24 +216,28 @@ impl Shared {
             .official_streams(&videos)
             .await
             .map_err(|e| ChangeError::failed("load official collabs for schedule poster", e))?;
-        if streams.is_empty() {
-            return Ok(Vec::new());
-        }
         let roster = self
             .roster()
             .map_err(|e| ChangeError::failed("load members for official collabs", e))?;
         let cast = StreamCast::new(&roster);
-        let mut posts: Vec<Post> = streams
-            .values()
-            .filter(|stream| {
-                stream.starts_at > now
-                    && stream.starts_at < until
-                    && cast.guest(stream, &target.channel_id)
-            })
-            .filter_map(|stream| {
-                official_post(stream, &cast.stream_entry(stream, &target.channel_id), now)
-            })
-            .collect();
+        let mut posts = Vec::new();
+        let mut entries = HashSet::new();
+        for stream in streams.values() {
+            if stream.starts_at <= now
+                || stream.starts_at >= until
+                || !cast.joins(stream, &target.channel_id)
+            {
+                continue;
+            }
+            let entry = cast.stream_entry(stream, &target.channel_id);
+            if stream.channel_id != target.channel_id
+                && let Some(post) = official_post(stream, &entry, now)
+            {
+                posts.push(post);
+            }
+            entries.insert(entry);
+        }
+        corrections::reconcile(&self.store, schedule, &posts, &entries, now).await?;
         posts.sort_by_key(|post| post.id);
         Ok(posts)
     }

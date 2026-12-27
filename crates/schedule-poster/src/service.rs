@@ -262,6 +262,13 @@ impl Service {
             collected.await;
             Ok(())
         });
+        if shared.judge.is_some() {
+            let attendance = super::attendance::run(Arc::clone(&shared), shutdown.clone());
+            supervisor.spawn(&mut tasks, "schedule-collab-decisions", async move {
+                attendance.await;
+                Ok(())
+            });
+        }
         if shared.detects_changes() {
             let detect = changes_loop(shared, ChangesLoop::default(), shutdown);
             supervisor.spawn(&mut tasks, "schedule-poster-changes", async move {

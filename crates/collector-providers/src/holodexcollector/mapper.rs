@@ -30,6 +30,7 @@ struct RowWire {
     end_actual: String,
     channel: ChannelWire,
     mentions: Option<Vec<MentionWire>>,
+    description: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -61,6 +62,7 @@ pub struct LiveRow {
     started: Option<Timestamp>,
     ended: Option<Timestamp>,
     mentions: BTreeSet<String>,
+    description: String,
 }
 
 pub fn parse_live_rows(body: &JsonDocument) -> Result<Vec<LiveRow>, CollectError> {
@@ -115,6 +117,7 @@ fn parse_row(raw: &RawValue) -> Option<LiveRow> {
         started: instant(&wire.start_actual).ok()?,
         ended: instant(&wire.end_actual).ok()?,
         mentions,
+        description: wire.description.unwrap_or_default(),
     })
 }
 
@@ -233,6 +236,7 @@ fn schedule_item(row: &LiveRow, allowed: &BTreeSet<&str>) -> Option<ScheduleItem
         title: title.clone(),
         scheduled_at,
         is_live: row.status == LIVE,
+        description: row.description.trim().to_owned(),
         collabo_talent_names: row
             .mentions
             .iter()

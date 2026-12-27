@@ -230,6 +230,7 @@ async fn seed_official_correction(db: &TestDatabase, poster_id: i64) {
 async fn collected_build_follows_corrections_on_friend_posters_without_added_slots() {
     let db = TestDatabase::new().await;
     seed_moved_collab(&db).await;
+    hololive_dbtest::confirm_collabs(&db).await;
     let store = Store::new(db.open_role_pool(ROLE).await);
     let mut planned = planned_row(
         date!(2026 - 12 - 17),

@@ -78,6 +78,7 @@ fn evidence(observation: &Observation) -> Result<Evidence, Error> {
             ended_at: item.ended_at.map(system_time),
             is_live: item.is_live,
             collabo_talent_names: item.collabo_talent_names,
+            description: item.description,
         })
         .collect();
     Ok(Evidence {
@@ -197,6 +198,7 @@ async fn upsert_item(
                 &item.is_live,
                 &item.collabo_talent_names,
                 &observation.effective_at,
+                &item.description,
             ],
         )
         .await

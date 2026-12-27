@@ -32,7 +32,7 @@ const COLLABO: &str = "INSERT INTO youtube_schedule_items
  VALUES
      ('g1', 'hololive_official', 'old', 'v-up', 'UCalpha', 'old', TIMESTAMPTZ '2026-05-24T10:20:00Z', ARRAY['Old'], TIMESTAMPTZ '2026-05-24T08:00:00Z'),
      ('g1', 'hololive_official', 'new', 'v-up', 'UCalpha', 'new', TIMESTAMPTZ '2026-05-24T10:20:00Z', ARRAY['Alpha', 'Beta'], TIMESTAMPTZ '2026-05-24T09:00:00Z'),
-     ('g2', 'holodex', 'x', 'v-live', 'UCalpha', 'x', TIMESTAMPTZ '2026-05-24T10:00:00Z', ARRAY['Ignored'], TIMESTAMPTZ '2026-05-24T09:00:00Z')";
+     ('g2', 'holodex', 'x', 'v-live', 'UCalpha', 'x', TIMESTAMPTZ '2026-05-24T10:00:00Z', ARRAY['Guest'], TIMESTAMPTZ '2026-05-24T09:00:00Z')";
 
 fn owned(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -55,6 +55,7 @@ fn expected() -> Vec<Session> {
         status: "live".to_owned(),
         start_actual: Timestamp::new(at("2026-05-24T09:55:00Z")),
         thumbnail: "https://thumb".to_owned(),
+        collabo_talent_names: owned(&["Guest"]),
         link: "https://youtube.com/watch?v=v-live".to_owned(),
         topic_id: "singing".to_owned(),
         channel: Some(channel()),
@@ -92,6 +93,7 @@ async fn recent_sessions_map_live_and_near_upcoming_rows_like_go() {
     let database = Database::new().await;
     database.exec(SEED, &[]).await;
     database.exec(COLLABO, &[]).await;
+    hololive_dbtest::confirm_collabs(&database.db).await;
     let sessions = Sessions::new(database.pool.clone());
     let channels = owned(&["UCalpha", "UCbeta"]);
     let now = at(NOW);

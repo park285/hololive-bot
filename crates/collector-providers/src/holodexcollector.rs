@@ -4,6 +4,7 @@ mod tests;
 mod mapper;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 use hololive_model::contracts::sourceobservation::{
@@ -52,22 +53,37 @@ impl HolodexClient {
         })
     }
 
-    fn request<'a>(&self, secrets: &'a [&'a str]) -> Result<JsonRequest<'a>, CollectError> {
+    pub fn schedule_feed(self: &Arc<Self>) -> impl Fetch + use<> {
+        ScheduleFeed(Arc::clone(self))
+    }
+
+    fn request<'a>(
+        &self,
+        secrets: &'a [&'a str],
+        schedule: bool,
+    ) -> Result<JsonRequest<'a>, CollectError> {
         Ok(JsonRequest {
             action: "request holodex live",
-            url: self.endpoint(),
+            url: self.endpoint(schedule),
             headers: self.headers()?,
             secrets,
             max_body: self.max_body,
         })
     }
 
-    fn endpoint(&self) -> Url {
+    fn endpoint(&self, schedule: bool) -> Url {
         let mut url = self.base.join(&["live"]);
         url.query_pairs_mut()
             .append_pair("org", "Hololive")
             .append_pair("status", "live,upcoming")
-            .append_pair("include", "mentions");
+            .append_pair(
+                "include",
+                if schedule {
+                    "mentions,description"
+                } else {
+                    "mentions"
+                },
+            );
         url
     }
 
@@ -86,10 +102,24 @@ impl HolodexClient {
     }
 }
 
+impl HolodexClient {
+    async fn fetch_live(&self, schedule: bool) -> Result<JsonDocument, CollectError> {
+        let secrets = [self.api_key.expose()];
+        self.http.get_json(self.request(&secrets, schedule)?).await
+    }
+}
+
 impl Fetch for HolodexClient {
     async fn fetch(&self) -> Result<JsonDocument, CollectError> {
-        let secrets = [self.api_key.expose()];
-        self.http.get_json(self.request(&secrets)?).await
+        self.fetch_live(false).await
+    }
+}
+
+struct ScheduleFeed(Arc<HolodexClient>);
+
+impl Fetch for ScheduleFeed {
+    async fn fetch(&self) -> Result<JsonDocument, CollectError> {
+        self.0.fetch_live(true).await
     }
 }
 

@@ -7,7 +7,7 @@ WITH stored AS (
 
     ON CONFLICT (post_id, channel_id) DO UPDATE
     SET body = EXCLUDED.body, status = 'unjudged', reason = '', schedule_info = NULL, kind = NULL,
-        matched_poster_id = NULL, matched_rows_at = NULL
+        matched_poster_id = NULL, matched_rows_at = NULL, collab_withdrawn = false
     WHERE e.status <> 'revoked' AND char_length(EXCLUDED.body) > char_length(e.body) AND starts_with(EXCLUDED.body, e.body)
     RETURNING e.post_id, e.channel_id
 ), cleared AS (

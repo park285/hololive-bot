@@ -161,6 +161,7 @@ async fn official_streams_prefer_session_then_other_provider_times_and_channels(
         &[],
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     let ids = [
         "vSession",
         "vHolodex",
@@ -199,6 +200,7 @@ async fn holodex_guests_survive_a_newer_row_from_another_provider() {
         &[],
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     let streams = fx
         .store
         .official_streams(&["vMention".to_owned()])
@@ -277,6 +279,7 @@ async fn latest_rows_break_ties_per_video_before_filtering_ended_streams_and_rem
         &[&start, &update],
     )
     .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     let streams = fx
         .store
         .official_streams(&["removed", "ended", "otherEnded", "kept"].map(str::to_owned))
@@ -327,6 +330,7 @@ async fn schedule_reads_stay_bounded_with_guest_history_and_many_requested_video
         )
         .await;
     let table_rows = i64::try_from(inserted).expect("schedule row count");
+    hololive_dbtest::confirm_collabs(&fx.db).await;
     fx.exec("ANALYZE youtube_schedule_items", &[]).await;
     for mode in ["force_generic_plan", "force_custom_plan"] {
         let mut lease = fx.store.lease().await.expect("lease");

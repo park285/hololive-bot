@@ -21,6 +21,7 @@ pub struct Item {
     pub ended_at: Option<SystemTime>,
     pub is_live: bool,
     pub collabo_talent_names: Vec<String>,
+    pub description: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
