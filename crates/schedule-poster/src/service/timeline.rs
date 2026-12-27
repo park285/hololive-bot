@@ -190,7 +190,7 @@ impl Shared {
             self.metrics.attempt(task, &target.channel_id, outcome);
             let error = match result? {
                 Ok(page) => {
-                    self.record_recovery(task, number, page_retries);
+                    self.record_recovery(task, &target.channel_id, number, page_retries);
                     return Ok(Arc::new(page));
                 }
                 Err(error) => error,
@@ -204,6 +204,7 @@ impl Shared {
             self.metrics.timeline_event(task, TimelineEvent::Eligible);
             tracing::warn!(
                 task = task.label(),
+                channel_id = target.channel_id,
                 page = number,
                 attempt = page_retries,
                 status = 500,
@@ -219,11 +220,18 @@ impl Shared {
         }
     }
 
-    fn record_recovery(&self, task: TimelineTask, page: usize, page_retries: u32) {
+    fn record_recovery(
+        &self,
+        task: TimelineTask,
+        channel_id: &str,
+        page: usize,
+        page_retries: u32,
+    ) {
         if page_retries > 0 {
             self.metrics.timeline_event(task, TimelineEvent::Recovered);
             tracing::info!(
                 task = task.label(),
+                channel_id,
                 page,
                 page_retries,
                 "Schedule poster timeline page recovered after retry"

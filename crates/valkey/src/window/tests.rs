@@ -15,10 +15,12 @@ fn server_error(kind: ServerErrorKind) -> RedisError {
 
 async fn after_lost_reply(entry: &Entry, connection: &ConnectionManager) -> Vec<i64> {
     let lost = std::sync::OnceLock::new();
-    let recovered = recover(|reconcile| {
+    let recovered = recover(60_000, |reconcile| {
         let lost = &lost;
         async move {
-            let reply = entry.invoke(connection, reconcile).await?;
+            let reply = entry
+                .invoke(connection, reconcile.then_some(entry.now_ms + 1))
+                .await?;
             if reconcile {
                 return Ok(reply);
             }
@@ -28,7 +30,13 @@ async fn after_lost_reply(entry: &Entry, connection: &ConnectionManager) -> Vec<
     })
     .await
     .expect("recover lost reply");
-    assert_eq!(recovered, lost.into_inner().expect("original reply"));
+    let original = lost.into_inner().expect("original reply");
+    assert_eq!(recovered[..2], original[..2]);
+    if original[0] == 0 {
+        assert!((1..original[2]).contains(&recovered[2]));
+    } else {
+        assert_eq!(recovered[2], 0);
+    }
     recovered
 }
 
@@ -70,30 +78,29 @@ async fn a_disconnect_before_pruning_only_counts_live_entries_without_charging()
     let entry = Entry {
         key: format!("api:holo:ip:{}", uuid::Uuid::new_v4()),
         member: "unconfirmed".into(),
-        now_ms: 161_000,
+        now_ms: 160_000,
         window_ms: 60_000,
-        limit: 2,
+        limit: 60,
         ttl_sec: 60,
     };
     let mut seed = redis::cmd("ZADD");
-    seed.arg(&entry.key)
-        .arg(101_000)
-        .arg("expired")
-        .arg(150_000)
-        .arg("live");
-    assert_eq!(seed.query_async::<i64>(&mut connection).await.unwrap(), 2);
+    seed.arg(&entry.key).arg(101_000).arg("expired");
+    for index in 0..59 {
+        seed.arg(160_500).arg(format!("live-{index}"));
+    }
+    assert_eq!(seed.query_async::<i64>(&mut connection).await.unwrap(), 60);
     let error = entry
-        .invoke(&connection, true)
+        .invoke(&connection, Some(161_000))
         .await
-        .expect_err("only one live charge");
+        .expect_err("only 59 live charges");
     assert_eq!(
         error.kind(),
         ErrorKind::Server(ServerErrorKind::ResponseError)
     );
-    let full = Entry { limit: 1, ..entry };
+    let full = Entry { limit: 59, ..entry };
     assert_eq!(
-        full.invoke(&connection, true).await.unwrap(),
-        [0, 1, 49_000]
+        full.invoke(&connection, Some(161_000)).await.unwrap(),
+        [0, 59, 59_500]
     );
     let members: Vec<String> = redis::cmd("ZRANGE")
         .arg(&full.key)
@@ -102,7 +109,9 @@ async fn a_disconnect_before_pruning_only_counts_live_entries_without_charging()
         .query_async(&mut connection)
         .await
         .unwrap();
-    assert_eq!(members, ["expired", "live"]);
+    assert_eq!(members.len(), 60);
+    assert_eq!(members[0], "expired");
+    assert!(!members.contains(&full.member));
 }
 
 #[tokio::test]
@@ -120,24 +129,24 @@ async fn disconnect_before_execution_cannot_deny_using_expired_members() {
         ttl_sec: 60,
     };
     assert_eq!(
-        entry.invoke(&connection, false).await.expect("old"),
+        entry.invoke(&connection, None).await.expect("old"),
         [1, 1, 0]
     );
     entry.now_ms += 1;
     entry.member = "live".to_owned();
     assert_eq!(
-        entry.invoke(&connection, false).await.expect("live"),
+        entry.invoke(&connection, None).await.expect("live"),
         [1, 2, 0]
     );
-    entry.now_ms += 59_999;
+    entry.now_ms += 59_000;
     entry.member = "missing".to_owned();
-    let error = recover(|reconcile| {
+    let error = recover(60_000, |reconcile| {
         let (entry, connection) = (&entry, &connection);
         async move {
             if !reconcile {
                 return Err(dropped());
             }
-            entry.invoke(connection, true).await
+            entry.invoke(connection, Some(160_000)).await
         }
     })
     .await
@@ -160,7 +169,7 @@ async fn disconnect_before_execution_cannot_deny_using_expired_members() {
 async fn admission_ready_at_the_deadline_is_too_late_even_after_reconnection() {
     for disconnect in [false, true] {
         let start = Instant::now();
-        let error = recover(|reconcile| async move {
+        let error = recover(60_000, |reconcile| async move {
             if disconnect && !reconcile {
                 return Err(dropped());
             }
@@ -190,7 +199,7 @@ async fn lost_denial_cannot_claim_space_freed_by_an_intervening_prune() {
     };
     for member in ["first", "second"] {
         entry.member = member.to_owned();
-        let reply = entry.invoke(&connection, false).await.expect("fill");
+        let reply = entry.invoke(&connection, None).await.expect("fill");
         assert_eq!(reply[0], 1);
     }
     entry.now_ms += 59_999;
@@ -201,15 +210,17 @@ async fn lost_denial_cannot_claim_space_freed_by_an_intervening_prune() {
         now_ms: entry.now_ms + 1,
         ..entry
     };
-    let error = recover(|reconcile| {
+    let error = recover(60_000, |reconcile| {
         let (entry, connection, later) = (&entry, &connection, &later);
         async move {
-            let reply = entry.invoke(connection, reconcile).await?;
+            let reply = entry
+                .invoke(connection, reconcile.then_some(entry.now_ms))
+                .await?;
             if reconcile {
                 return Ok(reply);
             }
             assert_eq!(reply, [0, 2, 1]);
-            assert_eq!(later.invoke(connection, false).await?, [1, 1, 0]);
+            assert_eq!(later.invoke(connection, None).await?, [1, 1, 0]);
             Err(dropped())
         }
     })
@@ -229,16 +240,44 @@ async fn lost_denial_cannot_claim_space_freed_by_an_intervening_prune() {
     assert_eq!(members, ["later"]);
     entry.member = later.member;
     entry
-        .invoke(&connection, true)
+        .invoke(&connection, Some(entry.now_ms))
         .await
         .expect_err("same member at another score is not proof of admission");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_wait_ages_only_unconfirmed_denials() {
+    for (reply, expected) in [
+        ([0, 60, 61_000], Some([0, 60, 59_500])),
+        ([0, 60, 62_000], Some([0, 60, 60_000])),
+        ([0, 60, 1_501], Some([0, 60, 1])),
+        ([0, 60, 1_500], None),
+        ([0, 61, 1_499], None),
+        ([1, 60, 0], Some([1, 60, 0])),
+    ] {
+        let result = recover(60_000, |reconcile| async move {
+            if !reconcile {
+                return Err(dropped());
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            Ok(reply.to_vec())
+        })
+        .await;
+        match expected {
+            Some(verdict) => assert_eq!(result.expect("confirmed"), verdict),
+            None => assert_eq!(
+                result.expect_err("expired oldest charge").kind(),
+                ErrorKind::Server(ServerErrorKind::ResponseError)
+            ),
+        }
+    }
 }
 
 #[tokio::test(start_paused = true)]
 async fn loading_then_recovery_preserves_a_denial() {
     let start = Instant::now();
     let mut loading = true;
-    let result = recover(|reconcile| {
+    let result = recover(60_000, |reconcile| {
         assert!(!reconcile);
         std::future::ready(if std::mem::take(&mut loading) {
             Err(server_error(ServerErrorKind::BusyLoading))
@@ -268,7 +307,7 @@ async fn persistent_failures_stop_after_one_retry_and_permission_errors_stop_imm
         ),
     ] {
         let mut calls = 0;
-        let terminal = recover(|_| {
+        let terminal = recover(60_000, |_| {
             calls += 1;
             std::future::ready(Err(error.clone()))
         })
@@ -284,7 +323,7 @@ async fn persistent_failures_stop_after_one_retry_and_permission_errors_stop_imm
 async fn loading_backoff_at_the_deadline_cannot_start_another_charge() {
     let start = Instant::now();
     let mut calls = 0;
-    let error = recover(|_| {
+    let error = recover(60_000, |_| {
         calls += 1;
         async {
             tokio::time::sleep(RESPONSE_TIMEOUT.checked_sub(LOADING_BACKOFF).unwrap()).await;
@@ -302,7 +341,7 @@ async fn loading_backoff_at_the_deadline_cannot_start_another_charge() {
 async fn reconnection_has_only_the_remainder_of_the_first_deadline() {
     let start = Instant::now();
     let mut calls = 0;
-    let terminal = recover(|retry| {
+    let terminal = recover(60_000, |retry| {
         calls += 1;
         async move {
             if retry {

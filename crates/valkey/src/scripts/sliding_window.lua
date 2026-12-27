@@ -1,18 +1,19 @@
 local key = KEYS[1]
-local now_ms = tonumber(ARGV[1])
+local charge_ms = tonumber(ARGV[1])
 local window_ms = tonumber(ARGV[2])
 local limit = tonumber(ARGV[3])
 local member = ARGV[4]
 local ttl_sec = tonumber(ARGV[5])
 
-local reconcile = ARGV[6] == '1'
+local reconcile = tonumber(ARGV[6])
+local now_ms = reconcile or charge_ms
 local cutoff = now_ms - window_ms
 local count
 local oldest
 if reconcile then
   local minimum = '(' .. cutoff
   count = redis.call('ZCOUNT', key, minimum, '+inf')
-  local candidates = redis.call('ZRANGEBYSCORE', key, now_ms, now_ms, 'LIMIT', 0, limit)
+  local candidates = redis.call('ZRANGEBYSCORE', key, charge_ms, charge_ms, 'LIMIT', 0, limit)
   for _, candidate in ipairs(candidates) do
     if candidate == member then
       return {1, count, 0}

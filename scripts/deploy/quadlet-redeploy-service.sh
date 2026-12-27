@@ -21,13 +21,12 @@ case "${1:-}" in
     [[ $# -eq 2 ]] || usage
     services=(hololive-api)
     candidate_refs[hololive-api]="$2"
-    migrator_ref="$2"
     ;;
   hololive-alarm-worker)
     [[ $# -eq 3 ]] || usage
     services=(hololive-alarm-worker)
     candidate_refs[hololive-alarm-worker]="$2"
-    migrator_ref="$3"
+    candidate_refs[hololive-api]="$3"
     ;;
   --quiesce)
     [[ $# -eq 3 ]] || usage
@@ -35,7 +34,6 @@ case "${1:-}" in
     services=(hololive-alarm-worker hololive-api)
     candidate_refs[hololive-api]="$2"
     candidate_refs[hololive-alarm-worker]="$3"
-    migrator_ref="$2"
     ;;
   --resume)
     [[ $# -eq 3 ]] || usage
@@ -489,7 +487,6 @@ if [[ "$mode" == resume ]]; then
   done
   check_receipt
   quiescence_started=true
-  migrator_ref="${candidate_refs[hololive-api]}"
 fi
 infrastructure_generation() {
   local state running cid image started
@@ -509,10 +506,10 @@ assert_infrastructure() {
   local actual
   actual="$(infrastructure_generation)" && [[ "$actual" == "$infrastructure" ]] || die "accepted database generation changed"
 }
-for service in "${services[@]}"; do
-  candidate_ids[$service]="$(resolve_image "${candidate_refs[$service]}" "$service")"
+for name in "${!candidate_refs[@]}"; do
+  candidate_ids[$name]="$(resolve_image "${candidate_refs[$name]}" "$name")"
 done
-migrator_id="$(resolve_image "$migrator_ref" hololive-api)"
+migrator_id="${candidate_ids[hololive-api]}"
 postgres_capacity_assert_target "$ROOT_DIR" "$compose_env"
 assert_writer_endpoint() {
   local unit="$quadlet_dir/$1.container" values

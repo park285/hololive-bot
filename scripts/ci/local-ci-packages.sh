@@ -113,7 +113,7 @@ scripttest_packages_for() {
 }
 
 select_scripttest_packages() {
-    local file package
+    local file package rest
     local -A scripttest=()
     for file in "$@"; do
         if [[ ! -f "$file" || "$file" == scripts/ci/* || "$file" == .github/* ]]; then
@@ -143,6 +143,11 @@ select_scripttest_packages() {
         esac
         scripttest_packages_for "${file}"
         if (( ${#SCRIPTTEST_MATCHES[@]} == 0 )); then
+            case "$file" in
+                crates/*/src/*.rs|hololive/*/src/*.rs|crates/*/tests/*.rs|hololive/*/tests/*.rs)
+                    rest=${file#*/}
+                    [[ -f "${file%%/*}/${rest%%/*}/Cargo.toml" ]] && continue ;;
+            esac
             return 0
         fi
         for package in "${SCRIPTTEST_MATCHES[@]}"; do

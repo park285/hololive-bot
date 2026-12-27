@@ -82,7 +82,7 @@ const APPROVED_ROLLBACK_ORDER: &[&str] = &[
 fn deploy_migrates_with_the_candidate_before_activation() {
     let h = Harness::new();
     let c = DeployCase::new(&h, API, true, REVISION);
-    succeeds("success", &c.deploy("success"));
+    succeeds("tag removed after resolution", &c.deploy("api_untagged"));
     c.assert_order("success", SUCCESS_ORDER);
     c.assert_no_call("success", r"^pair (prepare|activate hololive-api previous)");
     assert!(
