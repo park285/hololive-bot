@@ -86,7 +86,7 @@ fn sample_entry() -> CalendarEntry {
 
 #[tokio::test]
 async fn calendar_resolves_month_offsets_and_single_page_content_type() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let finder = FakeFinder::ok(vec![sample_entry()]);
     let seen = Arc::clone(&finder.seen);
@@ -122,7 +122,7 @@ async fn calendar_resolves_month_offsets_and_single_page_content_type() {
 
 #[tokio::test]
 async fn calendar_falls_back_on_render_failure_and_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-cal-2");
@@ -164,7 +164,7 @@ async fn calendar_falls_back_on_render_failure_and_logs_the_cause() {
 
 #[tokio::test]
 async fn calendar_query_failure_replies_once_and_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-cal-5");
     let ctx = DispatchContext {
@@ -200,7 +200,7 @@ async fn calendar_query_failure_replies_once_and_logs_the_cause() {
 
 #[tokio::test]
 async fn calendar_suppresses_text_fallback_on_outcome_unknown() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     reply.fail_next_image(SendError::OutcomeUnknown("uncertain".to_owned()));
@@ -239,7 +239,7 @@ async fn calendar_suppresses_text_fallback_on_outcome_unknown() {
 
 #[tokio::test]
 async fn calendar_falls_back_on_image_send_failure() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = FakeReply::plain();
     reply.fail_next_image(SendError::Failed("upload failed".to_owned()));

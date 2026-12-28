@@ -33,8 +33,8 @@ pub const TRANSPORT_LIST: [&str; 7] = [
     "collector-image.tar.sha256",
 ];
 pub const MIGRATION_SOURCES: [&str; 2] = [
-    "hololive/hololive-api/scripts/migrations/002_epoch4_fixture.sql",
-    "hololive/hololive-api/scripts/migrations/contracts/002_epoch4_fixture.sql",
+    "hololive/hololive-api/scripts/migrations/002_epoch5_fixture.sql",
+    "hololive/hololive-api/scripts/migrations/contracts/002_epoch5_fixture.sql",
 ];
 pub const COORDINATOR_FILES: [&str; 6] = [
     "scripts/deploy/po-central-cutover.sh",
@@ -195,12 +195,12 @@ impl StagedCli {
             .join("hololive/hololive-api/scripts/migrations");
         write(
             migrations.join("manifest.txt"),
-            "1 001_schema_epoch4_baseline.sql\n2 002_epoch4_fixture.sql\n",
+            "1 001_schema_epoch5_baseline.sql\n2 002_epoch5_fixture.sql\n",
         );
         for name in [
-            "001_schema_epoch4_baseline.sql",
-            "002_epoch4_fixture.sql",
-            "contracts/002_epoch4_fixture.sql",
+            "001_schema_epoch5_baseline.sql",
+            "002_epoch5_fixture.sql",
+            "contracts/002_epoch5_fixture.sql",
         ] {
             write(migrations.join(name), format!("SELECT '{name}';\n"));
         }

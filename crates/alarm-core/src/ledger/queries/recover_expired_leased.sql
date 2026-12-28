@@ -4,7 +4,6 @@ WITH clock AS MATERIALIZED (
     SELECT d.send_unit_id, d.lock_expires_at, d.id AS delivery_id
     FROM alarm_dispatch_deliveries d
     WHERE d.status = 'leased' AND d.lock_expires_at < (SELECT clock.now FROM clock)
-      AND d.send_unit_id IS NOT NULL
     ORDER BY d.lock_expires_at ASC, d.id ASC
     LIMIT $1::INT * $2::INT
 ), unit_candidates AS (

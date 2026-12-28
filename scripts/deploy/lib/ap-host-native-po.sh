@@ -116,15 +116,10 @@ po_snapshot_previous() {
 }
 
 po_restore_previous() {
-  local previous="${1:-}" contract state stop_status=0
+  local previous="$1" contract="$1/rollback-contract" state stop_status=0
   sudo -n systemctl disable --now "$po_service" "$po_socket" >/dev/null 2>&1 || stop_status=$?
   (( stop_status < 128 )) || return "$stop_status"
-  if [[ -z "$previous" ]]; then
-    state=absent
-  else
-    contract="$previous/rollback-contract"
-    state="$(sudo -n cat "$contract/po-unit-presence")"
-  fi
+  state="$(sudo -n cat "$contract/po-unit-presence")"
   case "$state" in
     present)
       po_validate_release "$previous"

@@ -12,18 +12,16 @@ log() { printf '[sync-opt-current] %s\n' "$*"; }
 die() { printf '[sync-opt-current] ERROR: %s\n' "$*" >&2; exit 1; }
 
 preserve_runtime=false
-application_only=false
 source_base=
 valkey_only=false
 case "$#:${1:-}" in
   0:) ;;
   1:--valkey-only) valkey_only=true ;;
   1:--preserve-runtime) preserve_runtime=true ;;
-  1:--application-only) application_only=true; preserve_runtime=true ;;
   2:--source-only)
     [[ "$2" =~ ^[0-9a-f]{40}$ ]] || die "source-only requires the full installed commit"
-    source_base="$2"; application_only=true; preserve_runtime=true ;;
-  *) die "usage: $0 [--valkey-only | --preserve-runtime | --application-only | --source-only <installed-commit>]" ;;
+    source_base="$2"; preserve_runtime=true ;;
+  *) die "usage: $0 [--valkey-only | --preserve-runtime | --source-only <installed-commit>]" ;;
 esac
 
 [[ "$(id -u)" -eq 0 ]] || die "must run as root (sudo)"
@@ -165,7 +163,7 @@ backup_current() {
   log "backup -> $backup (previous recovery points retained)"
 }
 
-if [[ "$application_only" != true ]]; then
+if [[ -z "$source_base" ]]; then
   require_valkey_stage_selected
   backup_current
 fi
@@ -238,12 +236,9 @@ if [[ "$preserve_runtime" == true ]]; then
   chown --reference="$OPT_CURRENT" "$STAGING"
 fi
 
-migrator=hololive-db-migrate.container
-migrator_path="deploy/quadlet/hololive-bot/$migrator"
-
 assert_same_file() {
   if ! { [[ -f "$1" && ! -L "$1" && -f "$2" && ! -L "$2" ]] && cmp -s -- "$1" "$2"; }; then
-    die "application-only file drift: $2"
+    die "source-only file drift: $2"
   fi
 }
 
@@ -251,9 +246,9 @@ assert_same_tree() {
   local source="$1" dest="$2" changes
   shift 2
   [[ -d "$source" && ! -L "$source" && -d "$dest" && ! -L "$dest" ]] ||
-    die "application-only tree drift: $dest"
+    die "source-only tree drift: $dest"
   changes="$(rsync -rlDEcni --delete "$@" "$source/" "$dest/")"
-  [[ -z "$changes" ]] || die "application-only tree drift: $dest ($changes)"
+  [[ -z "$changes" ]] || die "source-only tree drift: $dest ($changes)"
 }
 
 verify_execution_tree() {
@@ -273,11 +268,10 @@ verify_execution_tree() {
   bash "$verifier" "${paths[@]}" || die "exec-tree ownership verification failed"
 }
 
-sync_flags=()
-if [[ "$application_only" == true ]]; then
+if [[ -n "$source_base" ]]; then
   init_db=hololive/hololive-api/scripts/init-db
   protected=(deploy "$init_db" scripts/systemd scripts/ci/postgres-capacity-policy.tsv)
-  deploy_exceptions=("$migrator_path")
+  deploy_exceptions=()
   for path in deploy/{quadlet,compose,podman/{iris-seoul,kapu}}/README.md; do
     [[ ! -f "$STAGING/$path" || ! -f "$OPT_CURRENT/$path" ]] || deploy_exceptions+=("$path")
   done
@@ -285,7 +279,7 @@ if [[ "$application_only" == true ]]; then
   for path in "${deploy_exceptions[@]}"; do
     deploy_filters+=("--exclude=/${path#deploy/}")
     [[ -f "$STAGING/$path" && ! -L "$STAGING/$path" && -f "$OPT_CURRENT/$path" && ! -L "$OPT_CURRENT/$path" ]] ||
-      die "application-only requires a regular deployment file: $path"
+      die "source-only requires a regular deployment file: $path"
   done
   assert_same_tree "$STAGING/deploy" "$OPT_CURRENT/deploy" "${deploy_filters[@]}"
   assert_same_tree "$STAGING/$init_db" "$OPT_CURRENT/$init_db"
@@ -297,27 +291,16 @@ if [[ "$application_only" == true ]]; then
     IFS='|' read -r path dest mode <<<"$asset"
     assert_same_file "$STAGING/$path" "$OPT_CURRENT/$path"
     assert_same_file "$STAGING/$path" "$dest"
-    [[ "$(stat -c '%u:%g:%a' "$dest")" == "0:0:$mode" ]] || die "application-only installation mode drift: $dest"
+    [[ "$(stat -c '%u:%g:%a' "$dest")" == "0:0:$mode" ]] || die "source-only installation mode drift: $dest"
     protected+=("$path")
   done
-  assert_same_file "$OPT_CURRENT/$migrator_path" "$QUADLET_DIR/$migrator"
-  [[ -f "$OPT_CURRENT/.source-revision" && ! -L "$OPT_CURRENT/.source-revision" ]] ||
-    die "application-only requires a deployed source revision"
-  # shellcheck source=scripts/deploy/lib/source-revision.sh
-  . "$STAGING/scripts/deploy/lib/source-revision.sh"
-  deploy_assert_full_revision "$(<"$OPT_CURRENT/.source-revision")"
 
   links="$(find "$QUADLET_DIR" -type l -print -quit)"
-  [[ -z "$links" ]] || die "application-only symlink in Quadlet installation: $links"
-  for path in "${protected[@]}"; do
-    sync_flags+=("--exclude=/$path")
-    verify_paths+=("$OPT_CURRENT/$path")
-  done
-  for path in "${deploy_exceptions[@]}"; do
+  [[ -z "$links" ]] || die "source-only symlink in Quadlet installation: $links"
+  for path in "${protected[@]}" "${deploy_exceptions[@]}"; do
     verify_paths+=("$OPT_CURRENT/$path")
   done
   verify_execution_tree "$STAGING/scripts/deploy/verify-exec-tree-ownership.sh" "${verify_paths[@]}"
-  sync_flags+=(--checksum)
 fi
 
 # shellcheck source=scripts/deploy/lib/compose-env.sh
@@ -367,15 +350,8 @@ for feature in "${OPTIONAL_FEATURES[@]}"; do
     cp -- "$STAGING/deploy/quadlet/optional/$name/$unit.container.d/$file" "$quadlet_check_dir/$unit.container.d/"
   done
 done
-if [[ "$application_only" == true ]]; then
-  assert_same_tree "$quadlet_check_dir" "$QUADLET_DIR" "--exclude=/$migrator"
-  required_exec=--configure-login-roles
-  if [[ -n "$source_base" ]]; then
-    required_exec=--schema-only
-    assert_same_file "$STAGING/$migrator_path" "$QUADLET_DIR/$migrator"
-  fi
-  [[ "$(awk -F= '/^\[/{s=$0} s=="[Container]" && $1=="Exec"{print substr($0,6)}' "$QUADLET_DIR/$migrator")" == "$required_exec" ]] ||
-    die "installed migrator must use $required_exec"
+if [[ -n "$source_base" ]]; then
+  assert_same_tree "$quadlet_check_dir" "$QUADLET_DIR"
   generated="$QUADLET_CHECK/generated"
   mkdir "$generated"
   QUADLET_UNIT_DIRS="$quadlet_check_dir" /usr/libexec/podman/quadlet "$generated" ||
@@ -384,7 +360,7 @@ if [[ "$application_only" == true ]]; then
     /^ExecStart=/ { starts++; if ($(NF-1) !~ /^(\$\{HOLOLIVE_API_IMAGE\}|sha256:[[:xdigit:]]+)$/ || $NF != "--schema-only") bad=1 }
     /^ExecStartPre=/ { if ($0=="ExecStartPre=/usr/local/libexec/hololive-bot/quadlet-prestart hololive-db-migrate schema") schema++; else bad=1 }
     END { exit !(starts==1 && schema==1 && !bad) }
-  ' "$generated/${migrator%.container}.service" || die "application-only requires the schema-only migrator"
+  ' "$generated/hololive-db-migrate.service" || die "source-only requires the schema-only migrator"
 else
   QUADLET_UNIT_DIRS="$quadlet_check_dir" /usr/libexec/podman/quadlet -dryrun >/dev/null \
     || die "staged Quadlet units do not generate; nothing was installed"
@@ -431,24 +407,10 @@ if [[ -n "$source_base" ]]; then
   exit 0
 fi
 
-if [[ "$application_only" == true ]]; then
-  backup_current
-fi
-
 mkdir -p "$OPT_CURRENT"
-rsync -a --delete "${sync_flags[@]}" \
+rsync -a --delete \
   --exclude=/data --exclude=/logs --exclude=/backups --exclude=/runtime-config --exclude=/artifacts/worker-profile \
   "$STAGING/" "$OPT_CURRENT/"
-
-if [[ "$application_only" == true ]]; then
-  for path in "${deploy_exceptions[@]}"; do
-    rsync -ac "$STAGING/$path" "$OPT_CURRENT/$path"
-  done
-  install -m0644 -o root -g root "$STAGING/$migrator_path" "$QUADLET_DIR/$migrator"
-  verify_execution_tree "$STAGING/scripts/deploy/verify-exec-tree-ownership.sh" "${verify_paths[@]}"
-  log "application-only source and schema migrator published (HEAD=$HEAD_SHA); no daemon-reload or service activation"
-  exit 0
-fi
 
 if [[ "$preserve_runtime" == true ]]; then
   log "synced execution tree (runtime bytes and ownership unchanged)"

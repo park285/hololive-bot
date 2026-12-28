@@ -65,31 +65,21 @@ if [[ "$service" == hololive-api ]]; then
   [[ "$media" == blob-v1 ]] || die "retained API cannot reopen the binary reply outbox; recovery pair retained"
 fi
 python3 "$pair_tool" check "$service" "$previous"
-overlay="$previous/50-worker-profile.conf"
-if [[ "${release##*/}" == "$service-v2-"* ]]; then
-  overlay="$release/rollback.conf"
-  [[ -f "$release/previous.endpoint" && ! -L "$release/previous.endpoint" ]] ||
-    die "captured rollback endpoint is missing"
-  hashes="$(cd "$release" && sha256sum previous/pair.json previous.endpoint rollback.conf)"
-  cmp -s "$release/rollback.sha256" <(printf '%s\n' "$hashes") ||
-    die "retained rollback overlay or observed endpoint changed"
-fi
+overlay="$release/rollback.conf"
+[[ -f "$release/previous.endpoint" && ! -L "$release/previous.endpoint" ]] ||
+  die "captured rollback endpoint is missing"
+hashes="$(cd "$release" && sha256sum previous/pair.json previous.endpoint rollback.conf)"
+cmp -s "$release/rollback.sha256" <(printf '%s\n' "$hashes") ||
+  die "retained rollback overlay or observed endpoint changed"
 python3 "$pair_tool" verify-dropin "$service" "$previous" "$overlay"
-restore_unit=false
-if [[ -f "$previous/unit.container" ]] && ! cmp -s -- "$previous/unit.container" "$installed_unit"; then
-  restore_unit=true
-elif [[ ! -f "$previous/unit.container" ]]; then
-  echo "[WARN] $previous has no recorded base unit; the installed unit definition stays as is" >&2
-fi
 recorded_unit="$previous/unit.container"
-[[ -f "$recorded_unit" ]] || recorded_unit="$installed_unit"
+restore_unit=false
+cmp -s -- "$recorded_unit" "$installed_unit" || restore_unit=true
 compose_env="$prefix/etc/stack-secrets/hololive-bot/compose.env"
 current_endpoint="$(postgres_endpoint_quadlet "$installed_unit" "$compose_env")" || die "cannot determine current effective PostgreSQL endpoint"
 previous_endpoint="$(postgres_endpoint_quadlet "$recorded_unit" "$compose_env" "$installed_unit")" || die "cannot determine rollback effective PostgreSQL endpoint"
-if [[ "$overlay" == "$release/rollback.conf" ]]; then
-  cmp -s "$release/previous.endpoint" <(printf '%s\n' "$previous_endpoint") ||
-    die "captured running endpoint differs from the rollback configuration; retain the recovery pair"
-fi
+cmp -s "$release/previous.endpoint" <(printf '%s\n' "$previous_endpoint") ||
+  die "captured running endpoint differs from the rollback configuration; retain the recovery pair"
 postgres_endpoint_require_same "$current_endpoint" "$previous_endpoint" ||
   die "rollback not applied; current service state unchanged; recovery pair retained: $previous"
 postgres_capacity_assert_service "$ROOT_DIR" "$compose_env" "$(dirname "$installed_unit")" "$service" "$recorded_unit"
@@ -105,7 +95,7 @@ done
 if [[ "$restore_unit" == true ]]; then
   cp -p -- "$installed_unit" "$release/rollback-replaced-$service.container"
   unit_tmp="$(mktemp "$(dirname -- "$installed_unit")/.$service.container.XXXXXX")"
-  install -m 0644 -- "$previous/unit.container" "$unit_tmp"
+  install -m 0644 -- "$recorded_unit" "$unit_tmp"
   mv -f -- "$unit_tmp" "$installed_unit"
   echo "[ROLLBACK] restored the base unit the previous image ran with; run sync-opt-current.sh for the intended revision before the next deployment"
 fi

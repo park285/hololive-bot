@@ -12,7 +12,7 @@ use crate::bot::official::ReplyBuffer;
 
 #[tokio::test]
 async fn help_sends_text_to_sinks_without_images_and_records_no_fallback() {
-    let (_db, formatter) = seeded_formatter().await;
+    let formatter = seeded_formatter().await;
     let metrics = Arc::new(FallbackMetrics::new());
     let reply = ReplyBuffer::new("kakao:group-help", None);
     let command_ctx = command::Context {

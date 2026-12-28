@@ -425,7 +425,7 @@ impl SyncHost {
 
     pub fn snapshot(&self, h: &Harness, args: &[&str]) -> String {
         let opt = match args.first() {
-            Some(&"--application-only" | &"--source-only") => "opt",
+            Some(&"--source-only") => "opt",
             _ => "opt/current",
         };
         let r = h.bash(&Cmd::new(SNAPSHOT).arg(&self.0).arg(opt));

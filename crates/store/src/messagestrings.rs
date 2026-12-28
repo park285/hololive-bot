@@ -1,14 +1,8 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::time::{Duration, Instant};
-
-use hololive_db::postgres::{self, Pool, Querier, Row, Statement};
 
 #[cfg(test)]
 mod tests;
-
-const LOAD: Statement = Statement::asset(include_str!("messagestrings/queries/load.sql"));
-const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub const NAMESPACE_ORG: &str = "org";
 pub const NAMESPACE_ALARM_TYPE: &str = "alarmtype";
@@ -87,8 +81,6 @@ pub struct Requirements<'a> {
 pub enum Error {
     #[error("invalid message string: {0}")]
     Template(#[from] templates::Error),
-    #[error("load message strings")]
-    Query(#[source] postgres::Error),
     #[error("message strings missing required entries: {}", .0.join(", "))]
     Missing(Vec<String>),
 }
@@ -101,14 +93,6 @@ pub struct MessageStrings {
 }
 
 impl MessageStrings {
-    pub async fn load(pool: &Pool) -> Result<Self, Error> {
-        let lease = pool
-            .acquire_until(Instant::now() + LOAD_TIMEOUT)
-            .await
-            .map_err(Error::Query)?;
-        entries(&lease).await.map(Self::from_entries)
-    }
-
     pub fn from_entries(entries: impl IntoIterator<Item = Entry>) -> Self {
         let mut namespaces: HashMap<String, HashMap<String, String>> = HashMap::new();
         for (namespace, key, value) in entries {
@@ -154,21 +138,4 @@ impl MessageStrings {
             .and_then(|values| values.get(key))
             .map_or("", String::as_str)
     }
-}
-
-pub(crate) async fn entries(db: &impl Querier) -> Result<Vec<Entry>, Error> {
-    db.query(&LOAD, &[])
-        .await
-        .map_err(Error::Query)?
-        .iter()
-        .map(entry)
-        .collect()
-}
-
-fn entry(row: &Row) -> Result<Entry, Error> {
-    let column = |index| {
-        row.try_get::<_, String>(index)
-            .map_err(|error| Error::Query(postgres::Error::Db(error)))
-    };
-    Ok((column(0)?, column(1)?, column(2)?))
 }

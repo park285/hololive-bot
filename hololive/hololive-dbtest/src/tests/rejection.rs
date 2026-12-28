@@ -9,7 +9,7 @@ use crate::{Error, TestDatabase, apply_migrations_from};
 const CLEAN: Statement = Statement::asset(
     "SELECT to_regclass('probe') IS NULL AND to_regnamespace('hololive_dbtest_internal') IS NULL",
 );
-const PROBE_CONTRACT: &str = "SELECT to_regclass('public.probe') IS NOT NULL";
+const PROBE_CONTRACT: &str = "SELECT 'probe', to_regclass('public.probe') IS NOT NULL";
 
 static SCRATCH: AtomicU64 = AtomicU64::new(0);
 
@@ -109,7 +109,7 @@ async fn a_committed_baseline_with_a_satisfied_contract_applies() {
 async fn contracts_must_be_a_single_statement() {
     let (database, result) = apply_scratch(
         "BEGIN; CREATE TABLE public.probe(id int); COMMIT;",
-        "true), false); SELECT coalesce((true",
+        "SELECT 'probe', true) AS checks(name, ok); SELECT * FROM (SELECT 'probe', true",
     )
     .await;
     let error = result.expect_err("multi-statement contract").to_string();

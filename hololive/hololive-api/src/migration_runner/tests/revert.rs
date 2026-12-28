@@ -1,58 +1,13 @@
-use hololive_db::postgres::{Querier, Statement};
+use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
 
-use super::support::{all_files, exec, migrate, truth};
+use super::support::{all_files, exec, migrate, table_exists, truth};
 use crate::migration_runner::{Mode, Outcome};
 
 const REVERT_COLLABS: &str =
-    include_str!("../../../scripts/migrations/revert/024_epoch4_collab_decisions.sql");
-const REVERT_RETENTION: &str = include_str!(
-    "../../../scripts/migrations/revert/023_epoch4_event_grade_observation_retention.sql"
-);
-const REVERT_COLLECTED_SOURCE: &str = include_str!(
-    "../../../scripts/migrations/revert/022_epoch4_schedule_poster_collected_source.sql"
-);
-const REVERT_CARD_ROUTE: &str =
-    include_str!("../../../scripts/migrations/revert/021_epoch4_alarm_kakao_card_route.sql");
-const REVERT_BACKUP_DROP: &str = include_str!(
-    "../../../scripts/migrations/revert/020_epoch4_drop_notification_template_go_backup.sql"
-);
-const REVERT_SETTLEMENT: &str =
-    include_str!("../../../scripts/migrations/revert/019_epoch4_handoff_settlement_proof.sql");
-const REVERT_TEMPLATES: &str = include_str!(
-    "../../../scripts/migrations/revert/018_epoch4_notification_template_minijinja.sql"
-);
-const RELEASED_HEAD: &str =
-    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^023_epoch4_')
-    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^023_epoch4_')
-    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^022_epoch4_')
-    AND EXISTS (SELECT FROM pg_catalog.pg_proc
-        WHERE oid = to_regprocedure('public.event_grade_publish(text,text,bigint,timestamptz,timestamptz,jsonb)')
-          AND prosecdef AND strpos(prosrc, 'INSERT INTO public.event_grade_observations') > 0
-          AND strpos(prosrc, 'DELETE FROM') = 0)";
-const WITHOUT_COLLECTED_SOURCE: &str =
-    "SELECT NOT EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^022_epoch4_')
-    AND NOT EXISTS (SELECT FROM public.schema_migration_checksums WHERE filename ~ '^022_epoch4_')
-    AND EXISTS (SELECT FROM public.schema_migrations WHERE filename ~ '^021_epoch4_')
-    AND EXISTS (SELECT FROM pg_catalog.pg_constraint
-        WHERE conrelid = 'public.schedule_posters'::regclass
-          AND conname = 'chk_schedule_posters_source' AND convalidated
-          AND strpos(pg_get_constraintdef(oid), 'collected') = 0)";
-const BODIES: Statement = Statement::asset(
-    "SELECT template_key || '/' || format_variant || '/' || coalesce(channel_id, ''), body
-     FROM notification_templates ORDER BY 1",
-);
-
-async fn bodies(db: &TestDatabase) -> Vec<(String, String)> {
-    let lease = db.pool().acquire().await.expect("lease");
-    lease
-        .query(&BODIES, &[])
-        .await
-        .expect("bodies")
-        .iter()
-        .map(|row| (row.get(0), row.get(1)))
-        .collect()
-}
+    include_str!("../../../scripts/migrations/revert/002_epoch5_collab_decisions.sql");
+const BASELINE_LEDGER: &str = "SELECT (SELECT array_agg(filename) FROM public.schema_migrations) = ARRAY['001_schema_epoch5_baseline.sql']
+    AND (SELECT array_agg(filename) FROM public.schema_migration_checksums) = ARRAY['001_schema_epoch5_baseline.sql']";
 
 async fn refused(db: &TestDatabase, sql: &str) -> String {
     let lease = db.pool().acquire().await.expect("lease");
@@ -62,98 +17,59 @@ async fn refused(db: &TestDatabase, sql: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn reverting_the_suffix_restores_the_released_head_and_replays_it() {
+async fn reverting_the_suffix_restores_the_baseline_and_replays_it() {
     let db = TestDatabase::blank().await;
     let files = all_files();
     migrate(&db, &files, Mode::Migrate).await.expect("head");
-    let migrated = bodies(&db).await;
 
     exec(&db, REVERT_COLLABS).await;
-    exec(&db, REVERT_RETENTION).await;
-    assert!(truth(&db, RELEASED_HEAD).await);
-    assert_eq!(bodies(&db).await, migrated);
-
-    let replayed = migrate(&db, &files, Mode::Migrate).await.expect("replay");
+    assert!(truth(&db, BASELINE_LEDGER).await);
     assert_eq!(
-        replayed,
+        migrate(&db, &files[..1], Mode::Check)
+            .await
+            .expect("baseline contract")
+            .applied,
+        0
+    );
+    assert!(!table_exists(&db, "youtube_collab_decisions").await);
+
+    assert_eq!(
+        migrate(&db, &files, Mode::Migrate).await.expect("replay"),
         Outcome {
-            applied: 2,
-            skipped: files.len() - 2,
+            applied: files.len() - 1,
+            skipped: 1,
             total: files.len(),
         }
     );
-    assert_eq!(bodies(&db).await, migrated);
     let settled = migrate(&db, &files, Mode::Check).await.expect("check");
     assert_eq!(settled.applied, 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn earlier_reverts_wait_for_the_later_suffix() {
+async fn revert_refuses_while_later_receipts_or_attendance_evidence_remain() {
     let db = TestDatabase::blank().await;
     migrate(&db, &all_files(), Mode::Migrate)
         .await
         .expect("head");
-    let migrated = bodies(&db).await;
-    for revert in [
-        REVERT_RETENTION,
-        REVERT_COLLECTED_SOURCE,
-        REVERT_CARD_ROUTE,
-        REVERT_BACKUP_DROP,
-        REVERT_SETTLEMENT,
-        REVERT_TEMPLATES,
-    ] {
-        let error = refused(&db, revert).await;
-        assert!(
-            error.contains("revert 024_epoch4_collab_decisions.sql first"),
-            "{error}"
-        );
-    }
-    assert_eq!(bodies(&db).await, migrated);
-}
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn templates_revert_refuses_once_the_go_originals_are_dropped() {
-    let db = TestDatabase::blank().await;
-    migrate(&db, &all_files(), Mode::Migrate)
-        .await
-        .expect("head");
-    let migrated = bodies(&db).await;
-    exec(&db, REVERT_COLLABS).await;
-    exec(&db, REVERT_RETENTION).await;
-    exec(&db, REVERT_COLLECTED_SOURCE).await;
-    exec(&db, REVERT_CARD_ROUTE).await;
-    exec(&db, REVERT_BACKUP_DROP).await;
-    exec(&db, REVERT_SETTLEMENT).await;
-    let error = refused(&db, REVERT_TEMPLATES).await;
-    assert!(error.contains("has no backed up original"), "{error}");
-    assert_eq!(bodies(&db).await, migrated);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn collected_source_revert_refuses_when_collected_posters_exist() {
-    let db = TestDatabase::blank().await;
-    migrate(&db, &all_files(), Mode::Migrate)
-        .await
-        .expect("head");
     exec(
         &db,
-        "INSERT INTO schedule_posters (
-             id, source, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt,
-             review_status, week_start, week_end, reviewed_at, reviewed_by, review_requested_at
-         ) VALUES (
-             555001, 'collected', 'UCROQtXcp2loQEmvpe5rhJzQ', '', '수집 일정', '', now(), '',
-             'confirmed', '2026-11-09', '2026-11-15', now(), 'auto', NULL
-         )",
+        "INSERT INTO public.schema_migrations (filename) VALUES ('003_epoch5_later.sql')",
     )
     .await;
-    exec(&db, REVERT_COLLABS).await;
-    exec(&db, REVERT_RETENTION).await;
-    let error = refused(&db, REVERT_COLLECTED_SOURCE).await;
+    let error = refused(&db, REVERT_COLLABS).await;
     assert!(
-        error.contains("still carry the collected source"),
+        error.contains("revert 003_epoch5_later.sql first"),
         "{error}"
     );
-    exec(&db, "DELETE FROM schedule_posters WHERE id = 555001").await;
-    exec(&db, REVERT_COLLECTED_SOURCE).await;
-    assert!(truth(&db, WITHOUT_COLLECTED_SOURCE).await);
+    exec(
+        &db,
+        "DELETE FROM public.schema_migrations WHERE filename = '003_epoch5_later.sql';
+         INSERT INTO public.youtube_collab_decisions (video_id, input_hash, model, outcome)
+         VALUES ('fixture', sha256('fixture'::bytea), 'fixture', 'requested')",
+    )
+    .await;
+    let error = refused(&db, REVERT_COLLABS).await;
+    assert!(error.contains("still carry attendance evidence"), "{error}");
+    assert!(table_exists(&db, "youtube_collab_decisions").await);
 }

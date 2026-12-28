@@ -6,14 +6,14 @@ KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안
 ## 1. 범위와 SSOT
 
 - 문구의 정본은 API 전용 SQLite `templates.db`의 게시본입니다.
-  첫 설치 때 PostgreSQL `notification_templates`의 MiniJinja 본문과 `message_strings`의 단문을 한 트랜잭션에서 읽습니다.
+  새 설치는 바이너리에 포함된 기본 묶음(`crates/store/src/template/defaults.json`)으로 시작하며 PostgreSQL 문구는 읽지 않습니다.
   이후 변경은 [템플릿 게시 절차](../runbooks/message-templates.md)를 따릅니다.
   방송 이력처럼 formatter가 구조를 조합하는 표면에도 같은 문자 보호·강조·링크·접기 규칙을 적용합니다.
 - 단문은 `namespace/key` 형식으로 검증하고 본문의 중괄호를 그대로 유지합니다.
   시간과 달력 등의 `%d`·`%s` 인자를 검사합니다.
   필요한 키가 없으면 게시나 기동이 실패합니다.
   명령 렌더링 실패는 `error/command_processing_failed`를 사용하며 예약 알림은 렌더링 실패 시 발송하지 않습니다.
-  키를 추가할 때는 `crates/store/src/template/strings.rs`와 시드 계약 테스트를 함께 갱신합니다.
+  키를 추가할 때는 `crates/store/src/template/strings.rs`와 기본 묶음을 함께 갱신합니다.
 - 소비 plane은 3곳: bot plane formatter(`crates/bot-commands/src/formatter/`), alarm-worker(`crates/alarm-dispatch/src/render.rs`), alarm-worker YouTube outbox formatter(`crates/alarm-youtube/src/youtube/engine/format.rs`).
   같은 키를 복수 plane이 렌더하므로 문구 변경 전에 §11 소비자 매트릭스를 확인한다.
 - API는 기동한 게시본을 사용합니다.
@@ -152,16 +152,13 @@ migration 220은 217 표준 전역 본문만 바꾸고 사용자 지정 본문·
 - `notify` 네임스페이스: 상태 글리프(✅ ℹ️ 🔔 🔕) 접두 + 한 문장. 상태 상세는 `- ` 행.
 - 원인 노출 최소화: 내부 오류는 "무엇이 실패했는지 + 재시도 안내"까지만. 스택·코드·영문 에러 금지.
 
-## 10. 변경 절차 (시드 재작성 규율)
+## 10. 변경 절차
 
-- 적용된 마이그레이션은 수정하지 않습니다.
-  새 migration은 이전 표준 본문과 정확히 일치하는 전역 기본값만 갱신합니다.
-  사용자 지정 전역 본문과 채널 override를 무조건 upsert하거나 덮어쓰지 않습니다.
-  본문 변경은 변형별로(`format_variant`) 판정하고 갱신합니다.
-- 첫 이관 전에는 승인된 읽기 경로로 `docs/current/runbooks/sql/template_list_overrides.sql`의 결과를 확인합니다.
-  전환 후에는 검증된 게시본의 `bundle.entries`에서 `scope.channel`과 `key.variant`를 대조합니다.
+- 기본 본문은 `defaults.json`에서 바꾸고, 운영 중인 설치에는 [템플릿 게시 절차](../runbooks/message-templates.md)로 게시합니다. 문구를 바꾸는 PostgreSQL 마이그레이션은 만들지 않습니다.
+- 게시할 때 편집하지 않는 전역 본문과 채널별 재정의는 그대로 보존합니다.
+  본문 변경은 서식별로(`plain`, `richtext`) 판정하고 갱신합니다.
+- 기존 재정의는 검증된 게시본의 `bundle.entries`에서 `scope.channel`과 `key.variant`로 확인합니다.
   관리 HTTP 조회 경로는 없습니다.
-- `manifest.txt`의 기존 순서를 유지하고 신규 항목을 등록합니다. 반복 적용은 본문·ID·버전·갱신 시각을 다시 변경하지 않아야 합니다.
 - 문구·배치를 복제한 golden이나 템플릿 원문 검사 대신 실제 렌더링의 동적 문자·URL·명령 복사, 빈 상태·상태 전환, 사용자 본문·저장 요청 보존을 검증합니다. 이전 표현만 고정하는 assertions는 새 문구로 재고정하지 않고 제거합니다.
 - 템플릿 `validate` 통과(`crates/store/src/template/engine.rs`)는 Iris 네이티브 서식의 안전성 증명이 아닙니다.
   `richtext` 변형의 최종 본문을 실제 RichText 변환기로 실행해 UTF-16 서식 범위, literal 기호·코드 경계·빈 강조·접기 패딩을 확인합니다.

@@ -397,7 +397,7 @@ guard가 남아 있으면 **새 ID만으로도 진행할 수 없습니다**. 전
 후보 활성화·완료 검사는 `holo-postgres:5432`만 인정합니다.
 정지할 원본의 endpoint는 hold 영수증에 기록한 값과 대조합니다.
 외부 DB override는 로컬 socket의 원장으로 대신 증명하지 않습니다.
-`hololive-db-migrate.container`와 같은 migrator 역할·관리 socket volume(`hololive-bot_holo-pg-admin-socket`, 읽기 전용)을 쓰는 일회성 client(network none)로 032의 원본 32쌍 또는 epoch-4의 기준선 1쌍과 후속 실적용 prefix, 그 위치의 물리·권한 계약 및 read-only guard `on`을 확인합니다.
+`hololive-db-migrate.container`와 같은 migrator 역할·관리 socket volume(`hololive-bot_holo-pg-admin-socket`, 읽기 전용)을 쓰는 일회성 client(network none)로 epoch-4 023 완료 원장(54쌍 또는 23쌍)이나 epoch-5 기준선 1쌍과 epoch-5 후속 실적용 prefix, 그 위치의 물리·권한 계약 및 read-only guard `on`을 확인합니다.
 client image는 실행 중인 `holo-postgres`에서 선택하고 자신이 만든 임시 container만 정리합니다.
 원장 부재·checksum 불일치·조회 실패는 변경 전에 거부하며 이 helper는 migration을 실행하지 않습니다.
 b는 중앙 관리 socket이 없으므로 같은 release의 c 수용 뒤 전환하고 `100.100.1.8:5433`을 확인합니다.

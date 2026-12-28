@@ -530,7 +530,7 @@ PREPARE admitted_head(text) AS
 SELECT current_database() = 'hololive' AND current_user = 'postgres_admin' AND inet_server_addr() IS NULL
   AND current_setting('transaction_read_only') = 'on' AND current_setting('default_transaction_read_only') = 'on'
   AND current_setting('lock_timeout') = '3s' AND current_setting('statement_timeout') = '30s'
-  AND epoch IN (3,4) AND pending = 0 AND (${contract%;}) FROM (${head_query%;}) AS head;
+  AND epoch IN (3,4,5) AND pending = 0 AND ($contract) FROM (${head_query%;}) AS head;
 EXECUTE admitted_head('$receipts');
 ROLLBACK;
 SQL

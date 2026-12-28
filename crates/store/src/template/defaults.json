@@ -1,0 +1,1348 @@
+{
+  "id": "hololive-defaults",
+  "contract_id": "hololive/ko/v1",
+  "defaults_ref": "hololive/defaults",
+  "entries": [
+    {
+      "key": {
+        "name": "ALARM_DISPATCH_NOTIFICATION",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{% if is_starting %}🔴 {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif is_scheduled %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}⏰ {{ member_name|displayline|mdsafe }} {% if is_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %}\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if collab_members %}\n콜라보: {{ collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if schedule_message %}\n{{ \"\\u200b\" }}{{ schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if url %}\n{% with link = url|trustedlink %}{% if link %}{{ link }}{% else %}{{ \"\\u200b\" }}{{ url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "ALARM_DISPATCH_NOTIFICATION",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{% if is_starting %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif is_scheduled %}⏰ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}⏰ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {% if is_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %}\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if collab_members %}\n콜라보: {{ collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if schedule_message %}\n{{ schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if url %}\n{% with link = url|trustedlink %}{% if link %}{{ link }}{% else %}{{ url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{% if is_starting %}🔴 {% if all_premiere %}선행공개{% else %}방송{% endif %} 시작{% else %}⏰ {% if all_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전{% endif %} · {{ entries|length }}개\n{%- set names = namespace(value=0) %}\n{%- for item in entries %}{% with line = item.member_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{{ \"\\u200b\" }}{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- for entry in entries %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% with line = entry.member_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{% if entry.is_starting %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif entry.is_scheduled %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} {{ entry.minutes_until }}분 전{% endif %}\n{%- if entry.title|trim %}\n{{ \"\\u200b\" }}{{ entry.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if entry.collab_members %}\n콜라보: {{ entry.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if entry.schedule_message %}\n{{ \"\\u200b\" }}{{ entry.schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if entry.url %}\n{% with link = entry.url|trustedlink %}{% if link %}{{ link }}{% else %}{{ \"\\u200b\" }}{{ entry.url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}\n{%- endfor %}"
+    },
+    {
+      "key": {
+        "name": "ALARM_DISPATCH_NOTIFICATION_GROUP",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{% if is_starting %}🔴 **{% if all_premiere %}선행공개{% else %}방송{% endif %} 시작**{% else %}⏰ **{% if all_premiere %}선행공개{% else %}방송{% endif %} {{ minutes_until }}분 전**{% endif %} · {{ entries|length }}개\n{%- set names = namespace(value=0) %}\n{%- for item in entries %}{% with line = item.member_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- for entry in entries %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = entry.member_name|displayline %}{% if line %}**{{ line|mdsafe }}** · {% endif %}{% endwith %}{% if entry.is_starting %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 시작{% elif entry.is_scheduled %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} 예정{% else %}{% if entry.is_premiere %}선행공개{% else %}방송{% endif %} {{ entry.minutes_until }}분 전{% endif %}\n{%- with line = entry.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if entry.collab_members %}\n콜라보: {{ entry.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if entry.schedule_message %}\n{{ entry.schedule_message|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if entry.url %}\n{% with link = entry.url|trustedlink %}{% if link %}{{ link }}{% else %}{{ entry.url|replace(\"\\n\", \" \")|replace(\"\\r\", \" \")|mdsafe }}{% endif %}{% endwith %}\n{%- endif %}\n{%- endfor %}"
+    },
+    {
+      "key": {
+        "name": "CELEBRATION_ANNIVERSARY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🎉 {{ member_name|displayline|mdsafe }} 데뷔 {{ years }}주년 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+    },
+    {
+      "key": {
+        "name": "CELEBRATION_ANNIVERSARY",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🎉 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 데뷔 {{ years }}주년 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+    },
+    {
+      "key": {
+        "name": "CELEBRATION_BIRTHDAY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🎂 {{ member_name|displayline|mdsafe }}{% if ordinal > 0 %} {{ ordinal }}번째{% endif %} 생일 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+    },
+    {
+      "key": {
+        "name": "CELEBRATION_BIRTHDAY",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🎂 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}{% if ordinal > 0 %} {{ ordinal }}번째{% endif %} 생일 축하합니다!{% if channel_id %}\nhttps://youtube.com/channel/{{ channel_id }}{% endif %}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_ADDED",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if added -%}\n✅ {{ member_name|displayline|mdsafe }} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{%- else -%}\nℹ️ {{ member_name|displayline|mdsafe }} 알람이 이미 설정되어 있습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_ADDED",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if added -%}\n✅ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람을 설정했습니다.\n방송 시작 5분 전에 알립니다.\n{%- else -%}\nℹ️ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람이 이미 설정되어 있습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_CLEARED",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n{%- else -%}\n✅ 알람 {{ count }}개를 모두 해제했습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_CLEARED",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n{%- else -%}\n✅ 알람 {{ count }}개를 모두 해제했습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_LIST",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n예) {{ prefix|mdescape }}알람 추가 페코라\n{%- else -%}\n🔔 설정된 알람 · {{ count }}개\n{%- for alarm in alarms %}\n{% if loop.index0 == 0 %}\n{% endif %}{{ loop.index }} · {{ alarm.member_name|displayline|mdsafe }}{% if alarm.types_label %} ({{ alarm.types_label|displayline|mdsafe }}){% endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_LIST",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n🔔 설정된 알람이 없습니다.\n예) {{ prefix|mdescape }}알람 추가 페코라\n{%- else -%}\n🔔 **설정된 알람** · {{ count }}개\n{%- for alarm in alarms %}\n{% if loop.index0 == 0 %}\n{% endif %}· {{ alarm.member_name|displayline|mdsafe }}{% if alarm.types_label %} ({{ alarm.types_label|displayline|mdsafe }}){% endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_REMOVED",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if removed -%}\n✅ {{ member_name|displayline|mdsafe }} 알람을 해제했습니다.\n{%- else -%}\nℹ️ {{ member_name|displayline|mdsafe }} 알람이 설정되어 있지 않습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_ALARM_REMOVED",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if removed -%}\n✅ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람을 해제했습니다.\n{%- else -%}\nℹ️ {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알람이 설정되어 있지 않습니다.\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_AMBIGUOUS_MEMBER",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "같은 이름의 멤버가 여러 명 있습니다.\n{% for item in candidates %}{{ item.index }} · {{ item.name|displayline|mdsafe }}\n{% endfor %}\n예) {{ \"%s%s %s\"|format(prefix, command_example, first_name|displayline)|mdescape }}"
+    },
+    {
+      "key": {
+        "name": "CMD_AMBIGUOUS_MEMBER",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "같은 이름의 멤버가 여러 명 있습니다.\n{% for item in candidates %}· {{ item.name|displayline|mdsafe }}\n{% endfor %}\n예) {{ \"%s%s %s\"|format(prefix, command_example, first_name|displayline)|mdescape }}"
+    },
+    {
+      "key": {
+        "name": "CMD_CALENDAR",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n📅 {{ year }}년 {{ month }}월 등록된 기념일이 없습니다.\n{%- else -%}\n📅 {{ year }}년 {{ month }}월 기념일 · {{ count }}개\n{%- for day2 in days %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n[{{ \"%02d/%02d\"|format(day2.month, day2.day) }}]\n{%- for item in day2.entries %}\n{% if item.is_birthday %}🎂 {{ item.name|displayline|mdsafe }} 생일{% else %}🎉 {{ item.name|displayline|mdsafe }} 데뷔 {{ item.years }}주년{% endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_CALENDAR",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n📅 {{ year }}년 {{ month }}월 등록된 기념일이 없습니다.\n{%- else -%}\n📅 **{{ year }}년 {{ month }}월 기념일** · {{ count }}개\n{%- for day2 in days %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n**{{ \"%02d/%02d\"|format(day2.month, day2.day) }}**\n{%- for item in day2.entries %}\n{% if item.is_birthday %}🎂 {{ item.name|displayline|mdsafe }} 생일{% else %}🎉 {{ item.name|displayline|mdsafe }} 데뷔 {{ item.years }}주년{% endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_CHANNEL_SCHEDULE",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if not channel_name -%}\n❌ 채널 정보를 찾을 수 없습니다.\n{%- elif count == 0 -%}\n📅 {{ channel_name|displayline|mdsafe }}: {{ days }}일 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 {{ channel_name|displayline|mdsafe }} 일정 · {{ count }}개 · {{ days }}일 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n{% if stream.is_live %}지금 방송 중{% else %}다음: {{ stream.time_info|mdsafe }}{% endif %}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% if stream.is_live %}🔴 방송 중{% else %}{{ stream.time_info|mdsafe }}{% endif %}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_CHANNEL_SCHEDULE",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if not channel_name|displayline -%}\n❌ 채널 정보를 찾을 수 없습니다.\n{%- elif count == 0 -%}\n📅 {% with line = channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: {{ days }}일 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 {% with line = channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 일정 · {{ count }}개 · {{ days }}일 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n{% if stream.is_live %}지금 방송 중{% else %}다음: {{ stream.time_info|mdsafe }}{% endif %}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% if stream.is_live %}🔴 **방송 중**{% else %}**{{ stream.time_info|mdsafe }}**{% endif %}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_HELP",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "홀로라이브 봇 명령어\n\n[방송]\n{{ prefix|mdescape }}라이브 - 방송 중 목록\n{{ prefix|mdescape }}라이브 [멤버명] - 멤버 라이브 확인\n{{ prefix|mdescape }}예정 - 예정 방송 목록\n{{ prefix|mdescape }}예정 [멤버명] - 멤버 예정 방송\n{{ prefix|mdescape }}멤버 [이름] - 일주일 이내 방송 일정\n{{ prefix|mdescape }}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{ prefix|mdescape }}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n[방송 이력]\n{{ prefix|mdescape }}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{ prefix|mdescape }}방송이력 경마 30 - 최근 30일 경마\n{{ prefix|mdescape }}방송기록 페코라 게임 - 멤버·타입 필터\n{{ prefix|mdescape }}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{ prefix|mdescape }}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n[멤버]\n{{ prefix|mdescape }}멤버 - 전체 멤버 목록\n{{ prefix|mdescape }}정보 [멤버명] - 프로필 조회\n\n[알람]\n{{ prefix|mdescape }}알람 추가 [멤버명]\n{{ prefix|mdescape }}알람 제거 [멤버명]\n{{ prefix|mdescape }}알람 목록\n{{ prefix|mdescape }}알람 초기화\n\n[기념일]\n{{ prefix|mdescape }}기념일 - 이번 달 생일·주년\n{{ prefix|mdescape }}기념일 다음달 / 저번달\n\n[기타]\n{{ prefix|mdescape }}도움말 - 도움말"
+    },
+    {
+      "key": {
+        "name": "CMD_HELP",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "**홀로라이브 봇 명령어**\n\n**방송**\n{{ prefix|mdescape }}라이브 - 방송 중 목록\n{{ prefix|mdescape }}라이브 [멤버명] - 멤버 라이브 확인\n{{ prefix|mdescape }}예정 - 예정 방송 목록\n{{ prefix|mdescape }}예정 [멤버명] - 멤버 예정 방송\n{{ prefix|mdescape }}멤버 [이름] - 일주일 이내 방송 일정\n{{ prefix|mdescape }}방송시간 [멤버명] [N일] - 방송 시간 합계(기본 7일)\n{{ prefix|mdescape }}스케쥴 [멤버명] - 이번 주 일정 포스터\n\n**방송 이력**\n{{ prefix|mdescape }}방송이력/방송기록 [멤버명] [타입] - 종료된 방송 이력\n{{ prefix|mdescape }}방송이력 경마 30 - 최근 30일 경마\n{{ prefix|mdescape }}방송기록 페코라 게임 - 멤버·타입 필터\n{{ prefix|mdescape }}방송이력 카테고리:게임 14일 개수:10 - 타입·기간·개수\n타입: 게임/잡담/노래/ASMR/멤버십/이벤트/경마/동시시청/뉴스/기타/미분류\n{{ prefix|mdescape }}방송이력 썸네일 [video_id] - 종료 방송 썸네일\n\n**멤버**\n{{ prefix|mdescape }}멤버 - 전체 멤버 목록\n{{ prefix|mdescape }}정보 [멤버명] - 프로필 조회\n\n**알람**\n{{ prefix|mdescape }}알람 추가 [멤버명]\n{{ prefix|mdescape }}알람 제거 [멤버명]\n{{ prefix|mdescape }}알람 목록\n{{ prefix|mdescape }}알람 초기화\n\n**기념일**\n{{ prefix|mdescape }}기념일 - 이번 달 생일·주년\n{{ prefix|mdescape }}기념일 다음달 / 저번달\n\n**기타**\n{{ prefix|mdescape }}도움말 - 도움말"
+    },
+    {
+      "key": {
+        "name": "CMD_LIVE_STREAMS",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n현재 방송 중인 멤버가 없습니다.\n{%- else -%}\n🔴 방송 중 · {{ count }}개\n{%- set names = namespace(value=0) %}\n{%- for item in streams %}{% with line = item.channel_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{{ \"\\u200b\" }}{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {{ stream.channel_name|displayline|mdsafe }}{%- if stream.elapsed %} · {{ stream.elapsed }}{%- endif %}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_LIVE_STREAMS",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n현재 방송 중인 멤버가 없습니다.\n{%- else -%}\n🔴 **방송 중** · {{ count }}개\n{%- set names = namespace(value=0) %}\n{%- for item in streams %}{% with line = item.channel_name|displayline %}{% if line %}{% if names.value %} · {% else %}\n{% endif %}{{ line|mdsafe }}{% set names.value = names.value + 1 %}{% endif %}{% endwith %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = stream.channel_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}{%- if stream.elapsed %} · {{ stream.elapsed }}{%- endif %}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_DIRECTORY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if groups|length == 0 -%}\n👤 등록된 멤버가 없습니다.\n{%- else -%}\n👤 멤버 목록 · {{ total }}명\n{%- for group in groups %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n[{{ group.group_name|displayline|mdsafe }}]\n{%- for item in group.members %}\n{%- if item.primary or item.secondary %}\n· {% if item.show_both %}{{ item.primary|displayline|mdsafe }} ({{ item.secondary|displayline|mdsafe }}){% elif item.primary %}{{ item.primary|displayline|mdsafe }}{% elif item.secondary %}{{ item.secondary|displayline|mdsafe }}{% endif %}\n{%- endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_DIRECTORY",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if groups|length == 0 -%}\n👤 등록된 멤버가 없습니다.\n{%- else -%}\n👤 **멤버 목록** · {{ total }}명\n{%- for group in groups %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = group.group_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}\n{%- for item in group.members %}\n{%- if item.primary|displayline or item.secondary|displayline %}\n· {% if item.show_both and item.primary|displayline and item.secondary|displayline %}{{ item.primary|displayline|mdsafe }} ({{ item.secondary|displayline|mdsafe }}){% elif item.primary|displayline %}{{ item.primary|displayline|mdsafe }}{% elif item.secondary|displayline %}{{ item.secondary|displayline|mdsafe }}{% endif %}\n{%- endif %}\n{%- endfor %}\n{%- endfor %}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NOT_FOUND",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ '{{ member_name|displayline|mdsafe }}' 멤버를 찾을 수 없습니다."
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NOT_FOUND",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "❌ '{{ member_name|displayline|mdsafe }}' 멤버를 찾을 수 없습니다."
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NOT_LIVE",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{{ \"\\u200b\" }}{{ member_name|displayline|mdsafe }}: 현재 방송 중이 아닙니다."
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NOT_LIVE",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: 현재 방송 중이 아닙니다."
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NO_UPCOMING",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "📅 {{ member_name|displayline|mdsafe }}: {{ hours }}시간 이내 예정된 방송이 없습니다."
+    },
+    {
+      "key": {
+        "name": "CMD_MEMBER_NO_UPCOMING",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "📅 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %}: {{ hours }}시간 이내 예정된 방송이 없습니다."
+    },
+    {
+      "key": {
+        "name": "CMD_PROFILE",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if names|length == 0 -%}\n👤 멤버 정보\n{%- else -%}\n👤 {{ names[0]|displayline|mdsafe }}\n{%- if names|length > 1 %}\n별칭: {{ names[1:]|join(\" / \")|displayline|mdsafe }}\n{%- endif %}\n{%- endif %}\n{%- if catchphrase %}\n\"{{ catchphrase|displayline|mdsafe }}\"\n{%- endif %}\n{%- if summary %}\n\n{{ \"\\u200b\" }}{{ summary|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- endif %}\n{%- if highlights %}\n\n[하이라이트]\n{%- for item in highlights %}\n· {{ item|displayline|mdsafe }}\n{%- endfor %}\n{%- endif %}\n{%- if data_rows %}\n\n[프로필]\n{%- for item in data_rows %}\n{%- if item.multiline %}\n{{ item.label|displayline|mdsafe }}:\n{{ \"\\u200b\" }}{{ item.value|mdsafe|replace(\"\\r\\n\", \"\\n\")|replace(\"\\n\", \"\\n\\u200b\") }}\n{%- else %}\n{{ item.label|displayline|mdsafe }}: {{ item.value|displayline|mdsafe }}\n{%- endif %}\n{%- endfor %}\n{%- endif %}\n{%- if social_links %}\n\n[링크]\n{%- for link in social_links %}\n{% if loop.index0 > 0 %}\n{% endif %}{{ link.label|displayline|mdsafe }}\n{{ link.url }}\n{%- endfor %}\n{%- endif %}\n{%- if official_url %}\n\n공식 프로필\n{{ official_url }}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_PROFILE",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if names|length == 0 -%}\n👤 **멤버 정보**\n{%- else -%}\n👤 {% with line = names[0]|displayline %}{% if line %}**{{ line|mdsafe }}**{% else %}**멤버 정보**{% endif %}{% endwith %}\n{%- if names|length > 1 %}\n별칭: {{ names[1:]|join(\" / \")|displayline|mdsafe }}\n{%- endif %}\n{%- endif %}\n{%- with line = catchphrase|displayline %}{% if line %}\n*\"{{ line|mdsafe }}\"*\n{%- endif %}{% endwith %}\n{%- if summary %}\n\n{{ summary|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- endif %}\n{%- if highlights %}\n\n**하이라이트**\n{%- for item in highlights %}\n· {{ item|displayline|mdsafe }}\n{%- endfor %}\n{%- endif %}\n{%- if data_rows %}\n\n**프로필**\n{%- for item in data_rows %}\n{%- if item.multiline %}\n{{ item.label|displayline|mdsafe }}:\n{{ item.value|mdsafe|replace(\"\\r\\n\", \"\\n\") }}\n{%- else %}\n{{ item.label|displayline|mdsafe }}: {{ item.value|displayline|mdsafe }}\n{%- endif %}\n{%- endfor %}\n{%- endif %}\n{%- if social_links %}\n\n**링크**\n{%- for link in social_links %}\n{% if loop.index0 > 0 %}\n{% endif %}{{ link.label|displayline|mdsafe }}\n{{ link.url }}\n{%- endfor %}\n{%- endif %}\n{%- if official_url %}\n\n**공식 프로필**\n{{ official_url }}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_UPCOMING_STREAMS",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n📅 {{ hours }}시간 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 예정 방송 · {{ count }}개 · {{ hours }}시간 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n다음: {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{{ loop.index }} · {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}\n{%- if stream.title|trim %}\n{{ \"\\u200b\" }}{{ stream.title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "CMD_UPCOMING_STREAMS",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{%- if count == 0 -%}\n📅 {{ hours }}시간 이내 예정된 방송이 없습니다.\n{%- else -%}\n📅 **예정 방송** · {{ count }}개 · {{ hours }}시간 이내\n{%- for stream in streams %}{% if loop.index0 == 0 %}\n다음: {% with line = stream.channel_name|displayline %}{% if line %}{{ line|mdsafe }} · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}{% endif %}{% endfor %}\n{%- if count > streams|length %}\n전체 {{ count }}개 중 {{ streams|length }}개 표시\n{%- endif %}\n{%- for stream in streams %}\n{% if loop.index0 > 0 %}──────────{% endif %}\n{% with line = stream.channel_name|displayline %}{% if line %}**{{ line|mdsafe }}** · {% endif %}{% endwith %}{{ stream.time_info|mdsafe }}\n{%- with line = stream.title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if stream.collab_members %}\n콜라보: {{ stream.collab_members|displayline|mdsafe }}\n{%- endif %}\n{%- if stream.url %}\n{{ stream.url }}\n{%- endif %}\n{%- endfor -%}\n{%- endif -%}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_COMMUNITY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🔔 {{ member_name|displayline|mdsafe }} 커뮤니티 글\n{%- if content_text|trim %}\n{{ \"\\u200b\" }}{{ content_text|displayline|truncate(100)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_COMMUNITY",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 커뮤니티 글\n{%- with line = content_text|displayline %}{% if line %}\n{{ line|truncate(100)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_COMMUNITY_GROUP",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🔔 {{ member_name|displayline|mdsafe }} 커뮤니티 글 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.content_text|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.content_text|trim %}{{ item.content_text|displayline|truncate(100)|mdsafe }}{% else %}커뮤니티 글{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_COMMUNITY_GROUP",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 커뮤니티 글 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.content_text|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.content_text|displayline %}{% if line %}{{ line|truncate(100)|mdsafe }}{% else %}커뮤니티 글{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_SHORTS",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🔔 {{ member_name|displayline|mdsafe }} 새 쇼츠\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_SHORTS",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 쇼츠\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_SHORTS_GROUP",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🔔 {{ member_name|displayline|mdsafe }} 새 쇼츠 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.title|trim %}{{ item.title|displayline|truncate(64)|mdsafe }}{% else %}쇼츠{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_SHORTS_GROUP",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 쇼츠 · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.title|displayline %}{% if line %}{{ line|truncate(64)|mdsafe }}{% else %}쇼츠{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_VIDEO",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {{ member_name|displayline|mdsafe }} 방송 시작{% elif is_upcoming_premiere %}🔔 {{ member_name|displayline|mdsafe }} {{ minutes_until_premiere }}분 후 공개 예정{% elif is_premiere %}🔔 {{ member_name|displayline|mdsafe }} 최초공개{% else %}🔔 {{ member_name|displayline|mdsafe }} 새 영상{% endif %}\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_VIDEO",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 방송 시작{% elif is_upcoming_premiere %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} {{ minutes_until_premiere }}분 후 공개 예정{% elif is_premiere %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 최초공개{% else %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 영상{% endif %}\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_VIDEO_GROUP",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {{ member_name|displayline|mdsafe }} 방송 시작{% elif kind == \"NEW_VIDEO\" %}🔔 {{ member_name|displayline|mdsafe }} 새 영상{% else %}🔔 {{ member_name|displayline|mdsafe }} 알림{% endif %} · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|trim or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{{ n.value }} · {% if item.title|trim %}{{ item.title|displayline|truncate(64)|mdsafe }}{% else %}영상{% endif %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "OUTBOX_VIDEO_GROUP",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "{% if kind == \"LIVE_STREAM\" %}🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 방송 시작{% elif kind == \"NEW_VIDEO\" %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 새 영상{% else %}🔔 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 알림{% endif %} · {{ count }}개\n{%- set n = namespace(value=0) %}\n{%- for item in items %}\n{%- if item.title|displayline or item.url %}\n{% if n.value > 0 %}──────────{% endif %}\n{% set n.value = n.value + 1 -%}\n{% with line = item.title|displayline %}{% if line %}{{ line|truncate(64)|mdsafe }}{% else %}영상{% endif %}{% endwith %}\n{%- if item.url %}\n{{ item.url }}\n{%- endif %}\n{%- endif %}\n{%- endfor %}\n{%- if n.value != count %}\n\n전체 {{ count }}개 중 {{ n.value }}개 표시\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "X_SPACE_STARTED",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "🔴 {{ member_name|displayline|mdsafe }} 스페이스 시작\n{%- if title|trim %}\n{{ \"\\u200b\" }}{{ title|displayline|truncate(64)|mdsafe }}\n{%- endif %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "X_SPACE_STARTED",
+        "locale": "ko",
+        "variant": "richtext"
+      },
+      "scope": "base",
+      "body": "🔴 {% with line = member_name|displayline %}{% if line %}**{{ line|mdsafe }}**{% endif %}{% endwith %} 스페이스 시작\n{%- with line = title|displayline %}{% if line %}\n{{ line|truncate(64)|mdsafe }}\n{%- endif %}{% endwith %}\n{%- if url %}\n{{ url }}\n{%- endif %}"
+    },
+    {
+      "key": {
+        "name": "alarmtype/ALL",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "전체"
+    },
+    {
+      "key": {
+        "name": "alarmtype/ANNIVERSARY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "주년"
+    },
+    {
+      "key": {
+        "name": "alarmtype/BIRTHDAY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "생일"
+    },
+    {
+      "key": {
+        "name": "alarmtype/COMMUNITY",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "커뮤니티"
+    },
+    {
+      "key": {
+        "name": "alarmtype/LIVE",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송"
+    },
+    {
+      "key": {
+        "name": "alarmtype/SHORTS",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "쇼츠"
+    },
+    {
+      "key": {
+        "name": "calendar/badge_anniversary",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "데뷔 %d주년"
+    },
+    {
+      "key": {
+        "name": "calendar/badge_birthday",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "생일"
+    },
+    {
+      "key": {
+        "name": "calendar/day",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d월 %d일"
+    },
+    {
+      "key": {
+        "name": "calendar/empty",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "등록된 기념일이 없습니다."
+    },
+    {
+      "key": {
+        "name": "calendar/header_month",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d년 %d월 기념일"
+    },
+    {
+      "key": {
+        "name": "calendar/overflow_footer",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "외 %d건 생략"
+    },
+    {
+      "key": {
+        "name": "calendar/summary",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "총 %d건 · 생일 %d · 데뷔주년 %d"
+    },
+    {
+      "key": {
+        "name": "calendar/unknown",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "알 수 없음"
+    },
+    {
+      "key": {
+        "name": "error/alarm_add_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알람 설정 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/alarm_clear_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알람 초기화 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/alarm_list_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알람 목록 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/alarm_need_member_name_add",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 멤버 이름을 입력해주세요.\n예) !알람 추가 페코라"
+    },
+    {
+      "key": {
+        "name": "error/alarm_need_member_name_remove",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 멤버 이름을 입력해주세요.\n예) !알람 제거 페코라"
+    },
+    {
+      "key": {
+        "name": "error/alarm_remove_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알람 제거 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/alarm_service_not_initialized",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알람 서비스가 초기화되지 않았습니다."
+    },
+    {
+      "key": {
+        "name": "error/broadcast_history_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 이력 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/broadcast_thumbnail_download_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "고화질 썸네일을 다운로드하지 못했습니다."
+    },
+    {
+      "key": {
+        "name": "error/broadcast_thumbnail_not_found",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "종료된 방송 이력에서 해당 video_id를 찾지 못했습니다."
+    },
+    {
+      "key": {
+        "name": "error/broadcast_thumbnail_usage",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "사용법: 방송이력 썸네일 <video_id>"
+    },
+    {
+      "key": {
+        "name": "error/broadcast_time_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 시간 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/broadcast_type_unknown",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "알 수 없는 방송 타입입니다. 사용 가능: 게임, 잡담, 노래, ASMR, 멤버십, 이벤트, 경마, 동시시청, 뉴스, 기타, 미분류"
+    },
+    {
+      "key": {
+        "name": "error/calendar_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 기념일 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/cannot_display_member_info",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 멤버 정보를 표시할 수 없습니다."
+    },
+    {
+      "key": {
+        "name": "error/command_processing_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 명령 처리 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/command_rate_limited",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 조회 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
+    },
+    {
+      "key": {
+        "name": "error/graduated_member_blocked",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "⚠️ 졸업한 멤버입니다."
+    },
+    {
+      "key": {
+        "name": "error/invalid_alarm_usage",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 지원하지 않는 알람 명령입니다.\n예) !알람 추가 페코라"
+    },
+    {
+      "key": {
+        "name": "error/iris_connection_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요."
+    },
+    {
+      "key": {
+        "name": "error/live_stream_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 라이브 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/member_profile_build_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 프로필을 구성하지 못했습니다."
+    },
+    {
+      "key": {
+        "name": "error/member_profile_load_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 프로필을 불러오는 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/no_member_info_found",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 등록된 멤버 정보를 찾을 수 없습니다."
+    },
+    {
+      "key": {
+        "name": "error/schedule_need_member_name",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 멤버 이름을 입력해주세요.\n예) !일정 페코라"
+    },
+    {
+      "key": {
+        "name": "error/schedule_poster_need_member_name",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 멤버 이름을 입력해주세요.\n예) !스케쥴 소피아"
+    },
+    {
+      "key": {
+        "name": "error/schedule_poster_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 일정 포스터 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/schedule_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 일정 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "error/unknown_command",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 알 수 없는 명령입니다.\n!도움말에서 사용 가능한 명령을 확인할 수 있습니다."
+    },
+    {
+      "key": {
+        "name": "error/upcoming_stream_query_failed",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "❌ 예정 방송 조회 중 오류가 발생했습니다."
+    },
+    {
+      "key": {
+        "name": "karing/alarm_title_live",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "라이브 시작"
+    },
+    {
+      "key": {
+        "name": "karing/alarm_title_live_premiere",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "선행공개 시작"
+    },
+    {
+      "key": {
+        "name": "karing/alarm_title_prelive",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 %d분 전 알림"
+    },
+    {
+      "key": {
+        "name": "karing/alarm_title_prelive_premiere",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "선행공개 %d분 전 알림"
+    },
+    {
+      "key": {
+        "name": "karing/count_suffix",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%s · %d건"
+    },
+    {
+      "key": {
+        "name": "karing/item_title_community_fallback",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "커뮤니티 알림"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_time_community",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 커뮤니티"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_time_live",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 알림"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_time_shorts",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 쇼츠"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_time_video",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 영상"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_time_video_premiere",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d분 후 공개"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_title_community",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "커뮤니티 알림"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_title_live",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 알림"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_title_shorts",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "쇼츠 알림"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_title_video",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 영상"
+    },
+    {
+      "key": {
+        "name": "karing/outbox_title_video_premiere",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d분 후 공개 예정"
+    },
+    {
+      "key": {
+        "name": "karing/status_community",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "커뮤니티"
+    },
+    {
+      "key": {
+        "name": "karing/status_fallback",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "알림"
+    },
+    {
+      "key": {
+        "name": "karing/status_shorts",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "쇼츠"
+    },
+    {
+      "key": {
+        "name": "karing/status_video",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 영상"
+    },
+    {
+      "key": {
+        "name": "karing/status_video_premiere",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "최초공개"
+    },
+    {
+      "key": {
+        "name": "karing/time_fallback",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "새 알림"
+    },
+    {
+      "key": {
+        "name": "karing/time_left_live",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "지금 시작"
+    },
+    {
+      "key": {
+        "name": "karing/time_left_prelive",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d분 후 시작"
+    },
+    {
+      "key": {
+        "name": "karing/title_fallback",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "알림"
+    },
+    {
+      "key": {
+        "name": "livecard/badge_chzzk",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "치지직"
+    },
+    {
+      "key": {
+        "name": "livecard/header",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "현재 라이브"
+    },
+    {
+      "key": {
+        "name": "livecard/overflow_footer",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "외 %d건 생략"
+    },
+    {
+      "key": {
+        "name": "livecard/summary",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "총 %d건"
+    },
+    {
+      "key": {
+        "name": "misc/alarm_no_stream",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "방송 정보 없음"
+    },
+    {
+      "key": {
+        "name": "misc/alarm_no_title",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "제목 없음"
+    },
+    {
+      "key": {
+        "name": "misc/chzzk_title",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "치지직 라이브"
+    },
+    {
+      "key": {
+        "name": "misc/schedule_poster_not_found",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "이번 주 일정표가 아직 없습니다."
+    },
+    {
+      "key": {
+        "name": "misc/time_unknown",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "시간 미정"
+    },
+    {
+      "key": {
+        "name": "misc/vtuber_fallback",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "VTuber"
+    },
+    {
+      "key": {
+        "name": "notify/graduated_member_warning",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "⚠️ 졸업한 멤버입니다.\n\n"
+    },
+    {
+      "key": {
+        "name": "org/Hololive",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "Holo"
+    },
+    {
+      "key": {
+        "name": "org/Independents",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "개인세"
+    },
+    {
+      "key": {
+        "name": "org/Nijisanji",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "니지산지"
+    },
+    {
+      "key": {
+        "name": "org/Stellive",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "스텔라이브"
+    },
+    {
+      "key": {
+        "name": "profilecard/badge_graduated",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "졸업"
+    },
+    {
+      "key": {
+        "name": "rankcard/header",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "구독자 증가 순위"
+    },
+    {
+      "key": {
+        "name": "rankcard/summary",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%s · 상위 %d"
+    },
+    {
+      "key": {
+        "name": "rankcard/total",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "구독자 %s"
+    },
+    {
+      "key": {
+        "name": "social/オフィシャルグッズ",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "공식 굿즈"
+    },
+    {
+      "key": {
+        "name": "social/公式グッズ",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "공식 굿즈"
+    },
+    {
+      "key": {
+        "name": "social/歌の再生リスト",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "음악 플레이리스트"
+    },
+    {
+      "key": {
+        "name": "timefmt/relative_days",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d일 후"
+    },
+    {
+      "key": {
+        "name": "timefmt/relative_hours_minutes",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d시간 %d분 후"
+    },
+    {
+      "key": {
+        "name": "timefmt/relative_minutes",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%d분 후"
+    },
+    {
+      "key": {
+        "name": "timefmt/stream_time_days",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%s (%d일 후)"
+    },
+    {
+      "key": {
+        "name": "timefmt/stream_time_hours_minutes",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%s (%d시간 %d분 후)"
+    },
+    {
+      "key": {
+        "name": "timefmt/stream_time_minutes",
+        "locale": "ko",
+        "variant": "plain"
+      },
+      "scope": "base",
+      "body": "%s (%d분 후)"
+    }
+  ]
+}

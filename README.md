@@ -111,7 +111,7 @@ dbtest와 진단은 `scripts/maintenance/queries/*_drift.sql`의 독립 오라�
 테스트 전용 설정이며 컨테이너 중지 시 데이터가 사라지고 crash durability 검증에는 사용할 수 없습니다.
 외부 `TEST_DATABASE_URL`과 운영 PostgreSQL 설정은 변경하지 않습니다.
 
-DB 기준선은 epoch-4입니다. 현재 migrator는 완료된 epoch-3 DB와 epoch-4 DB만 받으며 epoch-2 DB와 부분 적용 백업은 거부합니다.
+새 PostgreSQL DB는 epoch-5 기준선으로 설치합니다. 기존 DB는 epoch-3 또는 epoch-4로 시작해 epoch-4 023까지 마친 원장과 실제 스키마를 확인합니다.
 거부된 DB는 이전 릴리스로 먼저 올려야 하며, 신규 migrator 실행 후의 롤백은 실행 전 백업의 별도 복원이 필요합니다.
 [적용·복구 규약](hololive/hololive-api/scripts/migrations/CONVENTIONS.md)을 먼저 확인합니다.
 
@@ -134,7 +134,7 @@ CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 �
 
 일반 테스트와 수동 비교에서 JPEG·PNG·WebP 사진을 각각 디코딩한 뒤, 기존 슬라이스를 복사하는 방식과 디코딩한 버퍼를 재사용하는 방식으로 달력과 일정표를 그립니다. 두 방식의 PNG 바이트가 일치하는지, 사진을 뺀 결과와는 다른지 확인합니다. 이 검사만 실행하려면 `cargo test --locked --release -p hololive-render-schedule --test decoded_photos`를 사용합니다.
 
-출력이 유지되어야 하는 변경은 GitHub Actions의 **Render PNG parity**에서 확인합니다. 비교할 브랜치나 태그를 선택하고 `baseline`에 그보다 앞선 커밋의 전체 SHA를 입력합니다. 기준 커밋이 렌더링 크레이트 분리 전이면 그 커밋의 `hololive-render` 비교 테스트로 기준 PNG를 기록하고, 분리 뒤이면 현재 비교 테스트를 넣어 기록합니다. 비교 테스트가 없는 커밋은 기준으로 쓸 수 없습니다. 같은 Rust 도구로 두 버전을 빌드해 일정표 30개, 달력 17개, 반투명 사진을 넣은 일정표 2개를 비교합니다. 사례 목록이나 PNG 바이트가 달라지면 실패하며, 픽셀 차이가 있으면 첫 좌표와 채널별 차이의 최댓값을 출력합니다. 레이아웃을 의도적으로 바꿨다면 그 변경이 들어간 커밋을 기준으로 선택합니다.
+출력이 유지되어야 하는 변경은 GitHub Actions의 **Render PNG parity**에서 확인합니다. 비교할 브랜치나 태그를 선택하고 `baseline`에 그보다 앞선 커밋의 전체 SHA를 입력합니다. 기준 커밋에 현재 비교 테스트를 넣어 기준 PNG를 기록합니다. `crates/render-schedule`이 없는 커밋은 기준으로 쓸 수 없습니다. 같은 Rust 도구로 두 버전을 빌드해 일정표 30개, 달력 17개, 반투명 사진을 넣은 일정표 2개를 비교합니다. 사례 목록이나 PNG 바이트가 달라지면 실패하며, 픽셀 차이가 있으면 첫 좌표와 채널별 차이의 최댓값을 출력합니다. 레이아웃을 의도적으로 바꿨다면 그 변경이 들어간 커밋을 기준으로 선택합니다.
 
 `./build-all.sh`는 이미지 빌드 전에 `local-ci.sh`로 아키텍처와 Rust 작업공간을 검사합니다. 배포·로그·빌드 스크립트는 제품 시험과 별도로 `cargo test --locked -p hololive-scripttest --tests -- --test-threads=4`로 실행합니다.
 
@@ -148,7 +148,7 @@ CSV에는 사례별 페이지 수, PNG 바이트 합계, 첫 호출 시간과 �
 
 11.0.0 worker/DB 전환은 구 프로필 호환 10.2.0의 실제 수용 뒤에만 진행합니다.
 [단일 settings schema·pairing·DB 정책 순서](deploy/compose/README.md#worker-settings-cutover-1100)를
-따르며 source 통합을 운영 수용으로 간주하지 않습니다. epoch-3 전환은 위 migration 규약을 따르며
+따르며 source 통합을 운영 수용으로 간주하지 않습니다. 이전 세대 전환은 위 migration 규약을 따르며
 구 manifest로 되돌리지 않습니다. Role limit은 네 collector의 max 7 수용 뒤
 rollout 소유자만 활성화합니다.
 

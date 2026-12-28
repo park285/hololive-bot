@@ -1,0 +1,6 @@
+SELECT format('ALTER DATABASE %I SET %I = %L', :'target', split_part(setting, '=', 1), split_part(setting, '=', 2))
+FROM pg_db_role_setting s
+JOIN pg_database d ON d.oid = s.setdatabase
+CROSS JOIN unnest(s.setconfig) setting
+WHERE d.datname = :'source' AND s.setrole = 0
+\gexec

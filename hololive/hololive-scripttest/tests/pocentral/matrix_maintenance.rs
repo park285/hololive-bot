@@ -599,7 +599,7 @@ impl MaintenanceRun<'_, '_> {
             }
             "migration_changed" => wr(
                 format!(
-                    "{}/hololive/hololive-api/scripts/migrations/001_schema_epoch4_baseline.sql",
+                    "{}/hololive/hololive-api/scripts/migrations/001_schema_epoch5_baseline.sql",
                     m.staging
                 ),
                 "-- changed\n",

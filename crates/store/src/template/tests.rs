@@ -7,23 +7,12 @@ use super::engine::{CONTRACT, key as message_key};
 use super::*;
 
 #[derive(Deserialize)]
-struct Seed {
-    key: String,
-    format: String,
-    body: String,
-}
-
-#[derive(Deserialize)]
 struct Vector {
     key: String,
     name: String,
     context: Value,
     plain: String,
     richtext: String,
-}
-
-fn seeds() -> Vec<Seed> {
-    serde_json::from_str(include_str!("fixtures/seeds.json")).expect("seed fixture")
 }
 
 fn vectors() -> Vec<Vector> {
@@ -69,14 +58,6 @@ fn context(key: TemplateKey, raw: Value) -> Value {
     }
 }
 
-fn seed_body(seeds: &[Seed], key: TemplateKey, format: Format) -> &str {
-    seeds
-        .iter()
-        .find(|seed| seed.key == key.as_str() && seed.format == format.as_str())
-        .map(|seed| seed.body.as_str())
-        .expect("seed body")
-}
-
 #[test]
 fn publication_budget_counts_json_escapes_and_reserves_space_for_later_rollbacks() {
     let bundle = Bundle {
@@ -91,57 +72,39 @@ fn publication_budget_counts_json_escapes_and_reserves_space_for_later_rollbacks
     };
     let snapshot = serde_json::json!({"version": 1, "generation": i64::MAX, "bundle": &bundle});
     let bytes = serde_json::to_vec(&snapshot).unwrap().len();
-    migration::check_snapshot_size(&bundle, bytes).unwrap();
-    assert!(migration::check_snapshot_size(&bundle, bytes - 1).is_err());
+    bundle::check_snapshot_size(&bundle, bytes).unwrap();
+    assert!(bundle::check_snapshot_size(&bundle, bytes - 1).is_err());
 }
 
 #[test]
-fn every_template_key_has_both_seed_variants() {
-    let seeds = seeds();
+fn template_names_round_trip() {
     for key in TemplateKey::ALL {
         assert_eq!(key.as_str().parse::<TemplateKey>(), Ok(key));
-        for format in Format::ALL {
-            assert_eq!(format.as_str().parse::<Format>(), Ok(format));
-            seed_body(&seeds, key, format);
-        }
     }
-    assert_eq!(seeds.len(), TemplateKey::ALL.len() * Format::ALL.len());
-}
-
-#[test]
-fn migrated_seed_bodies_validate() {
-    for seed in seeds() {
-        let key: TemplateKey = seed.key.parse().expect("seed key");
-        validate(key, &seed.body)
-            .unwrap_or_else(|error| panic!("{} {}: {error}", seed.key, seed.format));
+    for format in Format::ALL {
+        assert_eq!(format.as_str().parse::<Format>(), Ok(format));
     }
 }
 
 #[test]
-fn migrated_seeds_render_expected_outputs() {
-    let seeds = seeds();
-    let mut entries: Vec<_> = seeds
-        .into_iter()
-        .map(|seed| Entry {
-            key: message_key(seed.key.parse().unwrap(), seed.format.parse().unwrap()),
-            scope: Scope::Base,
-            body: seed.body,
-        })
-        .collect();
-    entries.extend(strings::KEYS.iter().map(|name| Entry {
-        key: templates::Key::new(name, "ko", "plain"),
-        scope: Scope::Base,
-        body: "%s {literal}".into(),
-    }));
-    let catalog = contract()
-        .unwrap()
-        .validate(Bundle {
-            id: "test".into(),
-            contract_id: CONTRACT.into(),
-            defaults_ref: "tests".into(),
-            entries,
-        })
-        .expect("all seed variants and filters");
+fn default_bundle_covers_the_contract_and_renders_expected_outputs() {
+    let bundle = defaults().expect("default bundle");
+    check_entries(&bundle).expect("default entries");
+    assert!(
+        bundle
+            .entries
+            .iter()
+            .all(|entry| entry.scope == Scope::Base)
+    );
+    let contract = contract().unwrap();
+    let mut required: Vec<_> = contract.specs().map(|spec| &spec.key).collect();
+    let mut provided: Vec<_> = bundle.entries.iter().map(|entry| &entry.key).collect();
+    required.sort();
+    assert!(provided.is_sorted());
+    provided.dedup();
+    assert_eq!(provided, required);
+    assert_eq!(provided.len(), bundle.entries.len());
+    let catalog = contract.validate(bundle).expect("default templates");
     for vector in vectors() {
         let key: TemplateKey = vector.key.parse().expect("vector key");
         let context = context(key, vector.context);

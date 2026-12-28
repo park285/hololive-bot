@@ -32,24 +32,6 @@ fn accepts_literal_files() {
 }
 
 #[test]
-fn lists_sorted_keys() {
-    let h = Harness::new();
-    let path = env_file(
-        &h,
-        "DB_PASSWORD=db-secret\nCACHE_PASSWORD=cache-secret\nALARM_DISPATCH_RETENTION_LIMIT=1000\nALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH=1000\nCOLLECTOR_RUNTIME_ALLOWED=false\n",
-    );
-    let out = h.bash(
-        &Cmd::new(r#". "$SCRIPTTEST_ROOT/scripts/deploy/lib/compose-env.sh"; compose_env_list_keys_from_file "$1""#)
-            .arg(&path),
-    );
-    succeeds("list keys", &out);
-    assert_eq!(
-        out.stdout.split_whitespace().collect::<Vec<_>>().join(" "),
-        "ALARM_DISPATCH_MAX_DELIVERIES_PER_BATCH ALARM_DISPATCH_RETENTION_LIMIT CACHE_PASSWORD COLLECTOR_RUNTIME_ALLOWED DB_PASSWORD"
-    );
-}
-
-#[test]
 fn key_exists_matches_whole_keys() {
     let h = Harness::new();
     let path = env_file(&h, "ABC=1\r\nEMPTY=\n#COMMENTED=1\n");

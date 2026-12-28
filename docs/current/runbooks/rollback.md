@@ -92,13 +92,13 @@ migration 218 이후에는 typed `last_failure_*`를 쓰지 않는 pre-177 colle
 실제 fleet/DB 계약을 만족하는 pair만 사용하며, 이 문서의 로컬 준비가 운영 canary·rollback 실행을 뜻하지 않습니다.
 
 `hololive-api`의 bot durable 상태(`bot_webhook_inbox`·`bot_reply_outbox`·명령 기록·nonce)는 SQLite 저장소(`BOT_DURABLE_STORE_PATH`)에 있습니다.
-PostgreSQL의 같은 표는 migration 014가 지웠으므로 SQLite 전환 전 image는 rollback 대상이 아닙니다.
+PostgreSQL의 같은 표는 epoch-4의 014가 지웠으므로 SQLite 전환 전 image는 rollback 대상이 아닙니다.
 bot durable 상태는 image rollback 대신 현재 durable runtime을 fix-forward합니다.
 
 ### RichText 저장 요청과의 경계
 
 새 bot outbox 및 alarm/notification/YouTube 고정 요청은 `richtext` kind/route를 사용합니다.
-`richtext` 저장 경로 제약은 epoch-4 baseline에 포함되어 있으며 기존 `text` 행은 바꾸지 않습니다.
+`richtext` 저장 경로 제약은 epoch-5 기준선에 포함되어 있으며 기존 `text` 행은 바꾸지 않습니다.
 새 RichText 요청을 저장한 이후에는 해당 타입을 모르는 구형 API/alarm writer로 롤백하지 않습니다.
 구형 writer는 저장 요청을 거부하거나 같은 ID에 다른 타입을 보내므로 현재 revision을 forward-fix합니다.
 이 변경의 로컬 DB·HTTP 검증은 운영 migration·배포·rollback 승인이나 완료를 뜻하지 않습니다.
@@ -108,7 +108,7 @@ bot durable 상태는 image rollback 대신 현재 durable runtime을 fix-forwar
 현재 schema·migration ledger·방 이름 정본을 이해하지
 못하는 이전 image는 pair가 있더라도 적용하지 않습니다. helper는 이전 image에
 `io.hololive-bot.outbox-schema="text-file-v1"`과 `io.hololive-bot.notification-template="minijinja-v1"` 라벨이
-모두 없으면 `--check`·`--apply`를 거부합니다. migration 018(r1.2.53)이 알림 템플릿 본문을 minijinja 문법으로 바꿨고, 이 라벨은 r1.2.56 image부터
+모두 없으면 `--check`·`--apply`를 거부합니다. epoch-4의 018(r1.2.53)이 알림 템플릿 본문을 minijinja 문법으로 바꿨고, 이 라벨은 r1.2.56 image부터
 붙습니다. 라벨이 없는 그 이전 image로는 되돌리지 않고 fix-forward합니다. 구 migrator(`hololive-db-migrate.service`) 실행이나
 정지한 peer unit의 연쇄 기동으로 dependencies를 다시 기동하지 않으며, 실패한 migration은
 소유자의 검증·복구 절차로 처리합니다. 데이터/세션 파괴나 서비스 자동 기동 정책 변경을

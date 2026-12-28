@@ -17,7 +17,7 @@ source_payload_files() {
   . "$root/scripts/deploy/lib/migration-receipts.sh"
   receipts="$(migration_receipts "$tree")" || return 1
   while read -r _ name; do
-    if [[ "$name" != 001_schema_epoch4_baseline.sql ]]; then
+    if [[ "$name" != 001_schema_epoch5_baseline.sql ]]; then
       printf 'hololive/hololive-api/scripts/migrations/%s\n' "$name" "contracts/$name"
     fi
   done <<<"$receipts"

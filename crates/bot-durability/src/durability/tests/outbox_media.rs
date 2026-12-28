@@ -9,13 +9,13 @@ use sqlitedb::rusqlite::params;
 use super::fixture::{self, LEASE, MESSAGE, TOKEN, entry};
 use super::outbox::settlement;
 use crate::durability::{
-    HandoffStatus, IrisAvailability, MIGRATION_NAME, MIGRATION_SQL, ManualReviewOutcome,
-    OperatorDecision, ReplyAcceptance, ReplyClaimStep, ReplyHandoffSettlement, ReplyInsertOutcome,
-    ReplyOutboxEntry, Store, SubmitStatus,
+    IrisAvailability, MIGRATION_NAME, MIGRATION_SQL, ManualReviewOutcome, OperatorDecision,
+    ReplyAcceptance, ReplyClaimStep, ReplyInsertOutcome, ReplyOutboxEntry, Store, SubmitStatus,
 };
 
 const ALBUM: &str = r#"{"kind":"images","thread_id":"7"}"#;
 const OLD_ALBUM: &str = r#"{"kind":"images","images":["/wAB","BAU="],"thread_id":"7"}"#;
+const OLD_TEXT: &str = r#"{"kind":"text","message":"이전 문구"}"#;
 const OLD_SINGLE: &str = r#"{"kind":"image","image":"/wAB","image_content_type":"image/png"}"#;
 
 fn album(ordinal: u64) -> ReplyOutboxEntry {
@@ -28,18 +28,18 @@ fn album(ordinal: u64) -> ReplyOutboxEntry {
     }
 }
 
-async fn seed_old(path: &std::path::Path, second: &'static str) {
+async fn seed_before_images_were_split(path: &std::path::Path) {
     let store = Store::open_with(
         path.to_owned(),
         &[Migration::from_static(MIGRATION_NAME, MIGRATION_SQL)],
     )
     .await
     .expect("old schema");
-    store.write(move |tx, now| {
-        for (ordinal, payload, status) in [(0, OLD_ALBUM, "pending"), (1, second, "manual_review"), (2, OLD_SINGLE, "handoff_completed")] {
+    store.write(|tx, now| {
+        for (ordinal, payload, status) in [(0, OLD_ALBUM, "pending"), (1, OLD_TEXT, "pending"), (2, OLD_SINGLE, "handoff_completed")] {
             let item = entry(MESSAGE, ordinal, payload);
             tx.execute("INSERT INTO bot_reply_outbox(message_id, phase, ordinal, room_id, payload, payload_hash, client_request_id, status, available_at, created_at, updated_at) VALUES (?1,'reply',?2,?3,?4,?5,?6,?7,?8,?8,?8)",
-                params![item.message_id, i64::try_from(ordinal).unwrap(), item.room_id, (ordinal != 2).then_some(payload), hex(&sha256(payload.as_bytes())), item.client_request_id, status, now])?;
+                params![item.message_id, i64::try_from(ordinal).unwrap(), item.room_id, (status == "pending").then_some(payload), hex(&sha256(payload.as_bytes())), item.client_request_id, status, now])?;
         }
         Ok(())
     }).await.expect("old replies");
@@ -47,136 +47,37 @@ async fn seed_old(path: &std::path::Path, second: &'static str) {
 }
 
 #[tokio::test]
-async fn upgrading_preserves_original_hash_request_order_and_receipt_only_duplicates() {
-    let dir = tempfile::tempdir().expect("temporary root");
+async fn replies_from_before_images_were_split_are_held_unchanged_and_never_sent() {
+    let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("durable/bot.db");
-    seed_old(&path, OLD_SINGLE).await;
-    let upgraded = Store::open(path.clone()).await.expect("upgrade");
-    upgraded.close().await.expect("close");
-    let store = Store::open(path).await.expect("reopen");
+    seed_before_images_were_split(&path).await;
+    let store = Store::open(path).await.unwrap();
     let repo = fixture::outbox_with(&store);
-    let original = album(0);
-    assert_eq!(
-        repo.insert(&original).await.expect("duplicate"),
-        ReplyInsertOutcome::AlreadyRecorded
-    );
-    let claim = repo
-        .claim(TOKEN, LEASE)
-        .await
-        .expect("claim")
-        .expect("album");
-    assert_eq!(claim.client_request_id, original.client_request_id);
-    assert_eq!(claim.payload, ALBUM);
-    assert_eq!(claim.images, original.images);
-    store.read(|db, _| {
-        let (hash, status, data) = db.query_row("SELECT a.payload_hash, s.status, m.data FROM bot_reply_outbox a JOIN bot_reply_outbox s ON s.ordinal=1 JOIN bot_reply_outbox_media m ON s.id=m.outbox_id WHERE a.ordinal=0", [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Vec<u8>>(2)?)))?;
-        assert_eq!(hash, hex(&sha256(OLD_ALBUM.as_bytes())));
-        assert_eq!(status, "manual_review");
-        assert_eq!(data, [255, 0, 1]);
-        Ok(())
-    }).await.expect("old identity");
-    let mut terminal = entry(
+    for _ in 0..2 {
+        assert!(matches!(
+            repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
+                .await
+                .unwrap(),
+            ReplyClaimStep::Reviewed
+        ));
+    }
+    assert!(repo.claim(TOKEN, LEASE).await.unwrap().is_none());
+    let mut finished = entry(
         MESSAGE,
         2,
         r#"{"kind":"image","image_content_type":"image/png"}"#,
     );
-    terminal.images.push(Bytes::from_static(&[255, 0, 1]));
+    finished.images.push(Bytes::from_static(&[255, 0, 1]));
     assert_eq!(
-        repo.insert(&terminal).await.expect("receipt"),
-        ReplyInsertOutcome::AlreadyRecorded
-    );
-    terminal.images[0] = Bytes::from_static(&[255, 0]);
-    assert_eq!(
-        repo.insert(&terminal).await.expect("different"),
+        repo.insert(&finished).await.unwrap(),
         ReplyInsertOutcome::PayloadDiverged
     );
-    store.close().await.expect("close");
-}
-
-#[tokio::test]
-async fn invalid_legacy_media_rolls_back_the_batch_until_the_original_is_restored() {
-    for damaged in [
-        r#"{"kind":"image","image":"!"}"#,
-        r#"{"kind":"image","image":""}"#,
-        r#"{"kind":"images","images":["AQ==",""]}"#,
-        r#"{"kind":"imagds","images":["AQ==","Ag=="]}"#,
-        r#"{"kind":"text","image":"AQ=="}"#,
-        r#"{"image":null}"#,
-        r#"{"kind":"image","image":"AQ==","images":["Ag=="]}"#,
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("durable/bot.db");
-        seed_old(&path, damaged).await;
-        assert!(Store::open(path.clone()).await.is_err());
-        let store = Store::attach(path.clone()).await.unwrap();
-        store.write(move |tx, _| {
-            assert!(tx.query_one(
-                "SELECT (SELECT payload=?1 AND media_count IS NULL AND attempts=0 AND first_attempt_at IS NULL FROM bot_reply_outbox WHERE ordinal=0)
-                 AND (SELECT payload=?2 AND status='manual_review' AND media_count IS NULL FROM bot_reply_outbox WHERE ordinal=1)
-                 AND NOT EXISTS(SELECT 1 FROM bot_reply_outbox_media)
-                 AND NOT EXISTS(SELECT 1 FROM bot_reply_outbox_replay_audit)",
-                params![OLD_ALBUM, damaged], |r| r.get::<_, bool>(0)
-            )?);
-            tx.execute("UPDATE bot_reply_outbox SET payload=?1,payload_hash=?2,row_version=row_version+1 WHERE ordinal=1",
-                       params![OLD_SINGLE, hex(&sha256(OLD_SINGLE.as_bytes()))])?;
-            Ok(())
-        }).await.unwrap();
-        store.close().await.unwrap();
-        let recovered = Store::open(path).await.unwrap();
-        let claim = fixture::outbox_with(&recovered)
-            .claim(TOKEN, LEASE)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(claim.images, album(0).images);
-        recovered.close().await.unwrap();
-    }
-}
-
-#[tokio::test]
-async fn changed_legacy_kind_cannot_spend_a_grant_before_or_during_upgrade() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("durable/bot.db");
-    seed_old(&path, OLD_SINGLE).await;
-    let old = Store::attach(path.clone()).await.unwrap();
-    old.write(|tx, _| {
-        tx.execute("UPDATE bot_reply_outbox SET payload=json_set(payload,'$.kind','imagds'),row_version=row_version+1 WHERE ordinal=0", [])?;
-        Ok(())
-    }).await.unwrap();
-    old.close().await.unwrap();
-    assert!(Store::open(path.clone()).await.is_err());
-    let store = Store::attach(path.clone()).await.unwrap();
-    let repo = fixture::outbox_with(&store);
-    assert!(matches!(
-        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
-            .await
-            .unwrap(),
-        ReplyClaimStep::Reviewed
-    ));
-    let id = store.read(|db, _| {
-        db.query_one("SELECT id FROM bot_reply_outbox WHERE ordinal=0 AND attempts=0 AND first_attempt_at IS NULL AND last_error='invalid_reply_media' AND payload ->> 'kind'='imagds'", [], |r| r.get::<_, i64>(0))
-    }).await.unwrap();
-    assert_eq!(
-        store
-            .grant_manual_replay(&OperatorDecision {
-                outbox_id: id,
-                actor: fixture::OPERATOR.into(),
-                reason: "verified".into(),
-            })
-            .await
-            .unwrap(),
-        ManualReviewOutcome::Replayed
-    );
-    assert!(matches!(
-        repo.claim_step(TOKEN, LEASE, || Some(IrisAvailability::Ready))
-            .await
-            .unwrap(),
-        ReplyClaimStep::Reviewed
-    ));
-    store.read(move |db, _| {
-        assert!(db.query_one("SELECT attempts=0 AND first_attempt_at IS NULL AND status='manual_review'
-            AND operator_replay_grants=1 AND NOT EXISTS(SELECT 1 FROM bot_reply_outbox_replay_audit WHERE event_type='replayed')
-            FROM bot_reply_outbox WHERE id=?1", [id], |r|r.get::<_,bool>(0))?);
+    store.read(|db, _| {
+        for (ordinal, payload) in [(0, OLD_ALBUM), (1, OLD_TEXT)] {
+            assert!(db.query_one("SELECT status='manual_review' AND payload=?2 AND attempts=0 AND first_attempt_at IS NULL AND last_error='invalid_reply_media' FROM bot_reply_outbox WHERE ordinal=?1",
+                params![ordinal, payload], |row| row.get::<_, bool>(0))?);
+        }
+        assert!(db.query_one("SELECT count(*)=1 AND max(status)='handoff_completed' AND max(payload) IS NULL FROM bot_reply_outbox WHERE ordinal=2", [], |row| row.get::<_, bool>(0))?);
         Ok(())
     }).await.unwrap();
     store.close().await.unwrap();
@@ -216,13 +117,6 @@ async fn loading_an_album_uses_its_key_without_sorting_other_replies() {
         assert!(
             plan.contains("SEARCH bot_reply_outbox_media") && !plan.contains("TEMP B-TREE"),
             "{plan}"
-        );
-        let upgrade = query_plan(&fixture, sql::REPLY_OUTBOX_MEDIA_LEGACY, vec![])
-            .await
-            .join(" ");
-        assert!(
-            upgrade.contains("idx_bot_reply_outbox_media_upgrade"),
-            "{upgrade}"
         );
     }
 }
@@ -546,94 +440,4 @@ async fn media_database_failure_is_not_a_review_decision() {
     let claim = repo.claim(TOKEN, LEASE).await.unwrap().unwrap();
     assert_eq!(claim.attempts, 1);
     assert_eq!(claim.images, album(0).images);
-}
-
-async fn old_delivery(path: &std::path::Path, status: &'static str, now: i64) -> Store {
-    seed_old(path, OLD_SINGLE).await;
-    let store = Store::attach(path.to_owned()).await.unwrap();
-    store.write(move |tx, _| {
-        tx.execute("UPDATE bot_reply_outbox SET status=?1, attempts=1, first_attempt_at=?2, available_at=?2,
-            claim_token=iif(?1='submitting','old-token',NULL), lease_until=iif(?1='submitting',?2+100,NULL),
-            iris_request_id=iif(?1='accepted','old-iris',''), accepted_at=iif(?1='accepted',?2,NULL),
-            handoff_next_check_at=iif(?1='accepted',?2,NULL), row_version=row_version+1 WHERE ordinal=0", params![status, now])?;
-        Ok(())
-    }).await.unwrap();
-    store
-}
-
-#[tokio::test]
-async fn legacy_submitting_and_unknown_albums_recover_the_exact_bytes_and_request_id() {
-    for status in ["submitting", "outcome_unknown"] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("durable/bot.db");
-        let clock = fixture::ManualClock::starting_now();
-        let old = old_delivery(&path, status, clock.now()).await;
-        old.close().await.unwrap();
-        let store = clock.install(&Store::open(path).await.unwrap());
-        let repo = fixture::outbox_with(&store);
-        if status == "submitting" {
-            assert!(repo.claim(TOKEN, LEASE).await.unwrap().is_none());
-            clock.set(clock.now() + 101);
-            assert_eq!(
-                repo.reclaim_expired(fixture::nonzero(1))
-                    .await
-                    .unwrap()
-                    .requeued,
-                1
-            );
-        }
-        let claim = repo.claim(TOKEN, LEASE).await.unwrap().unwrap();
-        assert_eq!(claim.images, album(0).images);
-        assert_eq!(claim.client_request_id, album(0).client_request_id);
-        assert_eq!(claim.attempts, 2);
-        assert!(
-            !repo
-                .settle(&settlement(claim.id, "old-token", SubmitStatus::Dead))
-                .await
-                .unwrap()
-        );
-        assert!(
-            repo.settle(&settlement(claim.id, TOKEN, SubmitStatus::OutcomeUnknown))
-                .await
-                .unwrap()
-        );
-        clock.set(clock.now() + 60_000);
-        let again = repo.claim("new-token", LEASE).await.unwrap().unwrap();
-        assert_eq!(again.images, claim.images);
-        assert_eq!(again.client_request_id, claim.client_request_id);
-        store.close().await.unwrap();
-    }
-}
-
-#[tokio::test]
-async fn legacy_acceptance_preserves_the_handoff_but_fences_the_pre_migration_claim() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("durable/bot.db");
-    let clock = fixture::ManualClock::starting_now();
-    let old = clock.install(&old_delivery(&path, "accepted", clock.now()).await);
-    let expired = fixture::outbox_with(&old)
-        .claim_handoff_due(fixture::nonzero(1), LEASE)
-        .await
-        .unwrap();
-    old.close().await.unwrap();
-    let store = clock.install(&Store::open(path).await.unwrap());
-    let repo = fixture::outbox_with(&store);
-    let finish = |claim| ReplyHandoffSettlement {
-        claim,
-        status: HandoffStatus::HandoffCompleted,
-        last_error: "",
-        retry_after: Duration::ZERO,
-    };
-    assert!(!repo.settle_handoff(&finish(&expired[0])).await.unwrap());
-    assert!(repo.claim(TOKEN, LEASE).await.unwrap().is_none());
-    clock.set(clock.now() + 30_001);
-    let current = repo
-        .claim_handoff_due(fixture::nonzero(1), LEASE)
-        .await
-        .unwrap();
-    assert_eq!(current[0].iris_request_id, "old-iris");
-    assert_eq!(current[0].attempts, 1);
-    assert!(repo.settle_handoff(&finish(&current[0])).await.unwrap());
-    store.read(|db, _| db.query_row("SELECT count(*) FROM bot_reply_outbox_media m JOIN bot_reply_outbox o ON m.outbox_id=o.id WHERE o.ordinal=0", [], |r| {assert_eq!(r.get::<_,i64>(0)?,0); Ok(())})).await.unwrap();
-    store.close().await.unwrap();
 }

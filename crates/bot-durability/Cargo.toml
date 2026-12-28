@@ -11,13 +11,11 @@ name = "hololive_bot_durability"
 path = "src/lib.rs"
 
 [dependencies]
-base64.workspace = true
 bytes.workspace = true
 envutil.workspace = true
 hololive-process.workspace = true
 hololive-shared.workspace = true
 iris-client.workspace = true
-serde_json.workspace = true
 sqlitedb.workspace = true
 thiserror.workspace = true
 time.workspace = true
@@ -29,6 +27,7 @@ workercontract.workspace = true
 test-support = []
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

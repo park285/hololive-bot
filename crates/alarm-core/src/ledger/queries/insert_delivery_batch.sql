@@ -40,7 +40,7 @@
 				event_id, room_id, dedupe_key, claim_keys, delivery_context, dispatch_group_key, send_unit_id, status, next_attempt_at,
 				cancelled_at, last_error_code, last_error
 			)
-			SELECT event_id, room_id, dedupe_key, claim_keys, delivery_context, NULLIF(dispatch_group_key, ''), send_unit_id,
+			SELECT event_id, room_id, dedupe_key, claim_keys, delivery_context, dispatch_group_key, send_unit_id,
 				CASE WHEN paused THEN 'cancelled' ELSE 'pending' END, NOW(),
 				CASE WHEN paused THEN NOW() END,
 				CASE WHEN paused THEN 'room_paused' ELSE '' END,

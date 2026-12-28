@@ -113,7 +113,7 @@ fn live_snapshot(status: Status, items: Vec<Item>) -> Snapshot {
 
 #[tokio::test]
 async fn live_sends_text_with_collabs_for_all_group_and_member() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let item = Item {
         video_id: "vid12345678".to_owned(),
         channel_id: "UC1".to_owned(),
@@ -176,7 +176,7 @@ fn live_item(index: usize) -> Item {
 
 #[tokio::test]
 async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let mut collabs = FakeCollabs::default();
     collabs
         .names
@@ -224,7 +224,7 @@ async fn live_lists_the_first_streams_up_to_the_sink_capacity() {
 
 #[tokio::test]
 async fn live_reports_query_failure_and_partial_unavailable() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-live-2");
     let ctx = DispatchContext {
@@ -268,7 +268,7 @@ async fn live_reports_query_failure_and_partial_unavailable() {
 
 #[tokio::test]
 async fn live_collab_failure_logs_the_cause() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-live-collab");
     let ctx = DispatchContext {
@@ -306,7 +306,7 @@ async fn live_collab_failure_logs_the_cause() {
 
 #[tokio::test]
 async fn live_blocks_graduated_and_reports_ambiguous_member() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::plain();
     let command_ctx = cmd("room-live-3");
     let ctx = DispatchContext {
@@ -337,7 +337,7 @@ async fn live_blocks_graduated_and_reports_ambiguous_member() {
 
 #[tokio::test]
 async fn live_shows_one_card_of_five_and_links_the_rest() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::with_lists(15);
     let command_ctx = cmd("room-live-more");
     let ctx = DispatchContext {
@@ -369,7 +369,7 @@ async fn live_shows_one_card_of_five_and_links_the_rest() {
 
 #[tokio::test]
 async fn live_hides_streams_running_for_more_than_three_days() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let reply = FakeReply::with_lists(15);
     let command_ctx = cmd("room-live-station");
     let ctx = DispatchContext {

@@ -1,5 +1,4 @@
 use super::*;
-use hololive_dbtest::TestDatabase;
 use hololive_store::messagestrings::MISC_VTUBER_FALLBACK;
 use hololive_store::template::{Format, OutboxPost, Renderer, Request, TemplateKey};
 use serde_json::Value;
@@ -18,19 +17,6 @@ fn environment(dir: &TempDir) -> Env {
             format!("{root}/published"),
         ),
     ])
-}
-
-#[test]
-fn template_sources_use_a_single_runtime_connection_and_validate_transport() {
-    let env = Env::from_pairs([("POSTGRES_SSLMODE", "verify-full")]);
-    let source = import_source(&env).unwrap();
-    assert_eq!(source.pool_max_conns, 1);
-    assert_eq!(source.pool_min_conns, 0);
-    assert_eq!(source.user, POSTGRES_RUNTIME_ROLE_USER);
-    for (name, value) in [("POSTGRES_USER", "other"), ("POSTGRES_SSLMODE", "disable")] {
-        let env = Env::from_pairs([(name, value), ("APP_ENV", "production")]);
-        assert!(import_source(&env).is_err());
-    }
 }
 
 #[test]
@@ -81,8 +67,7 @@ async fn member_profiles_render_the_edited_channel_without_affecting_others() {
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let seed = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let seed = hololive_dbtest::messages::install(&paths.database).await;
     seed.close().await.unwrap();
     let input = dir.path().join("body");
     std::fs::write(&input, "채널 전용 프로필").unwrap();
@@ -147,8 +132,7 @@ async fn preflight_compares_the_live_database_and_reader_keeps_only_valid_public
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     assert!(paths.check().await.is_err());
     store
         .attach_publisher(SnapshotPublisher::open(&paths.directory).await.unwrap())
@@ -190,8 +174,7 @@ async fn unsupported_stored_scopes_fail_status_startup_and_rollback() {
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     let mut bundle = store.bundle_at(1).await.unwrap();
     bundle.id = "invalid-room".into();
     bundle.entries.push(Entry {
@@ -241,8 +224,7 @@ async fn read_only_preflight_checks_the_future_owners_write_access() {
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     store
         .attach_publisher(SnapshotPublisher::open(&paths.directory).await.unwrap())
         .await
@@ -274,8 +256,7 @@ async fn preflight_rejects_drift_without_repairing_either_source() {
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     store
         .attach_publisher(SnapshotPublisher::open(&paths.directory).await.unwrap())
         .await
@@ -325,10 +306,62 @@ async fn bad_arguments_do_not_open_an_owner_or_publish_a_file() {
 
 async fn apply(env: &Env, args: &[&str]) -> Result<Value, Failure> {
     let command = Command::parse(&arguments(args))?;
-    let store = command.open(env, &Paths::load(env)?).await?;
+    let store = command.open(&Paths::load(env)?).await?;
     let result = command.apply(&store).await;
     store.close().await.unwrap();
     serde_json::from_str(&result?).context("decode result")
+}
+
+#[tokio::test]
+async fn the_default_bundle_starts_an_installation() {
+    let dir = TempDir::new().unwrap();
+    let env = environment(&dir);
+    assert_eq!(
+        apply(&env, &["init"]).await.unwrap()["exported_generation"],
+        1
+    );
+    assert!(apply(&env, &["init"]).await.is_err());
+    let paths = Paths::load(&env).unwrap();
+    assert_eq!(paths.check().await.unwrap(), 1);
+    let reader = Renderer::reader(&paths.directory).await.unwrap();
+    assert_eq!(*reader.snapshot().bundle(), template::defaults().unwrap());
+}
+
+#[tokio::test]
+async fn an_initial_bundle_is_validated_and_cannot_overwrite_a_publication() {
+    let mut bundle = template::defaults().unwrap();
+    bundle.id = "first-install".into();
+    let dir = TempDir::new().unwrap();
+    let env = environment(&dir);
+    let paths = Paths::load(&env).unwrap();
+    let file = dir.path().join("bundle.json");
+    let args = ["init", "--bundle", file.to_str().unwrap()];
+    let mut invalid = bundle.clone();
+    invalid.entries.retain(|e| e.key.name != "OUTBOX_VIDEO");
+    std::fs::write(&file, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert!(apply(&env, &args).await.is_err());
+    assert!(!paths.database.exists());
+    bundle.entries.push(Entry {
+        key: Key::new("CMD_HELP", "ko", "plain"),
+        scope: Scope::Channel("UC01".into()),
+        body: "override".into(),
+    });
+    std::fs::write(&file, serde_json::to_vec(&bundle).unwrap()).unwrap();
+    assert!(apply(&env, &args).await.is_err());
+    assert!(!paths.database.exists());
+    bundle.entries.pop();
+    std::fs::write(&file, serde_json::to_vec(&bundle).unwrap()).unwrap();
+    assert_eq!(apply(&env, &args).await.unwrap()["exported_generation"], 1);
+    assert!(apply(&env, &args).await.is_err());
+    assert_eq!(paths.check().await.unwrap(), 1);
+    let reader = Renderer::reader(&paths.directory).await.unwrap();
+    assert_eq!(reader.snapshot().bundle().id, "first-install");
+    assert!(
+        apply(&env, &["operation", "bundle-initial"])
+            .await
+            .unwrap()
+            .is_object()
+    );
 }
 
 #[tokio::test]
@@ -336,8 +369,7 @@ async fn a_validated_channel_bundle_recovers_a_missing_worker_file_without_repub
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     let mut bundle = store.bundle_at(1).await.unwrap();
     store.close().await.unwrap();
     bundle.id = "channel".into();
@@ -382,8 +414,7 @@ async fn literal_changes_are_fenced_and_the_worker_can_read_without_the_owner() 
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let seed = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let seed = hololive_dbtest::messages::install(&paths.database).await;
     let original = Renderer::new(seed.snapshot())
         .literal(MISC_VTUBER_FALLBACK)
         .unwrap();
@@ -458,8 +489,7 @@ async fn live_preflight_reads_latest_generation_without_mutating_source_files() 
     let dir = TempDir::new().unwrap();
     let env = environment(&dir);
     let paths = Paths::load(&env).unwrap();
-    let db = TestDatabase::new().await;
-    let store = hololive_dbtest::messages::install(db.pool(), &paths.database).await;
+    let store = hololive_dbtest::messages::install(&paths.database).await;
     store
         .attach_publisher(SnapshotPublisher::open(&paths.directory).await.unwrap())
         .await

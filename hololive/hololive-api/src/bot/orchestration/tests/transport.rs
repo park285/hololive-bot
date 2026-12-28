@@ -9,7 +9,6 @@ use hololive_bot_commands::handlers::{
     TextFile, send_error,
 };
 use hololive_bot_commands::messaging::ErrorKey;
-use hololive_dbtest::TestDatabase;
 use hololive_store::messagestrings::MessageStrings;
 use hololive_store::template::Format;
 use iris_client::{
@@ -497,11 +496,9 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
 
 #[tokio::test]
 async fn send_error_rejects_empty_error_text_without_recording_outbox() {
-    let db = TestDatabase::new().await;
-    let pool = db.open_role_pool("hololive_runtime").await;
     let formatter = Formatter::new(
         "!",
-        hololive_dbtest::messages::renderer(&pool).await,
+        hololive_dbtest::messages::renderer().await,
         MessageStrings::default(),
         true,
     );

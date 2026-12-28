@@ -2,7 +2,7 @@ use hololive_db::postgres::{self, Querier, Statement};
 use hololive_dbtest::TestDatabase;
 use hololive_store::member::{self, Member};
 
-use super::{FakeReply, ROLE, test_formatter, test_now};
+use super::{FakeReply, test_formatter, test_now};
 use crate::handlers::fixture::FakeLookup;
 use crate::handlers::lookup::{Target, resolve_target};
 use crate::handlers::{HandlerError, LookupContext, LookupOutcome};
@@ -29,7 +29,7 @@ fn group(name: &str, members: Vec<Member>) -> Group {
 
 #[tokio::test]
 async fn a_target_is_a_group_with_members_or_an_active_member() {
-    let (_db, formatter) = test_formatter().await;
+    let formatter = test_formatter().await;
     let pekora = member(1, "UC1", "Pekora");
     let marine = member(2, "UC2", "Marine");
     let mut coco = member(3, "UC3", "Coco");
@@ -70,7 +70,7 @@ async fn a_target_is_a_group_with_members_or_an_active_member() {
 #[tokio::test]
 async fn member_lookup_failures_log_the_database_cause_once() {
     let db = TestDatabase::new().await;
-    let pool = db.open_role_pool(ROLE).await;
+    let pool = db.open_role_pool("hololive_runtime").await;
     let rejected = pool
         .acquire()
         .await

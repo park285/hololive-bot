@@ -10,7 +10,7 @@ use super::{
 
 #[test]
 fn manifest_lists_names_in_order_and_skips_comments() {
-    let text = "# epoch 4\r\n\n001 001_a.sql\r\n  9   009_b.sql  \n010 010_c.sql\n";
+    let text = "# epoch 5\r\n\n001 001_a.sql\r\n  9   009_b.sql  \n010 010_c.sql\n";
     assert_eq!(
         parse_manifest(text),
         Ok(vec![
@@ -130,7 +130,7 @@ fn baseline_tree(manifest: &str, extra: &[Entry<'_>]) -> HashMap<String, Vec<u8>
     let mut files = tree(&[
         ("manifest.txt", manifest.as_bytes()),
         (BASELINE, b"abc"),
-        (contract.as_str(), b"SELECT true;\n"),
+        (contract.as_str(), b"SELECT 'fixture', true;\n"),
     ]);
     files.extend(tree(extra));
     files
@@ -145,7 +145,7 @@ fn load_checksums_raw_bytes_and_keeps_contracts() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
     assert_eq!(files[0].sql, "abc");
-    assert_eq!(files[0].contract, "SELECT true;\n");
+    assert_eq!(files[0].contract, "SELECT 'fixture', true;\n");
     assert_eq!(
         receipts(&files),
         format!("{}  {BASELINE}", files[0].checksum)
@@ -153,15 +153,16 @@ fn load_checksums_raw_bytes_and_keeps_contracts() {
 }
 
 #[test]
-fn load_enforces_baseline_and_epoch4_names() {
-    let wrong_first = load_tree(&baseline_tree("001 002_epoch4_a.sql\n", &[]));
+fn load_enforces_baseline_and_epoch5_names() {
+    let wrong_first = load_tree(&baseline_tree("001 002_epoch5_a.sql\n", &[]));
     assert!(matches!(wrong_first, Err(LoadError::BaselineFirst)));
     for name in [
-        "003_epoch4_a.sql",
-        "002_epoch4_.sql",
-        "002_epoch4_A.sql",
+        "003_epoch5_a.sql",
+        "002_epoch5_.sql",
+        "002_epoch5_A.sql",
         "002_epoch3_a.sql",
-        "02_epoch4_a.sql",
+        "002_epoch4_a.sql",
+        "02_epoch5_a.sql",
     ] {
         let manifest = format!("001 {BASELINE}\n002 {name}\n");
         let result = load_tree(&baseline_tree(&manifest, &[(name, b"x")]));
@@ -174,36 +175,36 @@ fn load_enforces_baseline_and_epoch4_names() {
 
 #[test]
 fn load_reports_missing_contracts_and_non_utf8_sql() {
-    let manifest = format!("001 {BASELINE}\n002 002_epoch4_a.sql\n");
-    let missing = load_tree(&baseline_tree(&manifest, &[("002_epoch4_a.sql", b"x")]));
+    let manifest = format!("001 {BASELINE}\n002 002_epoch5_a.sql\n");
+    let missing = load_tree(&baseline_tree(&manifest, &[("002_epoch5_a.sql", b"x")]));
     assert!(
-        matches!(missing, Err(LoadError::ReadContract { ref name, .. }) if name == "002_epoch4_a.sql")
+        matches!(missing, Err(LoadError::ReadContract { ref name, .. }) if name == "002_epoch5_a.sql")
     );
     let invalid = load_tree(&baseline_tree(
         &manifest,
         &[
-            ("002_epoch4_a.sql", b"\xff"),
-            ("contracts/002_epoch4_a.sql", b"SELECT true"),
+            ("002_epoch5_a.sql", b"\xff"),
+            ("contracts/002_epoch5_a.sql", b"SELECT 'fixture', true"),
         ],
     ));
-    assert!(matches!(invalid, Err(LoadError::NotUtf8 { ref name }) if name == "002_epoch4_a.sql"));
+    assert!(matches!(invalid, Err(LoadError::NotUtf8 { ref name }) if name == "002_epoch5_a.sql"));
 }
 
 #[test]
 fn receipts_join_lines_without_a_trailing_newline() {
-    let manifest = format!("001 {BASELINE}\n002 002_epoch4_a.sql\n");
+    let manifest = format!("001 {BASELINE}\n002 002_epoch5_a.sql\n");
     let files = load_tree(&baseline_tree(
         &manifest,
         &[
-            ("002_epoch4_a.sql", b""),
-            ("contracts/002_epoch4_a.sql", b"SELECT true"),
+            ("002_epoch5_a.sql", b""),
+            ("contracts/002_epoch5_a.sql", b"SELECT 'fixture', true"),
         ],
     ))
     .expect("load");
     assert_eq!(
         receipts(&files),
         format!(
-            "{}  {BASELINE}\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  002_epoch4_a.sql",
+            "{}  {BASELINE}\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  002_epoch5_a.sql",
             files[0].checksum
         )
     );

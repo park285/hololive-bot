@@ -33,7 +33,7 @@ Rust 시험에서는 시계 이동, 첫 쓰기 기한이 지난 뒤 33번째 요
 이 경계는 `crates/bot-commands/src/render/tests/photos.rs`와 `hololive/hololive-api/src/bot/orchestration/tests/transport.rs`에서 확인합니다.
 
 `D/migrations/0004_legacy_media_fields.sql`부터 구 이미지 필드가 남은 행은 종류와 무관하게 검사합니다.
-이관 중 종류·해시·빈 원본이 잘못되면 전체 변환을 취소합니다.
+구 본문을 변환하는 코드는 없으며 `media_count`가 비어 있는 행은 발송하지 않습니다.
 선점 시 발견한 구 본문은 `ClaimSafetyReview`에 해당하며 발송 토큰과 재발송 허가를 소모하지 않습니다.
 `D/tests/outbox_media.rs`에서 최초 시각과 감사 기록도 확인합니다.
 공식 카카오 응답 안쪽의 이미지와 구 본문의 최상위 필드를 구분합니다.
@@ -45,7 +45,7 @@ Rust 시험에서는 시계 이동, 첫 쓰기 기한이 지난 뒤 33번째 요
 모델은 Iris 후보의 원본 검사가 실패할 수 있는 분기를 `ClaimSafetyReview`에 포함합니다.
 재시도, 결과 불명, 수동 검토, Iris 접수만으로는 이미지를 지우지 않습니다.
 본문을 지우는 조건부 전이가 성공해야 트리거도 이미지를 지웁니다.
-어떤 손상이 검토 분기를 선택하는지, 원본 내용, 해시, 시작 시 이관은 TLC 상태에 포함되지 않으며 `D/tests/outbox_media.rs`에서 검증합니다.
+어떤 손상이 검토 분기를 선택하는지, 원본 내용과 해시는 TLC 상태에 포함되지 않으며 `D/tests/outbox_media.rs`에서 검증합니다.
 선점·재발송·인계 상태의 경계와 모델 한도는 유지합니다.
 
 ## 실행
@@ -126,6 +126,9 @@ SQL은 `D/queries/`에 있다.
 
 - `RT/outbox.rs`: 접수된 답장이 도달할 수 없던 실패 분류 분기와 중복된 결과 불명 분기를 없앴습니다. 발송 결과별 정산 상태는 같습니다.
 - `RT/handoff.rs`: 자체 판정표 대신 `crates/store/src/iris/handoff.rs`의 `decide`를 씁니다. 재발급 세대는 발송 쪽이 관리하므로 0을 넘기고, 시도 한도는 이전처럼 행의 시도 수와 허가 수로 계산합니다. 상태와 오류 코드는 같습니다.
+- `D/outbox.rs`: 이미지를 분리하기 전에 끝난 답장의 해시를 본문에서 다시 계산해 비교하던 분기를 없앴습니다. 같은 답장을 다시 넣으면 `PayloadDiverged`로 거절하고 행을 바꾸지 않습니다. 삽입과 내용 불일치 분류는 모델 밖입니다.
+- `crates/bot-durability/src/durability.rs`: `Store::open`에서 구 본문을 변환하던 단계를 없앴습니다. 남은 구 본문은 선점할 때 `ClaimSafetyReview`로 보류합니다.
+- `D/queries/reply_outbox_claim_policy.sql`: 변환한 행의 별도 해시(`migrated_media_hash`)를 읽지 않습니다. `media_count`가 비어 있는 행은 종류와 무관하게 보류합니다.
 - `D/sql.rs`: 새 inbox 소유자가 이전 소유자의 끝나지 않은 명령을 `outcome_unknown`으로 닫는 문장을 추가했습니다. 이 문장은 `bot_command_executions`만 바꾸며 답장 outbox에는 접근하지 않습니다.
 
 ## 검출력 확인

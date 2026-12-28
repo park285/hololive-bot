@@ -7,13 +7,6 @@ use hololive_scripttest::{Cmd, Harness, Output, exists, fails, read, succeeds, w
 use super::cutover::{CutoverEnv, NORMAL_MODE, in_parallel};
 use super::cutover_fixture::{CUTOVER_HOST_CHECK, CUTOVER_HOST_VERIFY_PY};
 
-const LEAF_HEALTHCHECK_TRUST: &str =
-    "HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/hololive-h3.crt\n";
-const CA_HEALTHCHECK_TRUST: &str =
-    "HEALTHCHECK_CA_CERT_FILE=/etc/stack-secrets/hololive-bot/certs/iris-ca.pem\n";
-const PRIOR_POOL_MAX: &str = "POSTGRES_POOL_MAX_CONNS=6\n";
-const POLICY_POOL_MAX: &str = "POSTGRES_POOL_MAX_CONNS=5\n";
-
 const HOST_BASELINE_FILES: [(&str, &str); 3] = [
     ("hololive-bot", "native_logrotate_body"),
     (
@@ -138,16 +131,8 @@ impl ReleasePinFixture {
         let old = dir.join("old");
         let next = dir.join("new-longer-id");
         let (old_text, next_text) = (old.display().to_string(), next.display().to_string());
-        let prior = format!(
-            "BEFORE=yes\n{LEAF_HEALTHCHECK_TRUST}{PRIOR_POOL_MAX}{}{old_text}{}\nAFTER=no",
-            case.key, case.tail
-        );
-        let mut candidate = prior.replace(&old_text, &next_text);
-        if case.field == "profile" {
-            candidate = candidate
-                .replacen(LEAF_HEALTHCHECK_TRUST, CA_HEALTHCHECK_TRUST, 1)
-                .replacen(PRIOR_POOL_MAX, POLICY_POOL_MAX, 1);
-        }
+        let prior = format!("BEFORE=yes\n{}{old_text}{}\nAFTER=no", case.key, case.tail);
+        let candidate = prior.replace(&old_text, &next_text);
         let f = Self {
             helper: helper.to_owned(),
             case,
@@ -190,21 +175,11 @@ impl ReleasePinFixture {
 
     fn unpinned_candidates(&self) -> Vec<String> {
         let candidate = &self.candidate;
-        let mut bads = vec![
+        vec![
             format!("{candidate}\n"),
             format!("{candidate}\n{}other", self.case.key),
             candidate.replacen("BEFORE=yes", "BEFORE=no", 1),
-        ];
-        if self.case.field == "profile" {
-            bads.push(self.prior.replace(
-                &self.old.display().to_string(),
-                &self.next.display().to_string(),
-            ));
-            bads.push(candidate.replacen(CA_HEALTHCHECK_TRUST, LEAF_HEALTHCHECK_TRUST, 1));
-            bads.push(candidate.replacen(POLICY_POOL_MAX, PRIOR_POOL_MAX, 1));
-            bads.push(candidate.replacen(POLICY_POOL_MAX, "POSTGRES_POOL_MAX_CONNS=4\n", 1));
-        }
-        bads
+        ]
     }
 
     fn require_rejects_unpinned(&self, h: &Harness) {
@@ -345,7 +320,7 @@ fn issuer_restore_stops_at_an_interrupted_disable() {
                 e.slot_preamble.as_str(),
                 r#". "$SCRIPTTEST_ROOT/scripts/deploy/lib/ap-host-native-po.sh"
 sudo() { if [[ "$2" == systemctl ]]; then return 143; fi; touch "$1/restore-past-signal"; }
-po_restore_previous ""
+po_restore_previous "$1/previous"
 "#,
             ]
             .concat(),

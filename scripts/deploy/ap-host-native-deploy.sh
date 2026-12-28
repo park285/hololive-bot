@@ -176,11 +176,7 @@ stream_sha256() { sha256sum | cut -d' ' -f1; }
 build_native_payload() {
   mkdir -p "$artifact_dir/bin"
   artifact_dir="$(cd "$artifact_dir" && pwd)"
-  local window_helper
-  window_helper="$(git -C "$REPO_ROOT" ls-tree --name-only "$native_revision" -- scripts/deploy/lib/ap-host-native-window.py)"
-  if [[ -n "$window_helper" ]]; then
-    native_product_blob "$window_helper" >"$artifact_dir/bin/ap-host-native-window.py"
-  fi
+  native_product_blob scripts/deploy/lib/ap-host-native-window.py >"$artifact_dir/bin/ap-host-native-window.py"
   for helper in ap-host-native-{release-path,po,cutover,rollback-check,window}.sh \
     compose-env.sh postgres-endpoint.sh worker-profile-pair.py; do
     cp "$REPO_ROOT/scripts/deploy/lib/$helper" "$artifact_dir/bin/"

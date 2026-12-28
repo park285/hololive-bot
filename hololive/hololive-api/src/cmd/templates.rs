@@ -2,17 +2,10 @@ use std::io::{Read, Write};
 
 use crate::template_store::Paths;
 use envutil::Env;
-use hololive_db::database;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::runtimepolicy::{
-    ENVIRONMENT_PRODUCTION, POSTGRES_RUNTIME_ROLE_USER, validate_postgres_ssl_mode,
-};
-use hololive_shared::settings::PostgresSettings;
 use hololive_store::template;
 use templates::{Bundle, Entry, Key, Scope};
 use templates_sqlite::{Operation, Publication, SnapshotPublisher, SqliteStore, Status};
-
-use super::BOT_POOL;
 
 #[cfg(test)]
 mod tests;
@@ -25,32 +18,27 @@ struct Response {
     publication: Option<Publication>,
 }
 
-fn import_source(env: &Env) -> Result<PostgresSettings, Failure> {
-    let mut source =
-        PostgresSettings::endpoint_from_env(env).context("load template source endpoint")?;
-    if source.user.trim() != POSTGRES_RUNTIME_ROLE_USER {
-        return Err(Failure::new(format!(
-            "template import requires POSTGRES_USER={POSTGRES_RUNTIME_ROLE_USER}"
-        )));
-    }
-    validate_postgres_ssl_mode(
-        env.get("APP_ENV").unwrap_or(ENVIRONMENT_PRODUCTION),
-        &source.ssl_mode,
-        &source.socket_path,
-    )
-    .context("validate template source transport")?;
-    source.pool_max_conns = 1;
-    Ok(source)
+fn read_bundle(file: &str) -> Result<Bundle, Failure> {
+    let raw = read_limited(file, BUNDLE_LIMIT, "template bundle")?;
+    let bundle = serde_json::from_slice::<Bundle>(&raw).context("decode template bundle")?;
+    template::check_entries(&bundle).context("validate template entries")?;
+    Ok(bundle)
 }
 
-async fn init(env: &Env, paths: &Paths) -> Result<SqliteStore, Failure> {
+fn initial_bundle(file: Option<&str>) -> Result<Bundle, Failure> {
+    let bundle = file.map_or_else(
+        || template::defaults().context("decode default templates"),
+        read_bundle,
+    )?;
+    if bundle.entries.iter().any(unsupported_channel) {
+        return Err(Failure::new("template has no channel-specific target"));
+    }
+    Ok(bundle)
+}
+
+async fn init(paths: &Paths, file: Option<&str>) -> Result<SqliteStore, Failure> {
     paths.require_unused_database()?;
-    let pool = database::open_runtime(&import_source(env)?, BOT_POOL, env)
-        .await
-        .context("open template import source")?;
-    let bundle = template::import(&pool).await;
-    pool.close();
-    let bundle = bundle.context("import PostgreSQL templates")?;
+    let bundle = initial_bundle(file)?;
     let publisher = SnapshotPublisher::open(&paths.directory)
         .await
         .context("lock template snapshot directory")?;
@@ -59,10 +47,10 @@ async fn init(env: &Env, paths: &Paths) -> Result<SqliteStore, Failure> {
         template::contract().context("build message contract")?,
         bundle,
         Operation {
-            id: "postgres-initial".into(),
+            id: "bundle-initial".into(),
             expected_generation: 0,
             actor: "hololive-api".into(),
-            reason: "initial PostgreSQL import".into(),
+            reason: "initial template bundle".into(),
         },
     )
     .await
@@ -90,7 +78,7 @@ fn operation(base: &str, id: &str, actor: &str, reason: &str) -> Result<Operatio
 }
 
 enum Command {
-    Init,
+    Init(Option<String>),
     Status,
     Operation(String),
     Export,
@@ -99,7 +87,7 @@ enum Command {
     Rollback(Operation, i64),
 }
 
-const USAGE: &str = "templates init|check|status|operation ID|export|set BASE ID ACTOR REASON KEY FORMAT FILE [CHANNEL]|publish BASE ID ACTOR REASON FILE|rollback BASE ID ACTOR REASON TARGET";
+const USAGE: &str = "templates init [--bundle FILE]|check|status|operation ID|export|set BASE ID ACTOR REASON KEY FORMAT FILE [CHANNEL]|publish BASE ID ACTOR REASON FILE|rollback BASE ID ACTOR REASON TARGET";
 const BUNDLE_LIMIT: u64 = 64 * 1024 * 1024;
 
 fn read_limited(file: &str, limit: u64, label: &str) -> Result<Vec<u8>, Failure> {
@@ -118,7 +106,10 @@ fn read_limited(file: &str, limit: u64, label: &str) -> Result<Vec<u8>, Failure>
 impl Command {
     fn parse(args: &[String]) -> Result<Self, Failure> {
         match args {
-            [action] if action == "init" => Ok(Self::Init),
+            [action] if action == "init" => Ok(Self::Init(None)),
+            [action, flag, file] if action == "init" && flag == "--bundle" => {
+                Ok(Self::Init(Some(file.clone())))
+            }
             [action] if action == "status" => Ok(Self::Status),
             [action, id] if action == "operation" => Ok(Self::Operation(id.clone())),
             [action] if action == "export" => Ok(Self::Export),
@@ -131,13 +122,7 @@ impl Command {
 
     fn edit(action: &str, op: Operation, args: &[String]) -> Result<Self, Failure> {
         match (action, args) {
-            ("publish", [file]) => {
-                let raw = read_limited(file, BUNDLE_LIMIT, "template bundle")?;
-                let bundle =
-                    serde_json::from_slice::<Bundle>(&raw).context("decode template bundle")?;
-                template::check_entries(&bundle).context("validate template entries")?;
-                Ok(Self::Publish(op, bundle))
-            }
+            ("publish", [file]) => Ok(Self::Publish(op, read_bundle(file)?)),
             ("set", [key, variant, file, channel @ ..]) if channel.len() <= 1 => {
                 if !channel.is_empty() && !template::channel_target(key) {
                     return Err(Failure::new("template has no channel-specific target"));
@@ -162,9 +147,9 @@ impl Command {
         }
     }
 
-    async fn open(&self, env: &Env, paths: &Paths) -> Result<SqliteStore, Failure> {
+    async fn open(&self, paths: &Paths) -> Result<SqliteStore, Failure> {
         match self {
-            Self::Init => init(env, paths).await,
+            Self::Init(file) => init(paths, file.as_deref()).await,
             Self::Status | Self::Operation(_) => SqliteStore::open(
                 &paths.database,
                 template::contract().context("build template contract")?,
@@ -179,7 +164,7 @@ impl Command {
 
     async fn apply(self, store: &SqliteStore) -> Result<String, Failure> {
         let publication = match self {
-            Self::Init | Self::Export => None,
+            Self::Init(_) | Self::Export => None,
             Self::Status => {
                 template::check_entries(store.snapshot().bundle())
                     .context("validate stored templates")?;
@@ -298,7 +283,7 @@ pub(super) async fn run(env: &Env, args: &[String]) -> Result<(), Failure> {
     }
     let command = Command::parse(args)?;
     let paths = Paths::load(env)?;
-    let store = command.open(env, &paths).await?;
+    let store = command.open(&paths).await?;
     let result = command.apply(&store).await;
     let closed = store.close().await.context("close template database");
     let response = result?;

@@ -1,9 +1,7 @@
-use std::io;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hololive_db::migration::{File, load};
+use hololive_db::migration::File;
 use hololive_db::postgres::Querier;
 use hololive_dbtest::TestDatabase;
 
@@ -12,23 +10,6 @@ use crate::migrations::embedded;
 
 pub(super) fn all_files() -> Vec<File> {
     embedded().expect("embedded migrations")
-}
-
-pub(super) fn files_through(head: &str) -> Vec<File> {
-    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/migrations");
-    load(|path| {
-        let bytes = std::fs::read(dir.join(path))?;
-        if path != "manifest.txt" {
-            return Ok(bytes);
-        }
-        let text = String::from_utf8(bytes).map_err(io::Error::other)?;
-        Ok(text
-            .split_inclusive('\n')
-            .filter(|line| line.split(' ').next().is_some_and(|order| order <= head))
-            .collect::<String>()
-            .into_bytes())
-    })
-    .expect("migrations through head")
 }
 
 pub(super) async fn migrate(

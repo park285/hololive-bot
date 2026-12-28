@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use hololive_scripttest::{Harness, Output, exists, fails, path, read, size, skip, succeeds};
+use hololive_scripttest::{Cmd, Harness, Output, exists, fails, path, read, size, skip, succeeds};
 
 use super::fixture::{
     API, API_CANDIDATE, DeployCase, ORIGIN_DENIED, OTHER_REVISION, PAIR_BASELINE, PAIR_CANDIDATE,
@@ -405,8 +405,11 @@ fn rollback_restores_the_previous_base_unit() {
     );
 }
 
-fn prior_release(c: &DeployCase<'_>, unit: Option<&str>) -> PathBuf {
-    let release = c.current("artifacts/worker-profile/releases/prior");
+const SEAL_ROLLBACK: &str =
+    r#"cd "$1" && sha256sum previous/pair.json previous.endpoint rollback.conf >rollback.sha256"#;
+
+fn prior_release(h: &Harness, c: &DeployCase<'_>, unit: &str, endpoint: &str) -> PathBuf {
+    let release = c.current("artifacts/worker-profile/releases/hololive-api-v2-prior");
     put(release.join("service"), "hololive-api\n");
     put(release.join("previous/profile.json"), "profile\n");
     put(
@@ -415,11 +418,18 @@ fn prior_release(c: &DeployCase<'_>, unit: Option<&str>) -> PathBuf {
     );
     put(
         release.join("previous/50-worker-profile.conf"),
+        "pair=previous\n",
+    );
+    put(release.join("previous/unit.container"), unit);
+    put(
+        release.join("rollback.conf"),
         "pair=previous\napp_version=captured\n",
     );
-    if let Some(unit) = unit {
-        put(release.join("previous/unit.container"), unit);
-    }
+    put(release.join("previous.endpoint"), format!("{endpoint}\n"));
+    succeeds(
+        "seal rollback evidence",
+        &h.bash(&Cmd::new(SEAL_ROLLBACK).arg(&release)),
+    );
     release
 }
 
@@ -439,12 +449,17 @@ fn previous_endpoint_unit(unit: &str) -> String {
 
 #[test]
 fn rollback_compares_effective_endpoints() {
-    for (name, env) in ENDPOINT_CASES {
+    for &(name, env) in ENDPOINT_CASES {
         let h = Harness::new();
         let c = DeployCase::new(&h, API, true, REVISION);
         let previous = previous_endpoint_unit(&read(c.quadlet("hololive-api.container")));
         put(c.state("previous-unit"), &previous);
-        prior_release(&c, Some(&previous));
+        let endpoint = if name == "override" {
+            "holo-postgres|5432"
+        } else {
+            "other-pooler|6000"
+        };
+        prior_release(&h, &c, &previous, endpoint);
         append_text(c.compose(), env);
         for mode in ["--check", "--apply"] {
             assert_endpoint_rollback(&c, name, mode);
@@ -783,16 +798,26 @@ fn assert_retained_cap_rollback(c: &DeployCase<'_>, name: &str, release: &Path, 
 }
 
 #[test]
-fn legacy_release_restores_only_with_its_overlay() {
+fn rollback_requires_current_contracts_and_sealed_evidence() {
     let h = Harness::new();
     let c = DeployCase::new(&h, API, true, REVISION);
-    let release = prior_release(&c, None);
+    let unit = read(c.quadlet("hololive-api.container"));
+    let release = prior_release(&h, &c, &unit, "holo-postgres|5432");
     for mode in ["--check", "--apply"] {
         succeeds(
-            &format!("legacy release {mode}"),
+            &format!("retained release {mode}"),
             &c.rollback_release("success", &release, mode),
         );
     }
+
+    let evidence = release.join("previous.endpoint");
+    let captured = read(&evidence);
+    put(&evidence, "other-pooler|6000\n");
+    fails(
+        "changed rollback evidence",
+        &c.rollback_release("success", &release, "--check"),
+    );
+    put(&evidence, captured);
 
     let image = c.state(&format!("images/sha256_{}", zeros(8)));
     for (contract, labels) in [
@@ -825,10 +850,4 @@ fn legacy_release_restores_only_with_its_overlay() {
             );
         }
     }
-
-    assert!(
-        !exists(release.join("rollback.conf")) && !exists(release.join("previous.endpoint")),
-        "legacy release gained retroactive transition evidence"
-    );
-    std::fs::metadata(&release).unwrap_or_else(|e| panic!("stat release: {e}"));
 }

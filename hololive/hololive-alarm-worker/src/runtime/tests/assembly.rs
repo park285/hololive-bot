@@ -55,7 +55,7 @@ async fn runtime(database: &TestDatabase, config: &RuntimeConfig) -> Runtime {
     let valkey = Valkey::connect(&testvalkey::service(testvalkey::Service::Worker, VALKEY_DB))
         .await
         .expect("valkey");
-    hololive_dbtest::messages::publish(database.pool(), &config.template_snapshot_dir).await;
+    hololive_dbtest::messages::publish(&config.template_snapshot_dir).await;
     let infra = Infrastructure {
         pool: database.open_role_pool(ROLE).await,
         valkey,
@@ -311,7 +311,7 @@ async fn the_production_connect_path_builds_a_runtime_with_real_clients() {
     let config = config(dir.path(), &identity, &overrides);
     assert!(config.holodex.config.distributed.enabled);
 
-    hololive_dbtest::messages::publish(database.pool(), &config.template_snapshot_dir).await;
+    hololive_dbtest::messages::publish(&config.template_snapshot_dir).await;
     let infra = connect(&config, database.open_role_pool(ROLE).await)
         .await
         .expect("connect production clients");
