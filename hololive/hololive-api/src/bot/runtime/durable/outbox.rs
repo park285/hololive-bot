@@ -37,6 +37,14 @@ impl Reason {
     fn fixed(code: &'static str) -> Self {
         Self::detail(code, code)
     }
+
+    fn http(code: &'static str, error: &iris_client::HttpError) -> Self {
+        Self {
+            code,
+            stored: Cow::Owned(format!("iris http status={}", error.status())),
+            http_status: Some(error.status()),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -419,11 +427,7 @@ fn classify_transport_error(
                 SubmitStatus::RetryablePreDispatch
             };
             let reason = if let Some(http) = error.http_error() {
-                Reason {
-                    code: "iris_http",
-                    stored: Cow::Owned(format!("iris http status={}", http.status())),
-                    http_status: Some(http.status()),
-                }
+                Reason::http("iris_http", http)
             } else {
                 let code = if error.is_not_sent() {
                     "iris_not_sent"
@@ -439,11 +443,20 @@ fn classify_transport_error(
             };
             (status, reason, AttemptOutcome::Failed)
         }
-        TransportError::OutcomeUnknown(_) => (
-            retry_or_review(attempts, max_attempts),
-            Reason::detail("iris_outcome_unknown", "dispatch_failed"),
-            AttemptOutcome::OutcomeUnknown,
-        ),
+        TransportError::OutcomeUnknown(error) => {
+            let reason = if let Some(http) = error.http_error() {
+                Reason::http("iris_outcome_unknown", http)
+            } else if error.is_invalid_reply_receipt() {
+                Reason::fixed("iris_invalid_receipt")
+            } else {
+                Reason::detail("iris_outcome_unknown", "dispatch_failed")
+            };
+            (
+                retry_or_review(attempts, max_attempts),
+                reason,
+                AttemptOutcome::OutcomeUnknown,
+            )
+        }
     }
 }
 

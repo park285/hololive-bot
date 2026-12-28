@@ -50,18 +50,28 @@ async fn gateway_errors_retry_only_the_same_pinned_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lost_admission_with_room_failure_cancels_the_unit_and_pauses_the_room() {
-    let failure =
-        r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined","requestId":"reply-123"}"#;
-    let fixture = Fixture::new([Reply::Json(409, failure)]).await;
-    fixture.publish(delivery("vecAbsent01", &[])).await;
-    dispatched(&fixture).await;
-    assert_eq!(
-        fixture.row().await,
-        row("cancelled", 1, "handoff_room_not_joined")
-    );
-    assert!(fixture.flag("SELECT request_generation = 0 AND handoff_request_id = 'reply-123' AND handoff_next_check_at IS NULL AND handoff_checked_at IS NOT NULL FROM alarm_dispatch_send_units").await);
-    assert!(fixture.flag("SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id='room-a' AND reason='room_not_joined')").await);
-    assert_eq!(fixture.iris.requests().len(), 1);
+    for (failure, handoff) in [
+        (
+            r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined","requestId":"reply-123"}"#,
+            "SELECT request_generation = 0 AND handoff_request_id = 'reply-123' AND handoff_next_check_at IS NULL AND handoff_checked_at IS NOT NULL FROM alarm_dispatch_send_units",
+        ),
+        (
+            r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined"}"#,
+            "SELECT request_generation = 0 AND handoff_request_id IS NULL AND handoff_next_check_at IS NULL AND handoff_checked_at IS NULL FROM alarm_dispatch_send_units",
+        ),
+    ] {
+        let fixture = Fixture::new([Reply::Json(409, failure)]).await;
+        fixture.publish(delivery("vecAbsent01", &[])).await;
+        dispatched(&fixture).await;
+        assert_eq!(
+            fixture.row().await,
+            row("cancelled", 1, "handoff_room_not_joined")
+        );
+        assert!(fixture.flag(handoff).await);
+        assert!(fixture.flag("SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id='room-a' AND reason='room_not_joined')").await);
+        assert_eq!(fixture.iris.requests().len(), 1);
+        assert_eq!(fixture.runner.metrics.room_not_joined.get(), 1);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

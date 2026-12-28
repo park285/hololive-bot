@@ -94,7 +94,7 @@ pub enum TransportError {
     #[error("iris delivery failed: {0}")]
     Iris(IrisError),
     #[error("iris reply outcome unknown: {0}")]
-    OutcomeUnknown(String),
+    OutcomeUnknown(IrisError),
 }
 
 pub async fn dispatch_stored_reply<C: ReplyClient>(
@@ -212,7 +212,7 @@ fn classify_iris_error(error: IrisError) -> TransportError {
     match Outcome::from(&error) {
         Outcome::Failed => TransportError::Iris(error),
         Outcome::OutcomeUnknown | Outcome::TransportAmbiguous => {
-            TransportError::OutcomeUnknown(error.to_string())
+            TransportError::OutcomeUnknown(error)
         }
     }
 }

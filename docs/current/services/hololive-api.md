@@ -279,7 +279,7 @@ Rust 구현(`hololive/hololive-api/src/`)은 동일한 3-Plane 계약을 따릅�
   도움말·달력 이미지 실패의 대체 텍스트나 공통 오류 응답을 추가하지 않고 명령 결과 불명을 보존합니다.
 - Reply 발송은 Iris `202` admission과 `requestId` 저장에서 끝나고 행은 lease 없는 `accepted`가 됩니다.
   handoff 확인은 bot plane의 reply handoff reconciler가 맡으며 `failed`는 같은 행의 `:r1`/`:r2` 재발급(세대 상한 2, 예산 소진 시 `dead`), `outcome_unknown`·`404`·지평 미확인은 자동 재발송 없는 `manual_review`로 정산합니다.
-  `failed`에 `reason: room_not_joined`가 붙으면 예산과 관계없이 `dead`(`handoff_room_not_joined`)입니다.
+  `failed`에 `reason: room_not_joined`가 붙으면 예산과 관계없이 `dead`(`handoff_room_not_joined`)입니다. 알 수 없는 `reason`이 붙으면 재발급하지 않고 `manual_review`(`handoff_outcome_unknown`)로 정산합니다.
   `last_error` 어휘는 `handoff_failed`, `handoff_room_not_joined`, `handoff_outcome_unknown`, `handoff_status_missing`, `handoff_unconfirmed`이며, alarm-worker 발송 원장과 같은 값인 shared `crates/store/src/iris/handoff.rs`의 `Code`를 씁니다.
   확인 간격과 재발송 예산 판정은 bot plane이 따로 소유합니다.
   발송 정산은 caller 취소와 분리된 기존 `settlement_timeout_ms` 예산을 사용하며, 적용되지 않은 정산은 결과 불명으로 집계합니다.

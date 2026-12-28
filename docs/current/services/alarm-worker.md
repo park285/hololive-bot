@@ -327,7 +327,7 @@ request snapshot/generation을 보존하지 못하는 구버전 바이너리로 
   Iris의 명시적 결과 불명 증거(409 `CLIENT_REQUEST_ID_OUTCOME_UNKNOWN`, admission을 증명하지 못한 202)는 함께 결합된 deadline·취소보다 우선해 `outcome_unknown`입니다.
   그 밖에는 deadline이 `timeout`, 취소가 `canceled`, 응답 소실 가능 transport 오류가 `outcome_unknown`, 확정 실패가 `failed`입니다.
   YouTube는 발송 예산(`send_timeout`) 초과도 `timeout`으로 세고, Iris client 오류 분류(`is_permanent`·`is_auth_failed`·`is_rate_limited`·`is_transport`·`is_not_sent`, `crates/alarm-youtube/src/youtube/engine/dispatch/task/attempt.rs`의 `classified_failure`)에 해당하지 않는 오류(5xx 포함)를 lifecycle과 같이 `outcome_unknown`으로 셉니다.
-  alarm dispatch는 이런 미분류 오류를 `failed`로 셉니다.
+  alarm dispatch도 5xx와 분류할 수 없는 409를 `outcome_unknown`으로 셉니다.
   provider 호출 중 panic은 `panic`입니다.
 - Alarm retention의 기존 7개 status label은 advisory lock 안의 삭제 transaction이 commit된 뒤 계상합니다.
   rollback·lock 미획득·commit 응답 불명은 계상하지 않으며, commit 직후 process 종료까지 보장하는 감사 원장은 아닙니다.

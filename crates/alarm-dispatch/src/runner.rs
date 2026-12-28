@@ -475,13 +475,20 @@ impl<L: RoomLister, K: Kv> Runner<L, K> {
             let receipt = error
                 .http_error()
                 .and_then(iris_client::HttpError::failed_request_id);
-            return self
-                .observed(
-                    self.state
-                        .cancel_absent_room(group.unit.id, &group.claims(), receipt)
-                        .await,
-                )
-                .map_err(state("cancel alarm dispatch for absent room"));
+            self.observed(
+                self.state
+                    .cancel_absent_room(group.unit.id, &group.claims(), receipt)
+                    .await,
+            )
+            .map_err(state("cancel alarm dispatch for absent room"))?;
+            self.metrics.room_not_joined.add(group.members.len());
+            tracing::warn!(
+                room = %privacylog::pseudonym(&group.room_id),
+                envelopes = group.members.len(),
+                reason = "handoff_room_not_joined",
+                "alarm dispatch send rejected because the bot account is not in the room; delivery closed and room paused"
+            );
+            return Ok(());
         }
         if cause.reissuable() {
             return self.reissue(group, request, cause).await;

@@ -85,7 +85,7 @@ worker는 사용자 template/채널 override에 직접 들어 있는 패딩과 �
 로컬 검증은 실제 DB template→fake Iris 최종 payload의 항목·URL·직접 패딩 보존을 확인합니다.
 운영 메시지 발송은 승인된 테스트 방에서 별도로 수행합니다.
 
-기본 본문은 방 유형별 `plain`·`richtext` 두 변형이며 epoch-5 기준선(`001_schema_epoch5_baseline.sql`)에 들어 있습니다.
+기본 본문은 방 유형별 `plain`·`richtext` 두 변형이며 원본은 `crates/store/src/template/defaults.json`입니다. PostgreSQL 기준선에 있는 같은 본문은 읽지 않습니다.
 표준 전역 기본값은 `plain`에 평문 본문, `richtext`에 RichText 본문을 둡니다.
 사용자 지정 기본값과 채널 override는 두 변형에 같은 본문을 두어 표시를 유지하고, 이미 저장된 요청은 변경하지 않습니다.
 렌더러가 변형을 골라 조회하므로 API·워커는 같은 창에서 교체합니다.
@@ -322,7 +322,7 @@ Rollback:
 Symptoms:
 - Iris `202`로 admission된 alarm dispatch 단위가 `sent`인데 `alarm_dispatch_send_units.handoff_next_check_at`이 지평(`alarm_dispatch` `handoff_horizon_ms`)을 넘겨 남아 있거나, 멤버가 `handoff_*` 코드로 격리·DLQ됩니다.
   youtube도 같은 확인 대기 열이 남거나 `error`가 `handoff_*`로 시작합니다.
-- `202`가 admission을 증명하지 못한 결과 불명(`iris reply admission outcome unknown`)이 로그에 있고 alarm dispatch는 quarantine되거나 YouTube delivery가 `SENDING`에 남습니다.
+- `202`가 admission을 증명하지 못해 alarm dispatch는 quarantine되거나 YouTube delivery가 `SENDING`에 남습니다. 영수증 필드가 잘못되면 로그에 `iris: reply admission outcome unknown: invalid <필드>`가 있고, 본문을 해석하지 못하면 JSON이나 응답 크기 오류가 있습니다.
 
 Diagnosis:
 - Raw `requestId`를 로그나 응답에 복사하지 않고 bounded alarm-worker/Iris 로그에서 status state와 오류 class만 확인합니다.
@@ -336,7 +336,8 @@ Diagnosis:
 - `handoff_room_not_joined`는 Iris가 현재 카카오톡 계정이 그 방에 없다고 판정한 결과입니다(미참가·나가기·강퇴·계정 변경).
   예산과 관계없이 멤버를 `cancelled`(youtube delivery는 `FAILED`)로 닫고, 같은 정산에서 방을 `kakao_room_delivery_pauses`에 넣어 구독은 둔 채 발송만 멈춥니다.
   멈춘 방의 새 alarm delivery는 `cancelled`/`room_paused`로 기록되고, YouTube fan-out은 그 방을 건너뜁니다(`hololive_youtube_outbox_enqueue_paused_rooms_total`).
-  `alarm_handoff_room_not_joined_total{ledger}`가 한꺼번에 늘면 계정 변경이나 Iris 판정 오류를 먼저 의심하고 Iris 계정 상태를 확인합니다.
+  발송 요청의 409 응답이 방 미참여를 알리면 인계 확인을 기다리지 않고 같은 방법으로 닫습니다. 이 경우 alarm dispatch는 `alarm_dispatch_runner_room_not_joined_total`로 세고, YouTube는 delivery의 `error`가 `handoff_room_not_joined:`로 시작합니다.
+  인계 확인에서 판정한 건수는 `alarm_handoff_room_not_joined_total{ledger}`입니다. 두 지표가 한꺼번에 늘면 계정 변경이나 Iris 판정 오류를 먼저 의심하고 Iris 계정 상태를 확인합니다.
   봇이 방에 다시 들어가 메시지가 관측되면 hololive-api가 자동으로 재개하고, 수동 재개는 `GET`/`DELETE /api/holo/rooms/delivery-pauses[/{roomId}]`입니다.
   닫힌 delivery는 재개 뒤에도 재발송하지 않습니다.
 - `alarm dispatch handoff check closed without transition` 오류 로그는 토큰·요청은 맞지만 운영 SQL·관리 조치·retention 삭제로 멤버가 더 이상 모두 `sent`가 아니어서(멤버가 모두 지워진 단위 포함) 확인이 영구히 닫힌 단위입니다.

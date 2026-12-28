@@ -5,7 +5,7 @@ use hololive_bot_durability::durability::fixture;
 use hololive_bot_durability::durability::{
     ManualReviewOutcome, OperatorDecision, ReplyOutboxEntry, Store, message_identity,
 };
-use iris_client::{Error as IrisError, HttpError};
+use iris_client::{Error as IrisError, HttpError, ReplyAcceptedResponse};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -101,6 +101,36 @@ async fn a_granted_reply_keeps_its_extra_attempt_after_an_uncertain_dispatch() {
         .expect("a retry wakes the outbox without an incoming reply");
     assert!(before.elapsed() >= Duration::from_millis(u64::from(delay_ms)));
     store.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn an_uncertain_dispatch_records_why_the_outcome_is_unknown() {
+    let unavailable = IrisError::http(HttpError::new(503, "/reply", "unavailable"));
+    for (sent, expected) in [
+        (Err(unavailable), "iris http status=503"),
+        (Ok(ReplyAcceptedResponse::default()), "iris_invalid_receipt"),
+    ] {
+        let (_dir, store) = open_store().await;
+        let state = build_state(
+            &store,
+            test_durable_config(),
+            Arc::new(FakeBot::succeed()),
+            Arc::new(FakeIris::new(vec![sent], Vec::new())),
+        );
+        let (id, _) = seed_granted_reply(&state, &store).await;
+        assert!(process_next_outbox(&state, &CancellationToken::new(), &Notify::new()).await);
+        let row = fixture::write(&store, move |tx, _| {
+            tx.query_row(
+                "SELECT status, last_error FROM bot_reply_outbox WHERE id = ?1",
+                [id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+        })
+        .await
+        .expect("read row");
+        assert_eq!(row, ("outcome_unknown".to_owned(), expected.to_owned()));
+        store.close().await.expect("close");
+    }
 }
 
 #[tokio::test]
