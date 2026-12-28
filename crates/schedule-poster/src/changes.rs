@@ -10,18 +10,18 @@ mod weekly;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{
-    Post, PostSources, PostStatus, PublishedSchedule, WEEKLY_POST_MIN, WeeklyPost,
+    Post, PostSources, PostStatus, PublishedSchedule, WEEKLY_POST_MIN, WeeklyPost, XPosts,
 };
 use hololive_shared::failure::{Failure, render};
 use time::{Date, OffsetDateTime};
 
 use super::config::Target;
 use super::dates::posted_date;
-use super::metrics::CycleResult;
+use super::metrics::{CycleResult, TimelineTask};
 use super::service::{LOOKBACK, PURGE_BATCH, RETENTION, Shared, ago};
 use collect::CollectMark;
 use matching::{MatchEntry, MatchKey};
@@ -115,7 +115,9 @@ enum PostOutcome {
 #[derive(Default)]
 pub struct ChangesLoop {
     collected: HashMap<String, CollectMark>,
-    incomplete: bool,
+    incomplete: HashSet<String>,
+    recollect: HashSet<String>,
+    budgets: Budgets,
     collection_attempted: bool,
     judging: HashMap<JudgeKey, OffsetDateTime>,
     matches: HashMap<MatchKey, MatchEntry>,
@@ -124,6 +126,21 @@ pub struct ChangesLoop {
 }
 
 impl ChangesLoop {
+    pub(super) fn awaits_recollection(&self) -> bool {
+        !self.recollect.is_empty()
+    }
+
+    fn cover(&mut self, account: &str, coverage: &Coverage) {
+        let Coverage::Partial { transient, .. } = coverage else {
+            self.incomplete.remove(account);
+            return;
+        };
+        self.incomplete.insert(account.to_owned());
+        if *transient {
+            self.recollect.insert(account.to_owned());
+        }
+    }
+
     fn evict(&mut self, target: &Target, view: &PendingView<'_>) {
         self.judging.retain(|key, _| {
             key.channel_id != target.channel_id
@@ -140,7 +157,7 @@ impl ChangesLoop {
 struct PendingView<'a> {
     schedule: &'a PublishedSchedule,
     posts: &'a [Post],
-    sources: PostSources,
+    sources: PostSources<'a>,
     limit: i64,
 }
 
@@ -156,7 +173,10 @@ impl PendingView<'_> {
         let included = if post_id >= WEEKLY_POST_MIN {
             self.sources.include_weekly
         } else {
-            self.sources.include_x
+            match self.sources.x {
+                XPosts::All => true,
+                XPosts::JudgedOr(ids) => ids.contains(&post_id),
+            }
         };
         !included || i64::try_from(self.posts.len()).is_ok_and(|shown| shown >= self.limit)
     }
@@ -166,6 +186,7 @@ impl PendingView<'_> {
 struct Scope<'a> {
     target: &'a Target,
     today: Date,
+    task: TimelineTask,
     weekly: Option<&'a [WeeklyPost]>,
 }
 
@@ -177,15 +198,31 @@ impl<'a> Scope<'a> {
     }
 }
 
+enum Coverage {
+    Complete,
+    Partial { media: Vec<i64>, transient: bool },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Finished,
+    Held,
+    Stopped,
+}
+
 struct Budget {
     remaining: i64,
-    complete: bool,
+    coverage: Coverage,
+    held: bool,
 }
 
 impl Budget {
-    const fn sources(&self, scope: Scope<'_>) -> PostSources {
+    fn sources(&self, scope: Scope<'_>) -> PostSources<'_> {
         PostSources {
-            include_x: self.complete,
+            x: match &self.coverage {
+                Coverage::Complete => XPosts::All,
+                Coverage::Partial { media, .. } => XPosts::JudgedOr(media),
+            },
             include_weekly: scope.weekly.is_some(),
         }
     }
@@ -217,16 +254,19 @@ impl PostBatch<'_> {
     }
 }
 
+type Budgets = HashMap<(i64, OffsetDateTime), Budget>;
+
 #[derive(Default)]
 struct Cycle {
-    budgets: HashMap<(i64, OffsetDateTime), Budget>,
+    budgets: Budgets,
     errors: Vec<Failure>,
+    advanced: bool,
     paused: bool,
 }
 
 impl Cycle {
-    fn can_link(&self) -> bool {
-        !self.paused && self.errors.is_empty() && !self.budgets.is_empty()
+    const fn can_link(&self) -> bool {
+        !self.paused && self.errors.is_empty() && self.advanced
     }
 
     fn stopped(&mut self, target: &Target, stopped: Stopped) {
@@ -281,10 +321,14 @@ fn supports_changes((target, schedule): &(&Target, PublishedSchedule)) -> bool {
 impl Shared {
     pub(super) async fn detect_changes(&self, state: &mut ChangesLoop) -> Result<(), Failure> {
         let now = self.now();
-        state.incomplete = false;
+        state.incomplete.clear();
+        state.recollect.clear();
+        state.budgets.clear();
         state.collection_attempted = false;
         state.drop_mentions_before(ago(now, LOOKBACK));
-        let (mut errors, paused) = self.detect_targets(state, posted_date(now)).await;
+        let (mut errors, paused) = self
+            .detect_targets(state, posted_date(now), TimelineTask::Changes)
+            .await;
         if let Err(error) = self
             .store
             .purge_posts(ago(now, RETENTION), PURGE_BATCH)
@@ -298,35 +342,74 @@ impl Shared {
             (false, false) => CycleResult::StoreError,
         };
         self.metrics.cycle(result);
+        state.collection_attempted &= result == CycleResult::Completed;
         if result == CycleResult::Completed {
-            let completed = self.now().unix_timestamp();
-            self.metrics.completed_at(completed);
-            if state.collection_attempted && !state.incomplete {
-                self.metrics.collection_completed_at(completed);
-            }
+            self.metrics.completed_at(self.now().unix_timestamp());
+            self.report_collection(state);
         }
         Failure::join(errors).map_or(Ok(()), Err)
     }
 
-    async fn detect_targets(&self, state: &mut ChangesLoop, today: Date) -> (Vec<Failure>, bool) {
-        let mut cycle = Cycle::default();
+    pub(super) async fn recollect_changes(&self, state: &mut ChangesLoop) -> Result<(), Failure> {
+        let (errors, paused) = self
+            .detect_targets(state, posted_date(self.now()), TimelineTask::Recollect)
+            .await;
+        state.collection_attempted &= !paused && errors.is_empty();
+        self.report_collection(state);
+        Failure::join(errors).map_or(Ok(()), Err)
+    }
+
+    fn report_collection(&self, state: &ChangesLoop) {
+        if state.collection_attempted && state.incomplete.is_empty() {
+            self.metrics
+                .collection_completed_at(self.now().unix_timestamp());
+        }
+    }
+
+    async fn detect_targets(
+        &self,
+        state: &mut ChangesLoop,
+        today: Date,
+        task: TimelineTask,
+    ) -> (Vec<Failure>, bool) {
+        let recollecting = task == TimelineTask::Recollect;
+        let accounts = std::mem::take(&mut state.recollect);
+        let mut cycle = Cycle {
+            budgets: std::mem::take(&mut state.budgets),
+            ..Cycle::default()
+        };
         let schedules = self.load_schedules(today, &mut cycle.errors).await;
-        for (target, schedule) in schedules.into_iter().filter(supports_changes) {
+        for (target, schedule) in schedules
+            .into_iter()
+            .filter(|(target, _)| !recollecting || accounts.contains(&target.x_user_id))
+            .filter(supports_changes)
+        {
             let scope = Scope {
                 target,
                 today,
+                task,
                 weekly: None,
             };
             let key = (schedule.poster_id, schedule.extracted_at);
             let mut budget = Budget {
                 remaining: CHANGE_BATCH,
-                complete: false,
+                coverage: Coverage::Partial {
+                    media: Vec::new(),
+                    transient: false,
+                },
+                held: false,
             };
-            match Box::pin(self.detect_target(state, scope, schedule, &mut budget)).await {
-                Ok(true) => {
+            let outcome = Box::pin(self.detect_target(state, scope, schedule, &mut budget)).await;
+            if !recollecting || matches!(budget.coverage, Coverage::Complete) {
+                cycle.budgets.remove(&key);
+            }
+            match outcome {
+                Ok(Progress::Stopped) => {}
+                Ok(progress) => {
+                    budget.held = progress == Progress::Held;
                     cycle.budgets.insert(key, budget);
+                    cycle.advanced = true;
                 }
-                Ok(false) => {}
                 Err(stopped) => cycle.stopped(target, stopped),
             }
             if cycle.paused {
@@ -336,6 +419,10 @@ impl Shared {
         if cycle.can_link() {
             self.link_schedules(state, &mut cycle, today).await;
         }
+        if cycle.paused {
+            state.recollect.clear();
+        }
+        state.budgets = cycle.budgets;
         (cycle.errors, cycle.paused)
     }
 
@@ -344,11 +431,10 @@ impl Shared {
         if !cycle.errors.is_empty() {
             return;
         }
+        let key = |schedule: &PublishedSchedule| (schedule.poster_id, schedule.extracted_at);
         let ready = |schedule: &PublishedSchedule| {
-            !schedule.rows_pending
-                && cycle
-                    .budgets
-                    .contains_key(&(schedule.poster_id, schedule.extracted_at))
+            let budget = cycle.budgets.get(&key(schedule));
+            !schedule.rows_pending && budget.is_some_and(|budget| !budget.held)
         };
         let invitations = match self.weekly_invitations(&schedules, ready).await {
             Ok(links) => links,
@@ -357,19 +443,42 @@ impl Shared {
                 return;
             }
         };
+        let withheld = schedules.iter().any(|(target, schedule)| {
+            cycle.budgets.contains_key(&key(schedule))
+                && !invitations.contains_key(&target.channel_id)
+        });
+        let printed = |schedule: &PublishedSchedule| withheld && !schedule.rows_pending;
+        let linked = match self.weekly_invitations(&schedules, printed).await {
+            Ok(links) => links,
+            Err(error) => {
+                cycle.errors.push(error);
+                return;
+            }
+        };
         for (target, schedule) in schedules {
-            let Some(weekly) = invitations.get(&target.channel_id) else {
+            let Some(budget) = cycle.budgets.get_mut(&key(&schedule)) else {
                 continue;
             };
-            let Some(budget) = cycle
-                .budgets
-                .get_mut(&(schedule.poster_id, schedule.extracted_at))
-            else {
+            let current = invitations.get(&target.channel_id);
+            let Some(weekly) = current.or_else(|| linked.get(&target.channel_id)) else {
                 continue;
             };
+            if current.is_some()
+                && let Err(error) = self
+                    .store
+                    .sync_weekly_posts(&schedule, self.now(), weekly)
+                    .await
+            {
+                cycle.stopped(target, Stopped::store("synchronize weekly collabs", error));
+                continue;
+            }
+            if budget.remaining == 0 {
+                continue;
+            }
             let scope = Scope {
                 target,
                 today,
+                task: TimelineTask::Changes,
                 weekly: Some(weekly),
             };
             if let Err(stopped) = Box::pin(self.detect_target(state, scope, schedule, budget)).await
@@ -429,20 +538,17 @@ impl Shared {
         scope: Scope<'_>,
         schedule: PublishedSchedule,
         budget: &mut Budget,
-    ) -> Result<bool, Stopped> {
+    ) -> Result<Progress, Stopped> {
         let target = scope.target;
-        if let Some(posts) = scope.weekly {
-            self.store
-                .sync_weekly_posts(&schedule, self.now(), posts)
-                .await
-                .map_err(|e| Stopped::store("synchronize weekly collabs", e))?;
-            if budget.remaining == 0 {
-                return Ok(true);
+        if scope.weekly.is_none() {
+            state.collection_attempted |= scope.task == TimelineTask::Changes;
+            budget.coverage = self.store_posts(state, scope, &schedule).await?;
+            state.cover(&target.x_user_id, &budget.coverage);
+            if scope.task == TimelineTask::Recollect
+                && matches!(budget.coverage, Coverage::Partial { .. })
+            {
+                return Ok(Progress::Stopped);
             }
-        } else {
-            state.collection_attempted = true;
-            budget.complete = self.store_posts(state, target, &schedule).await?;
-            state.incomplete |= !budget.complete;
         }
         let pending = self
             .pending_change_posts(&schedule, budget, scope)
@@ -481,7 +587,7 @@ impl Shared {
         state: &mut ChangesLoop,
         scope: Scope<'_>,
         mut batch: PostBatch<'_>,
-    ) -> Result<bool, Stopped> {
+    ) -> Result<Progress, Stopped> {
         let target = scope.target;
         while let Some(PendingPost {
             mut post,
@@ -493,13 +599,13 @@ impl Shared {
                 .await
                 .map_err(|e| Stopped::model(PAUSE_DECISION, e))?;
             match outcome {
-                PostOutcome::Stop => return Ok(false),
+                PostOutcome::Stop => return Ok(Progress::Stopped),
                 PostOutcome::Next => continue,
                 PostOutcome::Match if batch.schedule.rows_pending => continue,
                 PostOutcome::Match => {}
             }
             let Some(current) = self.current_schedule(scope, &batch.schedule).await? else {
-                return Ok(false);
+                return Ok(Progress::Stopped);
             };
             batch.schedule = current;
             let case = Case {
@@ -512,13 +618,13 @@ impl Shared {
                 .await
                 .map_err(|e| Stopped::model(PAUSE_MATCH, e))?;
             if !recorded {
-                return Ok(false);
+                return Ok(Progress::Stopped);
             }
             if applied && batch.budget.remaining > 0 {
                 self.reload_later_posts(&mut batch, scope, &post).await?;
             }
         }
-        self.batch_complete(scope, &batch).await
+        self.batch_progress(scope, &batch).await
     }
 
     async fn reload_later_posts(
@@ -538,16 +644,17 @@ impl Shared {
         Ok(())
     }
 
-    async fn batch_complete(
+    async fn batch_progress(
         &self,
         scope: Scope<'_>,
         batch: &PostBatch<'_>,
-    ) -> Result<bool, Stopped> {
-        if scope.weekly.is_some() || (batch.budget.complete && batch.budget.remaining > 0) {
-            return Ok(true);
+    ) -> Result<Progress, Stopped> {
+        let complete = matches!(batch.budget.coverage, Coverage::Complete);
+        if scope.weekly.is_some() || (complete && batch.budget.remaining > 0) {
+            return Ok(Progress::Finished);
         }
         let sources = PostSources {
-            include_x: true,
+            x: XPosts::All,
             include_weekly: false,
         };
         let pending = self
@@ -555,7 +662,11 @@ impl Shared {
             .pending_posts_filtered(&batch.schedule, 1, sources)
             .await
             .map_err(|e| Stopped::store("check outstanding schedule poster posts", e))?;
-        Ok(pending.is_empty())
+        Ok(if pending.is_empty() {
+            Progress::Finished
+        } else {
+            Progress::Held
+        })
     }
 
     async fn current_schedule(

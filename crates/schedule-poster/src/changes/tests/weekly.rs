@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{
@@ -9,7 +10,7 @@ use time::OffsetDateTime;
 use super::super::ChangesLoop;
 use crate::config::Target;
 use crate::tests::harness::date;
-use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, model_reply};
+use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, model_reply};
 use crate::tests::server::{Reply, Seen};
 
 const TSUZURI: &str = "UCy9mgxB8pn2C4aNK_MPthDQ";
@@ -98,7 +99,11 @@ async fn pair(source: &[Row], recipient: &[Row]) -> Pipeline {
     .await
 }
 
-async fn setup(source: &[Row], recipient: &[Row], handler: fn(&Seen) -> Reply) -> Pipeline {
+async fn setup(
+    source: &[Row],
+    recipient: &[Row],
+    handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+) -> Pipeline {
     let mut fx = Pipeline::new(true, handler).await;
     fx.shared.clock = Arc::new(now);
     fx.shared.config.targets.push(Target {
@@ -486,8 +491,125 @@ async fn a_failed_x_timeline_still_accepts_a_confirmed_poster() {
     let fx = setup(&[bunny()], &[talk()], |_| Reply::json(503, "")).await;
     let mut state = ChangesLoop::default();
     fx.shared.detect_changes(&mut state).await.expect("cycle");
-    assert!(state.incomplete);
+    assert!(!state.incomplete.is_empty());
     assert_eq!(recipient_slots(&fx).await.len(), 2);
+}
+
+fn moved_talk(seen: &Seen) -> Reply {
+    if seen.text().contains("Current schedule rows:") {
+        return model_reply(
+            r#"{"items":[{"row":1,"date":"2026-12-15","start":"20:00","status":"planned","text":"科学トーク","evidence":"20時"}]}"#,
+        );
+    }
+    super::detect::routed(seen, (200, super::detect::RELEVANT))
+}
+
+#[tokio::test]
+async fn a_recollected_change_keeps_the_confirmed_collab() {
+    let calls = AtomicUsize::new(0);
+    let tomorrow = Row {
+        day: date("2026-12-15"),
+        ..talk()
+    };
+    let fx = setup(&[bunny()], &[tomorrow], move |seen| {
+        if seen.path().ends_with(&format!("id:{SOPHIA_USER}/statuses")) {
+            if calls.fetch_add(1, Ordering::Relaxed) < 3 {
+                return Reply::json(500, "");
+            }
+            let post = serde_json::json!({
+                "id": "500", "text": "明日の科学トークは20時からに変更します",
+                "created_timestamp": (now() - time::Duration::minutes(30)).unix_timestamp(),
+                "author": {"id": SOPHIA_USER}
+            });
+            return Reply::json(200, serde_json::json!({"results": [post]}).to_string());
+        }
+        if seen.path().starts_with("/api.fxtwitter.com/") {
+            return Reply::json(200, r#"{"results":[]}"#);
+        }
+        moved_talk(seen)
+    })
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(recipient_slots(&fx).await.len(), 2);
+    assert!(state.awaits_recollection());
+    fx.shared
+        .recollect_changes(&mut state)
+        .await
+        .expect("recollect");
+    let slots = recipient_slots(&fx).await;
+    assert_eq!(slots[0].row.start, "20:00");
+    assert_eq!(slots.len(), 2, "{slots:?}");
+}
+
+fn text_post(id: &str, author: &str, minutes: i64, text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "text": text, "author": {"id": author},
+        "created_timestamp": (now() - time::Duration::minutes(minutes)).unix_timestamp()
+    })
+}
+
+async fn collab_beside_a_held_post(cut_off: &'static str) {
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let phase = Arc::clone(&interrupted);
+    let tomorrow = Row {
+        day: date("2026-12-15"),
+        ..talk()
+    };
+    let fx = setup(&[bunny()], &[tomorrow], move |seen| {
+        if !seen.path().starts_with("/api.fxtwitter.com/") {
+            return moved_talk(seen);
+        }
+        let mut change = text_post(
+            "500",
+            SOPHIA_USER,
+            30,
+            "明日の科学トークは20時からに変更します",
+        );
+        change["media"] = serde_json::json!({
+            "photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/a.jpg"}]
+        });
+        let sophia = seen.path().contains(&format!("id:{SOPHIA_USER}/"));
+        let page = if !phase.load(Ordering::Relaxed) {
+            serde_json::json!({"results": []})
+        } else if seen.uri.ends_with("cursor=older") {
+            return Reply::json(503, "");
+        } else if seen.path().ends_with("/statuses")
+            && seen.path().contains(&format!("id:{cut_off}/"))
+        {
+            let held = text_post("501", cut_off, 10, "雑談");
+            serde_json::json!({"results": [held], "cursor": {"bottom": "older"}})
+        } else if sophia {
+            serde_json::json!({"results": [change]})
+        } else {
+            serde_json::json!({"results": []})
+        };
+        Reply::json(200, page.to_string())
+    })
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("linked");
+    interrupted.store(true, Ordering::Relaxed);
+    fx.next_poll();
+    fx.shared.detect_changes(&mut state).await.expect("cut off");
+    assert_eq!(
+        fx.texts("SELECT status FROM schedule_poster_posts WHERE post_id = 501")
+            .await,
+        ["unjudged"]
+    );
+    let slots = recipient_slots(&fx).await;
+    assert_eq!(slots[0].row.start, "20:00");
+    assert_eq!(slots.len(), 2, "{slots:?}");
+}
+
+#[tokio::test]
+async fn a_held_recipient_post_keeps_the_confirmed_collab() {
+    collab_beside_a_held_post(SOPHIA_USER).await;
+}
+
+#[tokio::test]
+async fn a_held_source_post_keeps_the_confirmed_collab() {
+    collab_beside_a_held_post("123456789").await;
 }
 
 #[tokio::test]

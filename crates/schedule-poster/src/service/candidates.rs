@@ -7,6 +7,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::{LOOKBACK, MAX_TIMELINE_PAGES, PageEnd, Shared, Target, ago, take_page};
 use crate::metrics::{TimelineEvent, TimelineTask};
+use crate::source::StatusPage;
 
 const RECHECK_AFTER: Duration = Duration::hours(6);
 const MAX_SNAPSHOT_BYTES: usize = 128 << 10;
@@ -18,12 +19,20 @@ pub struct CandidateHistory {
 }
 
 struct Snapshot {
-    first: Option<u64>,
+    first: Option<Vec<u64>>,
     checked: OffsetDateTime,
     candidates: Vec<Candidate>,
 }
 
 impl Snapshot {
+    fn starts_like(&self, other: &Self) -> bool {
+        let (Some(ours), Some(theirs)) = (&self.first, &other.first) else {
+            return false;
+        };
+        let common = ours.len().min(theirs.len());
+        ours[..common] == theirs[..common]
+    }
+
     fn fits(&self) -> bool {
         let mut bytes = self.candidates.capacity() * size_of::<Candidate>();
         for candidate in &self.candidates {
@@ -35,6 +44,21 @@ impl Snapshot {
         }
         bytes <= MAX_SNAPSHOT_BYTES
     }
+}
+
+fn head(hash: &RandomState, page: &StatusPage) -> Vec<u64> {
+    let hashed = page.results.iter().map(|item| {
+        hash.hash_one((
+            &item.id,
+            &item.text,
+            item.created_timestamp,
+            &item.author.id,
+            item.reposted(),
+            item.original(),
+            item.first_photo(),
+        ))
+    });
+    hashed.collect()
 }
 
 impl CandidateHistory {
@@ -104,10 +128,9 @@ impl CandidateHistory {
                 if first {
                     first = false;
                     if !page.cursor.bottom.is_empty() {
-                        snapshot.first =
-                            Some(self.hash.hash_one((&page.results, &page.cursor.bottom)));
+                        snapshot.first = Some(head(&self.hash, page));
                     }
-                    if let Some(mut old) = previous.take().filter(|old| old.first == snapshot.first)
+                    if let Some(mut old) = previous.take().filter(|old| old.starts_like(&snapshot))
                     {
                         old.candidates.retain(|c| c.posted_at >= cutoff);
                         snapshot = old;

@@ -1,7 +1,7 @@
 use hololive_api_shared::scheduleposter::ImageType;
 
 use super::{
-    FetchError, SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
+    Route, SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
 };
 use crate::tests::harness::go_testdata;
 use crate::tests::server::{Reply, serve};
@@ -106,7 +106,7 @@ async fn statuses_go_through_the_escaped_endpoint() {
     .await;
     let sources = Sources::rewritten(&server.url);
     sources
-        .statuses("2054825907916054528", "a b,c")
+        .timeline(Route::Statuses, "2054825907916054528", "a b,c")
         .await
         .expect("statuses");
     let seen = server.seen();
@@ -120,14 +120,28 @@ async fn statuses_go_through_the_escaped_endpoint() {
         Some(hololive_shared::useragent::KAKAOTALK_ANDROID)
     );
     sources
-        .statuses("2054825907916054528", "")
+        .timeline(Route::Statuses, "2054825907916054528", "")
         .await
         .expect("first page");
     assert_eq!(
         server.seen()[1].uri,
         "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1"
     );
-    assert_eq!(server.seen().len(), 2);
+    for cursor in ["a b,c", ""] {
+        sources
+            .timeline(Route::Media, "2054825907916054528", cursor)
+            .await
+            .expect("media");
+    }
+    let seen = server.seen();
+    let media: Vec<_> = seen[2..].iter().map(|seen| seen.uri.as_str()).collect();
+    assert_eq!(
+        media,
+        [
+            "/api.fxtwitter.com/2/profile/id:2054825907916054528/media?cursor=a+b%2Cc",
+            "/api.fxtwitter.com/2/profile/id:2054825907916054528/media",
+        ]
+    );
 }
 
 #[test]
@@ -145,9 +159,12 @@ fn only_a_500_without_retry_after_allows_another_timeline_request() {
             builder = builder.header("Retry-After", delay);
         }
         let response = builder.body("").expect("test response").into();
-        let error = FetchError::status(&response);
-        assert_eq!(error.retryable, retryable, "{status}, {retry_after:?}");
-        std::assert_matches!(error.source, SourceError::Status(code) if code == status);
+        let error = SourceError::status(&response);
+        assert_eq!(error.transient(), retryable, "{status}, {retry_after:?}");
+        std::assert_matches!(
+            error,
+            SourceError::Status(code) | SourceError::RetryAfter(code) if code == status
+        );
     }
 }
 

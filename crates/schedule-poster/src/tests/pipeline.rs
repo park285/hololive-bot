@@ -16,7 +16,7 @@ use super::super::metrics::Metrics;
 use super::super::models::Models;
 use super::super::retry::Policy;
 use super::super::service::Shared;
-use super::super::source::Sources;
+use super::super::source::{Route, Sources};
 use super::fixture;
 use super::harness;
 use super::server::{Reply, Seen, Server, serve};
@@ -43,14 +43,18 @@ pub fn jpeg(name: &str) -> Vec<u8> {
 }
 
 pub async fn interrupted_timeline(
-    judged: bool,
+    route: Route,
     first: &serde_json::Value,
     second: &serde_json::Value,
 ) -> (Pipeline, Arc<AtomicBool>) {
     let ready = Arc::new(AtomicBool::new(false));
     let available = Arc::clone(&ready);
-    let start = format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/statuses?with_replies=1");
-    let next = format!("{start}&cursor=next%2Bpage");
+    let (judged, list, separator) = match route {
+        Route::Statuses => (true, "statuses?with_replies=1", '&'),
+        Route::Media => (false, "media", '?'),
+    };
+    let start = format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/{list}");
+    let next = format!("{start}{separator}cursor=next%2Bpage");
     let first =
         serde_json::json!({"results": [first], "cursor": {"bottom": "next+page"}}).to_string();
     let second = serde_json::json!({"results": [second], "cursor": {"bottom": ""}}).to_string();

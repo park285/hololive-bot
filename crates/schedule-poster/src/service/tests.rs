@@ -5,12 +5,12 @@ use std::time::Duration;
 use hololive_api_shared::scheduleposter::{Candidate, ReviewStatus};
 use serde_json::json;
 use time::OffsetDateTime;
-use tokio::time::{Instant, advance, pause, resume, sleep, timeout_at};
+use tokio::time::{Instant, advance, interval, pause, resume, sleep, timeout_at};
 
-use super::{CandidateHistory, purge_cutoff, take_page};
+use super::{CandidateHistory, next_round, purge_cutoff, take_page};
 use crate::config::Target;
-use crate::metrics::TimelineTask::{Changes, Collect};
-use crate::source::{REQUEST_TIMEOUT, SourceError, decode_status_page};
+use crate::metrics::TimelineTask::{Changes, ChangesMedia, Collect, Recollect};
+use crate::source::{REQUEST_TIMEOUT, Route, SourceError, decode_status_page};
 use crate::tests::harness::{date, go_testdata};
 use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, interrupted_timeline, now};
 use crate::tests::server::Reply;
@@ -31,13 +31,13 @@ fn page(cursor: &str) -> Reply {
 }
 
 fn cursor(uri: &str) -> &str {
-    uri.split_once("&cursor=").map_or("", |(_, cursor)| cursor)
+    uri.split_once("cursor=").map_or("", |(_, cursor)| cursor)
 }
 
 #[tokio::test]
 async fn collect_stores_only_recent_own_poster_originals() {
     let fx = Pipeline::new(false, |seen| {
-        if seen.path() == format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/statuses") {
+        if seen.path() == format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/media") {
             page(cursor(&seen.uri))
         } else {
             Reply::json(404, "")
@@ -48,7 +48,7 @@ async fn collect_stores_only_recent_own_poster_originals() {
     fx.shared.collect(&mut history).await.expect("collect");
     let cursors: Vec<String> = fx
         .server
-        .requests("/statuses")
+        .requests("/api.fxtwitter.com/")
         .iter()
         .map(|seen| cursor(&seen.uri).to_owned())
         .collect();
@@ -94,7 +94,7 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
         })
     };
     let (fx, recovered) = interrupted_timeline(
-        false,
+        Route::Media,
         &poster(POSTER_ID, 1_794_231_008),
         &poster(POSTER_ID - 1, 1_794_221_008),
     )
@@ -108,15 +108,15 @@ async fn next_poll_recovers_older_candidates_after_a_second_page_500() {
         .expect_err("second page unavailable");
     assert!(hololive_shared::failure::render(&error).contains("unexpected status 500"));
     assert_eq!(fx.texts(ids).await, [POSTER_ID.to_string()]);
-    assert_eq!(fx.server.requests("&cursor=next%2Bpage").len(), 3);
+    assert_eq!(fx.server.requests("cursor=next%2Bpage").len(), 3);
     let metrics = fx.metrics();
     assert_page_episodes(&metrics, 1, 1);
     assert!(metrics.contains(&format!(
-        r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed"}} 3"#
+        r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed",route="media"}} 3"#
     )));
     assert!(metrics.contains(r#"x_scans_total{result="source_error",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
-    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 0"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes_media"} 0"#));
     recovered.store(true, Ordering::Relaxed);
     fx.shared.collect(&mut history).await.expect("next poll");
     assert_eq!(
@@ -137,14 +137,14 @@ async fn timeline_retries_one_500_with_the_same_cursor_and_counts_both_attempts(
         .collect(&mut CandidateHistory::default())
         .await
         .expect("recovered timeline");
-    let requests = fx.server.requests("/statuses");
+    let requests = fx.server.requests("/api.fxtwitter.com/");
     let cursors: Vec<_> = requests.iter().map(|r| cursor(&r.uri)).collect();
     assert_eq!(cursors, ["", "page2", "page2", "page3"]);
     assert_eq!(requests[1].uri, requests[2].uri);
     assert!(
         requests
             .iter()
-            .all(|r| r.method == "GET" && r.uri.contains("?with_replies=1"))
+            .all(|r| r.method == "GET" && r.path().ends_with("/media"))
     );
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters").await,
@@ -153,7 +153,7 @@ async fn timeline_retries_one_500_with_the_same_cursor_and_counts_both_attempts(
     let metrics = fx.metrics();
     for (result, count) in [("failed", 1), ("succeeded", 3)] {
         let want = format!(
-            r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+            r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}",route="media"}} {count}"#
         );
         assert!(metrics.lines().any(|line| line == want), "{metrics}");
     }
@@ -174,7 +174,7 @@ async fn timeline_does_not_start_a_request_after_the_page_deadline() {
         .await
         .expect_err("expired deadline");
     assert_matches_deadline(&expired);
-    assert!(fx.server.requests("/statuses").is_empty());
+    assert!(fx.server.requests("/api.fxtwitter.com/").is_empty());
 
     pause();
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -191,7 +191,7 @@ async fn timeline_does_not_start_a_request_after_the_page_deadline() {
 fn assert_page_episodes(metrics: &str, succeeded: u64, failed: u64) {
     for (result, count) in [("succeeded", succeeded), ("failed", failed)] {
         let want = format!(
-            r#"hololive_schedule_poster_x_page_episodes_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+            r#"hololive_schedule_poster_x_page_episodes_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}",route="media"}} {count}"#
         );
         assert!(metrics.lines().any(|line| line == want), "{metrics}");
     }
@@ -203,7 +203,7 @@ fn assert_matches_deadline(error: &SourceError) {
 
 async fn wait_for_failed_page(fx: &Pipeline) {
     let marker = format!(
-        r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed"}} 1"#
+        r#"hololive_schedule_poster_x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="failed",route="media"}} 1"#
     );
     while !fx.metrics().lines().any(|line| line == marker) {
         sleep(Duration::from_millis(5)).await;
@@ -222,7 +222,7 @@ async fn timeline_backoff_is_cancelled_with_the_scan() {
     advance(Duration::from_secs(35)).await;
     tokio::task::yield_now().await;
     resume();
-    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 1);
     let metrics = fx.metrics();
     assert!(metrics.contains(r#"x_events_total{event="cancelled",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_attempts_total{result="cancelled",task="collect"} 0"#));
@@ -254,9 +254,14 @@ async fn timeline_waiter_cannot_consume_a_buffered_success_at_its_deadline() {
     let owner = fx
         .shared
         .timeline_page(Collect, target, &cursor, 1, deadline, &mut owner_budget);
-    let waiter = fx
-        .shared
-        .timeline_page(Changes, target, &cursor, 1, deadline, &mut waiter_budget);
+    let waiter = fx.shared.timeline_page(
+        ChangesMedia,
+        target,
+        &cursor,
+        1,
+        deadline,
+        &mut waiter_budget,
+    );
     tokio::pin!(owner, waiter);
     tokio::select! {
         biased;
@@ -270,7 +275,7 @@ async fn timeline_waiter_cannot_consume_a_buffered_success_at_its_deadline() {
     let error = waiter.await.expect_err("late waiter");
     resume();
     assert_matches_deadline(&error);
-    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 1);
     assert_page_episodes(&fx.metrics(), 1, 0);
 }
 
@@ -302,7 +307,7 @@ async fn timeline_retry_uses_the_original_page_deadline() {
         end,
         super::PageEnd::SourceError(error) if matches!(*error, SourceError::Incomplete("page deadline elapsed"))
     ));
-    assert!(fx.metrics().contains(r#"result="failed"} 2"#));
+    assert!(fx.metrics().contains(r#"result="failed",route="media"} 2"#));
 }
 
 #[tokio::test]
@@ -320,7 +325,7 @@ async fn timeline_late_wake_skips_the_retry_without_counting_a_request() {
     let end = scan.await;
     resume();
     assert!(matches!(end, super::PageEnd::SourceError(_)));
-    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 1);
     let metrics = fx.metrics();
     assert_page_episodes(&metrics, 0, 1);
     for (event, count) in [("eligible", 1), ("retried", 0), ("deadline_skipped", 1)] {
@@ -345,36 +350,39 @@ async fn timeline_overlap_shares_one_retry_but_not_the_scans_or_next_poll() {
     let (collect, changes) = tokio::join!(
         biased;
         fx.shared.collect_pages(Collect, target, 1, |_| false),
-        fx.shared.collect_pages(Changes, target, 1, |_| false),
+        fx.shared.collect_pages(ChangesMedia, target, 1, |_| false),
     );
     assert!(matches!(collect, super::PageEnd::Completed));
     assert!(matches!(changes, super::PageEnd::Completed));
-    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 2);
     let metrics = fx.metrics();
-    for task in ["collect", "changes"] {
+    for task in ["collect", "changes_media"] {
         assert!(metrics.contains(&format!(
             r#"x_scans_total{{result="completed",task="{task}"}} 1"#
         )));
     }
     for result in ["succeeded", "failed"] {
         assert!(metrics.contains(&format!(
-            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} 1"#
+            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}",route="media"}} 1"#
         )));
         assert!(metrics.contains(&format!(
             r#"x_attempts_total{{result="{result}",task="collect"}} 1"#
         )));
         assert!(metrics.contains(&format!(
-            r#"x_attempts_total{{result="{result}",task="changes"}} 0"#
+            r#"x_attempts_total{{result="{result}",task="changes_media"}} 0"#
         )));
     }
     assert!(metrics.contains(r#"x_events_total{event="retried",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_events_total{event="recovered",task="collect"} 1"#));
     assert_page_episodes(&metrics, 1, 0);
-    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes_media"} 1"#));
     fx.next_poll();
-    let next = fx.shared.collect_pages(Changes, target, 1, |_| false).await;
+    let next = fx
+        .shared
+        .collect_pages(ChangesMedia, target, 1, |_| false)
+        .await;
     assert!(matches!(next, super::PageEnd::Completed));
-    assert_eq!(fx.server.requests("/statuses").len(), 3);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 3);
 }
 
 #[tokio::test]
@@ -388,17 +396,17 @@ async fn timeline_shared_500_does_not_borrow_the_waiters_retry_budget() {
     let pages: [_; 2] = tokio::join!(
         biased;
         fx.shared.timeline_page(Collect, target, &cursor, 1, deadline, &mut exhausted),
-        fx.shared.timeline_page(Changes, target, &cursor, 1, deadline, &mut available),
+        fx.shared.timeline_page(ChangesMedia, target, &cursor, 1, deadline, &mut available),
     )
     .into();
     for page in pages {
         std::assert_matches!(*page.expect_err("terminal 500"), SourceError::Status(500));
     }
-    assert_eq!(fx.server.requests("/statuses").len(), 1);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 1);
     assert_eq!(available, 5);
     let metrics = fx.metrics();
-    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 1"#));
-    assert!(metrics.contains(r#"x_events_total{event="retried",task="changes"} 0"#));
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes_media"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="retried",task="changes_media"} 0"#));
     assert_page_episodes(&metrics, 0, 1);
 }
 
@@ -418,16 +426,16 @@ async fn timeline_distinct_cursors_and_accounts_do_not_join() {
         fx.shared
             .timeline_page(Collect, target, &a, 1, deadline, &mut one),
         fx.shared
-            .timeline_page(Changes, target, &b, 1, deadline, &mut two),
+            .timeline_page(ChangesMedia, target, &b, 1, deadline, &mut two),
         fx.shared
-            .timeline_page(Changes, &other, &a, 1, deadline, &mut three),
+            .timeline_page(ChangesMedia, &other, &a, 1, deadline, &mut three),
     );
     first.expect("first cursor");
     second.expect("second cursor");
     third.expect("other account");
-    assert_eq!(fx.server.requests("&cursor=a").len(), 2);
-    assert_eq!(fx.server.requests("&cursor=b").len(), 1);
-    assert_eq!(fx.server.requests("id:1234/statuses").len(), 1);
+    assert_eq!(fx.server.requests("cursor=a").len(), 2);
+    assert_eq!(fx.server.requests("cursor=b").len(), 1);
+    assert_eq!(fx.server.requests("id:1234/media").len(), 1);
 }
 
 #[tokio::test]
@@ -446,21 +454,21 @@ async fn timeline_cancelled_owner_releases_waiters_and_the_next_read_is_fresh() 
     .await;
     let target = &fx.shared.config.targets[0];
     let mut owner = Box::pin(fx.shared.collect_pages(Collect, target, 1, |_| false));
-    let waiter = fx.shared.collect_pages(Changes, target, 1, |_| false);
+    let waiter = fx.shared.collect_pages(ChangesMedia, target, 1, |_| false);
     tokio::pin!(waiter);
     tokio::select! {
        biased;
         _ = &mut owner => panic!("owner completed before cancellation"),
         _ = &mut waiter => panic!("waiter completed before cancellation"),
-        _ = fx.shared.collect_pages(Changes, target, 1, |_| false) => panic!("extra waiter ended"),
+        _ = fx.shared.collect_pages(ChangesMedia, target, 1, |_| false) => panic!("extra waiter ended"),
         () = observed.notified() => {}
     }
-    let requests = fx.server.requests("/statuses");
+    let requests = fx.server.requests("/api.fxtwitter.com/");
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].method, "GET");
     let metrics = fx.metrics();
-    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes"} 2"#));
-    assert!(metrics.contains(r#"x_events_total{event="cancelled",task="changes"} 0"#));
+    assert!(metrics.contains(r#"x_events_total{event="joined",task="changes_media"} 2"#));
+    assert!(metrics.contains(r#"x_events_total{event="cancelled",task="changes_media"} 0"#));
     drop(owner);
     let end = waiter.await;
     assert!(matches!(
@@ -471,22 +479,25 @@ async fn timeline_cancelled_owner_releases_waiters_and_the_next_read_is_fresh() 
     assert_page_episodes(&metrics, 0, 0);
     for (result, count) in [("cancelled", 1), ("succeeded", 0), ("failed", 0)] {
         assert!(metrics.contains(&format!(
-            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}"}} {count}"#
+            r#"x_pages_total{{channel_id="{SOPHIA_CHANNEL}",result="{result}",route="media"}} {count}"#
         )));
         assert!(metrics.contains(&format!(
             r#"x_attempts_total{{result="{result}",task="collect"}} {count}"#
         )));
         assert!(metrics.contains(&format!(
-            r#"x_attempts_total{{result="{result}",task="changes"}} 0"#
+            r#"x_attempts_total{{result="{result}",task="changes_media"}} 0"#
         )));
     }
-    let next = fx.shared.collect_pages(Changes, target, 1, |_| false).await;
+    let next = fx
+        .shared
+        .collect_pages(ChangesMedia, target, 1, |_| false)
+        .await;
     assert!(matches!(next, super::PageEnd::Completed));
-    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 2);
     let metrics = fx.metrics();
     assert!(metrics.contains(r#"x_events_total{event="cancelled",task="collect"} 1"#));
-    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes"} 1"#));
-    assert!(metrics.contains(r#"x_attempts_total{result="succeeded",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="source_error",task="changes_media"} 1"#));
+    assert!(metrics.contains(r#"x_attempts_total{result="succeeded",task="changes_media"} 1"#));
 }
 
 #[tokio::test]
@@ -504,7 +515,7 @@ async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll()
         .collect(&mut history)
         .await
         .expect_err("retry limit on page 3");
-    let requests = fx.server.requests("/statuses");
+    let requests = fx.server.requests("/api.fxtwitter.com/");
     let cursors: Vec<_> = requests.iter().map(|r| cursor(&r.uri)).collect();
     assert_eq!(
         cursors,
@@ -515,7 +526,7 @@ async fn timeline_shares_five_retries_across_pages_and_resets_on_the_next_poll()
         .collect(&mut history)
         .await
         .expect("fresh retry budget");
-    let requests = fx.server.requests("/statuses");
+    let requests = fx.server.requests("/api.fxtwitter.com/");
     let cursors: Vec<_> = requests[8..].iter().map(|r| cursor(&r.uri)).collect();
     assert_eq!(cursors, ["", "", "page2", "page3"]);
 }
@@ -541,7 +552,7 @@ async fn lookback_spanning_twelve_pages_completes_and_keeps_every_recent_poster(
         .collect(&mut history)
         .await
         .expect("lookback reached on page 12");
-    assert_eq!(fx.server.requests("/statuses").len(), 12);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 12);
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters")
             .await
@@ -550,7 +561,7 @@ async fn lookback_spanning_twelve_pages_completes_and_keeps_every_recent_poster(
     );
     fx.next_poll();
     fx.shared.collect(&mut history).await.expect("unchanged");
-    let requests = fx.server.requests("/statuses");
+    let requests = fx.server.requests("/api.fxtwitter.com/");
     assert_eq!(requests.len(), 13);
     assert_eq!(cursor(&requests[12].uri), "");
     assert!(
@@ -601,7 +612,7 @@ async fn assert_pages(cursors: Vec<String>, requests: usize, expected_error: Opt
     } else {
         result.expect("complete at the limit");
     }
-    assert_eq!(fx.server.requests("/statuses").len(), requests);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), requests);
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters")
             .await
@@ -627,7 +638,7 @@ async fn collect_reports_a_failing_page_and_keeps_going() {
     assert!(
         metrics
             .lines()
-            .any(|got| got == r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 1"#),
+            .any(|got| got == r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed",route="media"} 1"#),
         "{metrics}"
     );
 }
@@ -676,4 +687,30 @@ fn an_old_thread_head_above_a_recent_reply_does_not_end_the_page_walk() {
     ]));
     assert!(take_page(&old, &target, cutoff, &mut candidates));
     assert_eq!(candidates, Vec::<Candidate>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_accounts_are_read_again_at_most_five_times_before_the_next_poll() {
+    let start = Instant::now();
+    let mut ticker = interval(Duration::from_mins(10));
+    let mut rounds = 0;
+    let mut seen = Vec::new();
+    for waiting in [false, true, true, true, true, true, true, false, true] {
+        let task = next_round(&mut ticker, &mut rounds, waiting).await;
+        seen.push((start.elapsed().as_secs(), task));
+    }
+    assert_eq!(
+        seen,
+        [
+            (0, Changes),
+            (90, Recollect),
+            (180, Recollect),
+            (270, Recollect),
+            (360, Recollect),
+            (450, Recollect),
+            (600, Changes),
+            (1200, Changes),
+            (1290, Recollect),
+        ]
+    );
 }

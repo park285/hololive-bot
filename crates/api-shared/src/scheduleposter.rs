@@ -36,7 +36,7 @@ pub use image::sniff_image;
 pub use official::{StreamCorrection, StreamPost};
 pub use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
-pub use posts::{PostSources, WeeklyPost};
+pub use posts::{PostSources, WeeklyPost, XPosts};
 pub use rows::{MAX_ROWS, validate_rows};
 pub use types::{
     AutoConfirm, Candidate, CardRequest, Change, ChangeKind, ChangeTarget, CommunityScan, Image,

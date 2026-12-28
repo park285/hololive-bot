@@ -6,7 +6,7 @@ use tokio::time::{Instant, advance, pause, resume};
 
 use super::{assert_matches_deadline, assert_page_episodes, cursor, page};
 use crate::config::Target;
-use crate::metrics::TimelineTask::{self, Changes, Collect};
+use crate::metrics::TimelineTask::{self, ChangesMedia, Collect};
 use crate::service::PageEnd;
 use crate::source::{REQUEST_TIMEOUT, SourceError, StatusPage};
 use crate::tests::pipeline::Pipeline;
@@ -47,7 +47,7 @@ async fn completed_pages_are_shared_until_expiry_without_extending_it_or_countin
     let mut second = Vec::new();
     let end = fx
         .shared
-        .collect_pages(Changes, target, 2, |page| {
+        .collect_pages(ChangesMedia, target, 2, |page| {
             second.push(page.results[0].id.clone());
             second.len() == 2
         })
@@ -55,17 +55,17 @@ async fn completed_pages_are_shared_until_expiry_without_extending_it_or_countin
     assert!(matches!(end, PageEnd::Completed));
     assert_eq!(second, ids);
     assert_ne!(second[0], second[1]);
-    assert_eq!(fx.server.requests("/statuses").len(), 2);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 2);
     let metrics = fx.metrics();
     assert_page_episodes(&metrics, 2, 0);
-    assert!(metrics.contains(r#"x_events_total{event="cached",task="changes"} 2"#));
-    assert!(metrics.contains(r#"x_attempts_total{result="succeeded",task="changes"} 0"#));
+    assert!(metrics.contains(r#"x_events_total{event="cached",task="changes_media"} 2"#));
+    assert!(metrics.contains(r#"x_attempts_total{result="succeeded",task="changes_media"} 0"#));
     advance(Duration::from_secs(1)).await;
     resume();
-    read(&fx, Changes, target, "")
+    read(&fx, ChangesMedia, target, "")
         .await
         .expect("fresh after 30s");
-    assert_eq!(fx.server.requests("/statuses").len(), 3);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 3);
     assert_page_episodes(&fx.metrics(), 3, 0);
 }
 
@@ -87,7 +87,7 @@ async fn an_updated_head_cannot_reuse_the_previous_walks_younger_tail() {
         advance(Duration::from_secs(16)).await;
         resume();
         if i == 1 {
-            read(&fx, Changes, target, "").await.expect("new head");
+            read(&fx, ChangesMedia, target, "").await.expect("new head");
         }
         let tail = read(&fx, Collect, target, "page2").await.expect("tail");
         assert_eq!(tail.results[0].id, i.to_string());
@@ -110,16 +110,16 @@ async fn http_and_payload_errors_are_not_reused_as_empty_successes() {
     let error = read(&fx, Collect, target, "").await.expect_err("status");
     std::assert_matches!(*error, SourceError::Status(500));
     for _ in 0..2 {
-        let error = read(&fx, Changes, target, "")
+        let error = read(&fx, ChangesMedia, target, "")
             .await
             .expect_err("bad payload");
         std::assert_matches!(*error, SourceError::Decode(_));
     }
-    for task in [Changes, Collect] {
+    for task in [ChangesMedia, Collect] {
         let result = read(&fx, task, target, "").await.expect("recovered");
         assert_eq!(result.cursor.bottom, "page2");
     }
-    assert_eq!(fx.server.requests("/statuses").len(), 4);
+    assert_eq!(fx.server.requests("/api.fxtwitter.com/").len(), 4);
     assert_page_episodes(&fx.metrics(), 1, 3);
 }
 
@@ -135,22 +135,24 @@ async fn oversized_pages_are_read_but_not_retained_and_capacity_evicts_old_keys(
     })
     .await;
     let target = &fx.shared.config.targets[0];
-    for task in [Collect, Changes] {
+    for task in [Collect, ChangesMedia] {
         let response = read(&fx, task, target, "large")
             .await
             .expect("valid large page");
         assert_eq!(response.results[0].text.len(), 256 << 10);
     }
-    assert_eq!(fx.server.requests("&cursor=large").len(), 2);
+    assert_eq!(fx.server.requests("cursor=large").len(), 2);
     for i in 0..33 {
         read(&fx, Collect, target, &i.to_string())
             .await
             .expect("new cursor");
     }
-    read(&fx, Changes, target, "32").await.expect("most recent");
-    read(&fx, Changes, target, "0").await.expect("oldest");
-    assert_eq!(fx.server.requests("&cursor=32").len(), 1);
-    assert_eq!(fx.server.requests("&cursor=0").len(), 2);
+    read(&fx, ChangesMedia, target, "32")
+        .await
+        .expect("most recent");
+    read(&fx, ChangesMedia, target, "0").await.expect("oldest");
+    assert_eq!(fx.server.requests("cursor=32").len(), 1);
+    assert_eq!(fx.server.requests("cursor=0").len(), 2);
 }
 
 #[tokio::test]
@@ -179,14 +181,14 @@ async fn only_distinct_accounts_with_http_500_slow_other_requests_until_recovery
         fx.metrics()
             .contains(r#"x_events_total{event="slowdown",task="collect"} 0"#)
     );
-    let error = read(&fx, Changes, &second, "c")
+    let error = read(&fx, ChangesMedia, &second, "c")
         .await
         .expect_err("another 500");
     std::assert_matches!(*error, SourceError::Status(500));
     pause();
     let mut budget = 5;
     let deadline = Instant::now() + Duration::from_secs(1);
-    read(&fx, Changes, first, "cached")
+    read(&fx, ChangesMedia, first, "cached")
         .await
         .expect("cached even during slowdown");
     let blocked = fx
@@ -203,15 +205,15 @@ async fn only_distinct_accounts_with_http_500_slow_other_requests_until_recovery
     assert_matches_deadline(&blocked.expect_err("short deadline"));
     assert_eq!(budget, 5);
     let metrics = fx.metrics();
-    assert!(metrics.contains(r#"x_events_total{event="slowdown",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_events_total{event="slowdown",task="changes_media"} 1"#));
     assert!(metrics.contains(r#"x_events_total{event="throttled",task="collect"} 1"#));
     assert_page_episodes(&metrics, 1, 4);
-    assert!(fx.server.requests("&cursor=later").is_empty());
+    assert!(fx.server.requests("cursor=later").is_empty());
     advance(Duration::from_secs(30)).await;
     resume();
     read(&fx, Collect, first, "later")
         .await
         .expect("normal admission");
-    assert_eq!(fx.server.requests("&cursor=later").len(), 1);
+    assert_eq!(fx.server.requests("cursor=later").len(), 1);
     assert_page_episodes(&fx.metrics(), 2, 4);
 }

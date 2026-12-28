@@ -50,7 +50,7 @@ async fn equal_timestamps_do_not_hide_changes_and_a_failed_walk_invalidates_its_
         .collect(&mut history)
         .await
         .expect("rescan after partial");
-    assert_eq!(fx.server.requests("&cursor=page2").len(), 3);
+    assert_eq!(fx.server.requests("cursor=page2").len(), 3);
     assert_eq!(fx.texts(IDS).await, [POSTER_ID.to_string()]);
 }
 
@@ -72,10 +72,10 @@ async fn periodic_full_scan_discovers_a_late_poster_even_after_unchanged_polls()
         fx.shared.collect(&mut history).await.expect("repeat");
         if hour < 6 {
             assert_eq!(fx.texts(IDS).await, [] as [String; 0]);
-            assert_eq!(fx.server.requests("&cursor=page2").len(), 1);
+            assert_eq!(fx.server.requests("cursor=page2").len(), 1);
         }
     }
-    assert_eq!(fx.server.requests("&cursor=page2").len(), 2);
+    assert_eq!(fx.server.requests("cursor=page2").len(), 2);
     assert_eq!(fx.texts(IDS).await, [POSTER_ID.to_string()]);
 }
 
@@ -94,29 +94,85 @@ async fn a_skipped_tail_still_rechecks_candidates_after_the_confirmed_week_is_re
         .collect(&mut history)
         .await
         .expect("reconsider old candidates");
-    assert_eq!(fx.server.requests("&cursor=page2").len(), 1);
+    assert_eq!(fx.server.requests("cursor=page2").len(), 1);
     assert_eq!(fx.texts(IDS).await, ["7".to_owned(), POSTER_ID.to_string()]);
 }
 
 #[tokio::test]
-async fn a_new_cursor_requires_a_walk_even_if_the_first_post_did_not_change() {
+async fn request_scoped_cursors_counters_and_page_lengths_do_not_reopen_an_unchanged_range() {
     let rounds = AtomicUsize::new(0);
-    let fx = Pipeline::new(false, move |seen| match cursor(&seen.uri) {
-        "" if rounds.fetch_add(1, Ordering::Relaxed) == 0 => head(901, "original"),
-        "" => head(901, "page2"),
-        "original" => Reply::json(200, r#"{"results":[]}"#),
-        other => page(other),
+    let fx = Pipeline::new(false, move |seen| {
+        if !cursor(&seen.uri).is_empty() {
+            return Reply::json(200, r#"{"results":[]}"#);
+        }
+        let round = rounds.fetch_add(1, Ordering::Relaxed);
+        let results: Vec<_> = (0..[2, 3, 1][round])
+            .map(|index| {
+                json!({
+                    "id": (901 - index).to_string(), "text": "news",
+                    "created_timestamp": 1_794_366_000 - index,
+                    "author": {"id": SOPHIA_USER},
+                    "quote": {
+                        "type": "status", "text": "quoted", "created_timestamp": 1_794_360_000,
+                        "views": 1000 + round,
+                        "author": {"id": "3003", "raw_description": {"facets": vec!["link"; round]}}
+                    }
+                })
+            })
+            .collect();
+        let page = json!({"results": results, "cursor": {"bottom": format!("request-{round}")}});
+        Reply::json(200, page.to_string())
     })
     .await;
     let mut history = CandidateHistory::default();
-    fx.shared.collect(&mut history).await.expect("initial");
-    fx.next_poll();
-    fx.shared
-        .collect(&mut history)
-        .await
-        .expect("new continuation");
-    assert_eq!(fx.server.requests("&cursor=page2").len(), 1);
-    assert_eq!(fx.texts(IDS).await, [POSTER_ID.to_string()]);
+    for _ in 0..3 {
+        fx.shared.collect(&mut history).await.expect("collect");
+        fx.next_poll();
+    }
+    assert_eq!(fx.server.requests("cursor=request-").len(), 1);
+    assert!(
+        fx.metrics()
+            .contains(r#"x_events_total{event="unchanged",task="collect"} 2"#)
+    );
+}
+
+#[tokio::test]
+async fn an_edited_candidate_field_reopens_the_range() {
+    let post = |change: &str| {
+        let mut post = json!({
+            "id": "901", "text": "news", "created_timestamp": 1_794_366_000,
+            "author": {"id": SOPHIA_USER},
+            "media": {"photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/a.jpg"}]}
+        });
+        match change {
+            "text" => post["text"] = json!("edited"),
+            "photo" => {
+                post["media"]["photos"][0]["url"] = json!("https://pbs.twimg.com/media/b.jpg");
+            }
+            "reply" => post["replying_to"] = json!({"status": "900"}),
+            "repost" => post["reposted_by"] = json!({"id": SOPHIA_USER}),
+            _ => {}
+        }
+        post
+    };
+    for change in ["text", "photo", "reply", "repost"] {
+        let rounds = AtomicUsize::new(0);
+        let pages = [post(""), post(change)];
+        let fx = Pipeline::new(false, move |seen| {
+            if !cursor(&seen.uri).is_empty() {
+                return Reply::json(200, r#"{"results":[]}"#);
+            }
+            let result = &pages[rounds.fetch_add(1, Ordering::Relaxed)];
+            let page = json!({"results": [result], "cursor": {"bottom": "older"}});
+            Reply::json(200, page.to_string())
+        })
+        .await;
+        let mut history = CandidateHistory::default();
+        fx.shared.collect(&mut history).await.expect("initial");
+        fx.next_poll();
+        fx.shared.collect(&mut history).await.expect("edited");
+        assert_eq!(fx.server.requests("cursor=older").len(), 2, "{change}");
+    }
 }
 
 #[tokio::test]
@@ -150,6 +206,6 @@ async fn a_failed_insert_cannot_establish_a_shorter_walk() {
         .collect(&mut history)
         .await
         .expect("retry storage");
-    assert_eq!(fx.server.requests("&cursor=page2").len(), 2);
+    assert_eq!(fx.server.requests("cursor=page2").len(), 2);
     assert_eq!(fx.texts(IDS).await, [POSTER_ID.to_string()]);
 }
