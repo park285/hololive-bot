@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
@@ -10,16 +9,16 @@ use crate::youtube::lifecycle::Due;
 use crate::youtube::store::aggregate::{lock_parents, sync_aggregates};
 use crate::youtube::store::apply::{Transition, apply_rows};
 use crate::youtube::store::complete::{RequestState, request_state};
-use crate::youtube::store::groups::{Requested, member_key};
-use crate::youtube::store::ledger::{LedgerRecord, LedgerWrite, load_ledger, record_ledger};
+use crate::youtube::store::ledger::{LedgerWrite, load_ledger, record_ledger};
+use crate::youtube::store::resolved::{lock_rows, member_key};
 use crate::youtube::store::send_request::MAX_GENERATION;
 use crate::youtube::store::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Member, ROOM_PAUSE, Store,
+    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Delivery, Member, ROOM_PAUSE, Store,
     StoreError, column,
 };
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 
-const MEMBERS: Statement = Statement::asset(include_str!("../../queries/handoff_members.sql"));
+const PARENTS: Statement = Statement::asset(include_str!("../../queries/handoff_parents.sql"));
 const DELETE_SENT: Statement =
     Statement::asset(include_str!("../../queries/handoff_ledger_delete_sent.sql"));
 const REISSUE: Statement =
@@ -74,26 +73,14 @@ impl HandoffFailure {
 }
 
 struct Unit {
-    owner_id: i64,
-    sent_at: Option<SystemTime>,
+    key: LogicalKey,
+    row: Delivery,
+}
+
+struct Locked {
     key: Option<LogicalKey>,
-    rows: Vec<Member>,
-}
-
-#[derive(Default)]
-struct Members {
-    by_id: HashMap<i64, Member>,
-    key_by_id: HashMap<i64, LogicalKey>,
-    owners_by_key: HashMap<LogicalKey, usize>,
-    requested: Vec<Requested>,
-}
-
-#[derive(Default)]
-struct Group {
-    parents: HashSet<i64>,
-    rows: Vec<Member>,
-    detached: HashSet<i64>,
-    complete: bool,
+    row: Delivery,
+    bound: bool,
 }
 
 enum Settled {
@@ -129,193 +116,60 @@ fn observation(id: i64, status: &str) -> Observation {
     }
 }
 
-async fn load_members(querier: &impl Querier, ids: &[i64]) -> Result<Members, StoreError> {
-    let mut members = Members::default();
-    for row in &querier.query(&MEMBERS, &[&ids]).await? {
-        let member = Member::decode(row)?;
-        let id = member.delivery.id;
-        if let Ok(key) = member_key(&member) {
-            *members.owners_by_key.entry(key.clone()).or_default() += 1;
-            members.key_by_id.insert(id, key);
-            members.requested.push(Requested::for_member(&member)?);
-        }
-        members.by_id.insert(id, member);
-    }
-    Ok(members)
-}
-
-fn grew(
-    action: &'static str,
+async fn lock_members(
+    querier: &impl Querier,
     claim: &HandoffClaim,
-    members: &Members,
-    group: &Group,
-) -> Result<(), FenceMiss> {
-    let mut grown = HashSet::new();
-    let mut unkeyed = false;
-    for row in group
-        .rows
+) -> Result<Vec<Locked>, StoreError> {
+    let parents = querier
+        .query(&PARENTS, &[&claim.member_ids])
+        .await?
         .iter()
-        .filter(|row| !group.parents.contains(&row.delivery.outbox_id))
-    {
-        match member_key(row) {
-            Ok(key) => {
-                grown.insert(key);
-            }
-            Err(_) => unkeyed = true,
-        }
-    }
-    if grown.is_empty() && !unkeyed {
-        return Ok(());
-    }
-    let changed: HashSet<i64> = claim
-        .member_ids
+        .map(|row| column(row, 0))
+        .collect::<Result<Vec<i64>, _>>()?;
+    lock_parents(querier, &parents).await?;
+    lock_rows(querier, &claim.member_ids)
+        .await?
         .iter()
-        .copied()
-        .filter(|id| {
-            members
-                .key_by_id
-                .get(id)
-                .is_some_and(|key| grown.contains(key))
-        })
-        .collect();
-    let observed: Vec<Observation> = claim
-        .member_ids
-        .iter()
-        .map(|&id| {
-            let status = members
-                .by_id
-                .get(&id)
-                .map_or("", |row| row.delivery.status.into_str());
-            Observation {
-                membership_matches: !changed.is_empty() && !changed.contains(&id),
-                ..observation(id, status)
-            }
-        })
-        .collect();
-    fence::check(action, &claim.member_ids, &observed)
-}
-
-impl Store {
-    async fn lock_group(
-        &self,
-        querier: &impl Querier,
-        claim: &HandoffClaim,
-        requested: &[Requested],
-    ) -> Result<Group, StoreError> {
-        if requested.is_empty() {
-            return Ok(Group::default());
-        }
-        let parents = self.group_parents(querier, requested).await?;
-        lock_parents(querier, &parents).await?;
-        let locked = self.group_rows(querier, requested).await?;
-        let mut detached = HashSet::new();
-        let mut rows = Vec::with_capacity(locked.len());
-        for row in &locked {
+        .map(|row| {
             let member = Member::decode(row)?;
-            let id = member.delivery.id;
-            if claim.sent_members.contains_key(&id)
-                && column::<Option<&str>>(row, 18)? != Some(claim.base_id.as_str())
-            {
-                detached.insert(id);
-            }
-            rows.push(member);
-        }
-        Ok(Group {
-            parents: parents.into_iter().collect(),
-            complete: rows.len() < self.window(requested.len()),
-            detached,
-            rows,
+            Ok(Locked {
+                key: member_key(&member).ok(),
+                row: member.delivery,
+                bound: column::<Option<&str>>(row, 18)? == Some(claim.base_id.as_str()),
+            })
         })
-    }
-
-    fn observe_units(
-        &self,
-        claim: &HandoffClaim,
-        mut members: Members,
-        group: Group,
-    ) -> (Vec<Unit>, Vec<Observation>) {
-        let mut by_key: HashMap<&LogicalKey, Vec<Member>> = HashMap::new();
-        for row in group.rows {
-            if let Ok(key) = member_key(&row)
-                && let Some((wanted, _)) = members.owners_by_key.get_key_value(&key)
-            {
-                by_key.entry(wanted).or_default().push(row);
-            }
-        }
-        let mut units = Vec::with_capacity(claim.member_ids.len());
-        let mut observed = Vec::with_capacity(claim.member_ids.len());
-        for &id in &claim.member_ids {
-            let key = members.key_by_id.remove(&id);
-            let rows = key
-                .as_ref()
-                .and_then(|key| by_key.remove(key))
-                .unwrap_or_default();
-            let locked = rows.iter().find(|row| row.delivery.id == id);
-            let Some(row) = locked.or_else(|| members.by_id.get(&id)) else {
-                continue;
-            };
-            let sole = key
-                .as_ref()
-                .is_some_and(|key| members.owners_by_key.get(key) == Some(&1));
-            let settled = !rows.iter().any(|row| {
-                matches!(
-                    row.delivery.status,
-                    DeliveryStatus::Sending | DeliveryStatus::Quarantined
-                )
-            });
-            observed.push(Observation {
-                status_matches: row.delivery.status == DeliveryStatus::Sent,
-                version_matches: claim.sent_members.get(&id) == Some(&row.delivery.row_version),
-                membership_matches: group.complete
-                    && locked.is_some()
-                    && !group.detached.contains(&id)
-                    && sole
-                    && rows.len() <= self.config.logical_group_limit
-                    && settled,
-                ..observation(id, row.delivery.status.into_str())
-            });
-            units.push(Unit {
-                owner_id: id,
-                sent_at: row.delivery.sent_at,
-                key,
-                rows,
-            });
-        }
-        (units, observed)
-    }
-
-    async fn lock_units(
-        &self,
-        querier: &impl Querier,
-        action: &'static str,
-        claim: &HandoffClaim,
-    ) -> Result<(Vec<Unit>, Vec<Observation>), StoreError> {
-        let members = load_members(querier, &claim.member_ids).await?;
-        let group = self.lock_group(querier, claim, &members.requested).await?;
-        grew(action, claim, &members, &group)?;
-        let (units, mut observed) = self.observe_units(claim, members, group);
-        if matched(claim, &observed) {
-            let keys: Vec<LogicalKey> = units.iter().filter_map(|unit| unit.key.clone()).collect();
-            let ledger = load_ledger(querier, &keys).await?;
-            for (seen, unit) in observed.iter_mut().zip(&units) {
-                seen.membership_matches &= sourced(&ledger, unit);
-            }
-        }
-        let applied = matched(claim, &observed);
-        for seen in &mut observed {
-            seen.applied = applied;
-        }
-        Ok((units, observed))
-    }
+        .collect()
 }
 
-fn sourced(ledger: &HashMap<LogicalKey, LedgerRecord>, unit: &Unit) -> bool {
-    unit.key
-        .as_ref()
-        .and_then(|key| ledger.get(key))
-        .is_some_and(|record| {
-            record.status == LedgerStatus::Sent && record.source_delivery_id == Some(unit.owner_id)
-        })
+async fn lock_units(
+    querier: &impl Querier,
+    claim: &HandoffClaim,
+) -> Result<(Vec<Unit>, Vec<Observation>), StoreError> {
+    let locked = lock_members(querier, claim).await?;
+    let keys: Vec<LogicalKey> = locked.iter().filter_map(|row| row.key.clone()).collect();
+    let ledger = load_ledger(querier, &keys).await?;
+    let mut units = Vec::with_capacity(locked.len());
+    let mut observed = Vec::with_capacity(locked.len());
+    for Locked { key, row, bound } in locked {
+        let sourced = key
+            .as_ref()
+            .and_then(|key| ledger.get(key))
+            .is_some_and(|record| {
+                record.status == LedgerStatus::Sent && record.source_delivery_id == Some(row.id)
+            });
+        observed.push(Observation {
+            status_matches: row.status == DeliveryStatus::Sent,
+            version_matches: claim.sent_members.get(&row.id) == Some(&row.row_version),
+            membership_matches: bound && sourced,
+            ..observation(row.id, row.status.into_str())
+        });
+        units.extend(key.map(|key| Unit { key, row }));
+    }
+    let applied = matched(claim, &observed);
+    for seen in &mut observed {
+        seen.applied = applied;
+    }
+    Ok((units, observed))
 }
 
 fn matched(claim: &HandoffClaim, observed: &[Observation]) -> bool {
@@ -323,20 +177,6 @@ fn matched(claim: &HandoffClaim, observed: &[Observation]) -> bool {
         && observed
             .iter()
             .all(|seen| seen.status_matches && seen.version_matches && seen.membership_matches)
-}
-
-fn failed_row(row: &Member, unit: &Unit, failure: HandoffFailure, error: &str) -> Transition {
-    let owner = row.delivery.id == unit.owner_id;
-    Transition::new(row.delivery.clone(), |after| {
-        after.status = failure.status();
-        if owner {
-            after.attempt_count += 1;
-        }
-        after.locked_at = None;
-        after.locked_by = None;
-        after.sent_at = None;
-        error.clone_into(&mut after.error);
-    })
 }
 
 fn failure_transitions(
@@ -347,41 +187,30 @@ fn failure_transitions(
 ) -> Vec<Transition> {
     let mut transitions: Vec<Transition> = units
         .iter()
-        .flat_map(|unit| {
-            unit.rows
-                .iter()
-                .filter(|row| row.delivery.status == DeliveryStatus::Sent)
-                .map(move |row| failed_row(row, unit, failure, error).due(due))
+        .map(|unit| {
+            Transition::new(unit.row.clone(), |after| {
+                after.status = failure.status();
+                after.attempt_count += 1;
+                after.locked_at = None;
+                after.locked_by = None;
+                after.sent_at = None;
+                error.clone_into(&mut after.error);
+            })
+            .due(due)
         })
         .collect();
     transitions.sort_by_key(|transition| transition.before.id);
     transitions
 }
 
-type Owner<'a> = (&'a LogicalKey, i64);
-
-fn keyed(units: &[Unit]) -> Result<Vec<Owner<'_>>, StoreError> {
-    units
-        .iter()
-        .map(|unit| {
-            unit.key
-                .as_ref()
-                .map(|key| (key, unit.owner_id))
-                .ok_or_else(|| {
-                    StoreError::Invalid("handoff unit has no logical identity".to_owned())
-                })
-        })
-        .collect()
-}
-
-async fn delete_sent_ledger(querier: &impl Querier, units: &[Owner<'_>]) -> Result<(), StoreError> {
-    let kinds: Vec<&str> = units.iter().map(|(key, _)| key.kind.into_str()).collect();
+async fn delete_sent_ledger(querier: &impl Querier, units: &[Unit]) -> Result<(), StoreError> {
+    let kinds: Vec<&str> = units.iter().map(|unit| unit.key.kind.into_str()).collect();
     let logical_ids: Vec<&str> = units
         .iter()
-        .map(|(key, _)| key.logical_id.as_str())
+        .map(|unit| unit.key.logical_id.as_str())
         .collect();
-    let rooms: Vec<&str> = units.iter().map(|(key, _)| key.room_id.as_str()).collect();
-    let sources: Vec<i64> = units.iter().map(|&(_, id)| id).collect();
+    let rooms: Vec<&str> = units.iter().map(|unit| unit.key.room_id.as_str()).collect();
+    let sources: Vec<i64> = units.iter().map(|unit| unit.row.id).collect();
     let deleted = querier
         .execute(&DELETE_SENT, &[&kinds, &logical_ids, &rooms, &sources])
         .await?;
@@ -419,24 +248,24 @@ fn expect_one(updated: u64) -> Result<(), StoreError> {
 async fn record_side_effects(
     querier: &impl Querier,
     failure: HandoffFailure,
-    owners: &[Owner<'_>],
+    units: &[Unit],
     at: Option<SystemTime>,
 ) -> Result<(), StoreError> {
     match failure {
         HandoffFailure::Quarantine => {
             let observed_at = at.unwrap_or_else(SystemTime::now);
-            let writes: Vec<LedgerWrite> = owners
+            let writes: Vec<LedgerWrite> = units
                 .iter()
-                .map(|&(key, id)| LedgerWrite {
-                    key: key.clone(),
+                .map(|unit| LedgerWrite {
+                    key: unit.key.clone(),
                     observed_at,
-                    source_delivery_id: id,
+                    source_delivery_id: unit.row.id,
                 })
                 .collect();
             record_ledger(querier, LedgerStatus::Quarantined, &writes).await
         }
         HandoffFailure::PauseRoom => {
-            let rooms: Vec<&str> = owners.iter().map(|(key, _)| key.room_id.as_str()).collect();
+            let rooms: Vec<&str> = units.iter().map(|unit| unit.key.room_id.as_str()).collect();
             querier.execute(&ROOM_PAUSE, &[&rooms]).await?;
             Ok(())
         }
@@ -477,15 +306,14 @@ impl Store {
         error: &str,
     ) -> Result<Vec<i64>, StoreError> {
         let due = if failure == HandoffFailure::Reissue {
-            Due::delayed(self.config.retry_backoff, None)
+            Due::After(self.config.retry_backoff)
         } else {
             Due::Keep
         };
         let transitions = failure_transitions(units, failure, error, due);
         let applied = apply_rows(querier, failure.action(), &transitions, None).await?;
-        let owners = keyed(units)?;
-        delete_sent_ledger(querier, &owners).await?;
-        record_side_effects(querier, failure, &owners, applied.at).await?;
+        delete_sent_ledger(querier, units).await?;
+        record_side_effects(querier, failure, units, applied.at).await?;
         if failure == HandoffFailure::Reissue {
             let updated = querier
                 .execute(
@@ -509,7 +337,7 @@ impl Store {
     ) -> Result<Settled, StoreError> {
         let action = settlement.action();
         claim.lock_request(querier, action).await?;
-        let (units, observed) = self.lock_units(querier, action, claim).await?;
+        let (units, observed) = lock_units(querier, claim).await?;
         if let Err(miss) = fence::check(action, &claim.member_ids, &observed) {
             close_request(querier, claim, CLOSED_ACTION).await?;
             return Ok(Settled::Closed(miss));
@@ -517,7 +345,7 @@ impl Store {
         match settlement {
             Settlement::Complete => close_request(querier, claim, "complete").await?,
             Settlement::Reschedule { step, horizon } => {
-                let admitted = units.iter().filter_map(|unit| unit.sent_at).min();
+                let admitted = units.iter().filter_map(|unit| unit.row.sent_at).min();
                 let updated = querier
                     .execute(&RESCHEDULE, &[&claim.base_id, &step, &admitted, &horizon])
                     .await?;

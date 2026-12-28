@@ -37,7 +37,6 @@ pub use metrics::Metrics;
 use wakeup::Waiter;
 
 const MIN_FINALIZE_GRACE: Duration = Duration::from_secs(5);
-const LOGICAL_GROUP_LIMIT: usize = 100;
 const MAX_ROUNDS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,7 +156,6 @@ impl Config {
             retry_backoff: self.retry_backoff,
             lock_timeout: self.lock_timeout,
             claim_freshness: self.claim_freshness,
-            logical_group_limit: LOGICAL_GROUP_LIMIT,
         }
     }
 }

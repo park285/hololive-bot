@@ -257,7 +257,7 @@ Begin과 재발급은 unit 전원이 통과할 때만 바뀌는 단일 문장입
 lease 만료·소유자·attempt 변경은 행을 건드리지 않고 만료 회수와 현재 소유자에게 맡깁니다.
 외부 호출 뒤의 mark_sent 미스는 행을 되돌리지 않고 오류로 남기며, 재발급 세대를 모두 쓰면 격리합니다.
 
-YouTube의 freshness를 지난 known-unsent PENDING은 bounded sweep에서 ledger·logical owner·row version을 확인한 뒤 명시적 만료 사유로 FAILED 종료합니다.
+YouTube의 freshness를 지난 known-unsent PENDING은 bounded sweep에서 ledger와 row version을 확인한 뒤 명시적 만료 사유로 FAILED 종료합니다.
 SENT/QUARANTINED 및 진행 중인 SENDING 증거를 우선하며, 만료로 unknown을 재발송 가능 상태로 바꾸지 않습니다.
 부모 aggregate·terminal retention을 거쳐 정리하고 만료 행은 revive하지 않습니다.
 

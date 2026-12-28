@@ -20,7 +20,7 @@
 - `youtube_notification_delivery` claim, preparation, send, retry, terminal 처리
 - 모든 kind의 logical delivery 중복 방지와 Community/Shorts canonical identity
 - Post-level alarm claim과 per-room delivery success 결합
-- Stale `SENDING` quarantine과 logical group reconciliation
+- Stale `SENDING` quarantine과 logical ledger reconciliation
 - `FAILED` revive
 - Child delivery 기반 outbox aggregate projection
 - Logical `SENT|QUARANTINED` ledger와 fixed-high-water backfill
@@ -51,12 +51,12 @@ Community/Shorts:
 (kind, outbox.content_id, room_id)
 ```
 
-Community/Shorts의 `canonical_post_id`는 claim, 감사 로그, sibling 조회가 같은 resolver를 사용해야 합니다. Payload와 `content_id` 해석을 package별로 복제해서는 안 됩니다.
+Community/Shorts의 `canonical_post_id`는 claim, 감사 로그, 원장 조회가 같은 resolver를 사용해야 합니다. Payload와 `content_id` 해석을 package별로 복제해서는 안 됩니다.
 
-현재 상태: 모든 소비자가 `contentid.ResolveDeliveryLogicalID`(room 없는 logical ID, `contentid.ResolveDeliveryKey`의 앞 단계) 하나를 씁니다. alarm-worker 발송 전 준비의 logical identity 검증·같은 방 SENT sibling 판정은 같은 resolver 결과를 쓰며 누락·파싱 실패·불일치는 오류로 드러냅니다(claim한 batch 전체의 준비를 중단하며, 행은 잠금이 걸린 PENDING으로 남고 `error`는 기록하지 않습니다). attempt started·`outbox_final_result` 감사 로그의 `post_id`는 `telemetry.PostIDLogValue`가 같은 resolver 값을 쓰고, invalid identity는 대체 ID 없이 `invalid:<kind>:<reason>` 라벨로 남깁니다. NEW_VIDEO·LIVE_STREAM·MILESTONE은 payload `canonical_post_id`를 보지 않고 `content_id`만 씁니다. 과거의 `canonical_post_id → content_id → video_id/post_id` 폴백은 삭제했습니다. 발송 시도마다 쓰던 telemetry 행과 그 버퍼 적재도 삭제했으므로 `youtube_notification_delivery_telemetry`에는 삭제 전 행만 남습니다. 삭제 전 운영 DB 읽기 전용 측정: COMMUNITY_POST 23건·NEW_SHORT 36건 모두 canonical_post_id가 있고 문자열 타입이었습니다(NEW_VIDEO 3건은 canonical_post_id가 없지만 content_id 계약이라 영향 없음).
+현재 상태: 모든 소비자가 `contentid.ResolveDeliveryLogicalID`(room 없는 logical ID, `contentid.ResolveDeliveryKey`의 앞 단계) 하나를 씁니다. alarm-worker 발송 전 준비의 logical identity 검증·원장 판정은 같은 resolver 결과를 쓰며 누락·파싱 실패·불일치는 오류로 드러냅니다(claim한 batch 전체의 준비를 중단하며, 행은 잠금이 걸린 PENDING으로 남고 `error`는 기록하지 않습니다). attempt started·`outbox_final_result` 감사 로그의 `post_id`는 `telemetry.PostIDLogValue`가 같은 resolver 값을 쓰고, invalid identity는 대체 ID 없이 `invalid:<kind>:<reason>` 라벨로 남깁니다. NEW_VIDEO·LIVE_STREAM·MILESTONE은 payload `canonical_post_id`를 보지 않고 `content_id`만 씁니다. 과거의 `canonical_post_id → content_id → video_id/post_id` 폴백은 삭제했습니다. 발송 시도마다 쓰던 telemetry 행과 그 버퍼 적재도 삭제했으므로 `youtube_notification_delivery_telemetry`에는 삭제 전 행만 남습니다. 삭제 전 운영 DB 읽기 전용 측정: COMMUNITY_POST 23건·NEW_SHORT 36건 모두 canonical_post_id가 있고 문자열 타입이었습니다(NEW_VIDEO 3건은 canonical_post_id가 없지만 content_id 계약이라 영향 없음).
 
 감사 로그의 `delivery_path`는 `telemetry.CommunityShortsDeliveryPath` 상수 하나만 씁니다. 빈 경로를 정상 경로로 꾸미던 대체는 제거했습니다.
-`(outbox_id, room_id)` unique index는 physical duplicate만 막습니다. Community/Shorts에서는 서로 다른 outbox/content ID가 같은 canonical post를 표현할 수 있고, 모든 kind에서 cleanup 뒤 같은 content의 outbox ID가 달라질 수 있으므로 logical duplicate 방어를 대체하지 않습니다.
+`(outbox_id, room_id)` unique index는 physical duplicate만 막습니다. 모든 kind에서 cleanup 뒤 같은 content의 outbox ID가 달라질 수 있으므로 logical duplicate 방어를 대체하지 않습니다.
 
 Canonical resolver는 Community/Shorts의 alias를 하나의 `canonical_post_id`로 정규화하고, 그 밖의 kind는 trim된 non-empty `content_id`를 사용합니다. Invalid payload/identity를 raw ID로 대체하지 않고 preparation 또는 backfill을 fail closed합니다.
 
@@ -70,15 +70,17 @@ SENT > QUARANTINED > absent
 
 `QUARANTINED -> SENT`만 강화 전이로 허용하고 ledger row 삭제와 `SENT` downgrade를 금지합니다. Full outbox/delivery cleanup 뒤에도 ledger는 남습니다.
 
-### Logical delivery group
+### 논리 키와 retained 행
 
-Retained physical row 중 logical key가 같은 집합입니다. 그룹 안에는 정확히 하나의 deterministic retry owner가 있습니다.
+한 논리 키의 retained 행은 하나입니다. 다음 세 조건이 함께 보장합니다.
 
-```text
-owner = 최소 (created_at, delivery_id)
-```
+- 모든 outbox writer는 표준형 logical ID를 `content_id`로 저장합니다(Community/Shorts는 `canonical_post_id`).
+- `idx_yno_kind_content (kind, content_id)`가 같은 content의 outbox를 하나로 제한합니다.
+- `idx_ynd_outbox_room (outbox_id, room_id)`가 outbox와 방마다 delivery를 하나로 제한하고, fanout은 방 ID를 정규화해 중복을 없앱니다.
 
-Ledger `SENT/QUARANTINED`가 retained physical state보다 우선합니다. Ledger가 absent일 때 retained `SENDING`이 owner의 현재 `PENDING/FAILED`보다 우선합니다. Impossible mixed state는 우선순위로 숨기지 않고 invariant breach로 분류합니다.
+이 문서의 owner는 그 행을 뜻합니다. 2026-12-29에 같은 논리 키의 여러 행을 owner와 follower로 묶던 처리를 없앴습니다. 당시 운영 DB에는 표준형이 아닌 `content_id`와 겹치는 논리 키가 모두 0건이었습니다.
+
+Ledger `SENT/QUARANTINED`가 retained physical state보다 우선합니다. 표준형이 아닌 행처럼 이 전제가 깨진 행은 invariant breach로 분류해 발송하지 않습니다.
 
 ### Provider operation
 
@@ -88,13 +90,11 @@ Operation membership과 provider request는 최초 `BeginSending` 전에 `youtub
 
 기존 미고정 행은 과거 전송 가능성을 현재 본문으로 추정하지 않습니다. migration 249는 `request_snapshot_allowed=false`로 기존 행을 구분했습니다. 2026-10-02 운영 조회에서 이 표시를 가진 67행이 모두 `SENT`·`FAILED`(2026-05-17, revive 신선도 창 밖)였으므로 dispatcher의 구분 검사(`ErrLegacyRequestEvidence`)는 지웠습니다. migration 256이 열을 지웠습니다. 표시가 `false`인데 아직 끝나지 않은(`PENDING`·`SENDING`·`QUARANTINED`) 행이 있으면 이 migration은 열을 남기고 실패합니다.
 
-Iris 202는 durable admission만 증명합니다. `CompleteSent`는 고정 요청을 멤버보다 먼저 잠그고 세대·고정 멤버가 이번 발송과 같을 때만, SENT 전이와 같은 트랜잭션에서 고정 요청에 Iris requestId(`handoff_request_id`)와 첫 handoff 확인 시각(`handoff_next_check_at` = SENT 전이 시각 + min(5s, `youtube_delivery` settings `handoff_horizon_ms`))을 기록합니다(migration 336·339). 요청이 다르거나 requestId가 비면 전이하지 않고 SENDING으로 남깁니다. `youtube-delivery-handoff-reconciler`가 `handoffcheck` 판정으로 지평(같은 `handoff_horizon_ms`)까지 `/reply-status`를 확인합니다. `failed`는 세대 < 2이고 시도 예산(attempt + 1 < `max_retries`)이 남으면 논리 그룹의 SENT 행 전원(고정 멤버 밖 follower 포함)을 `retry_backoff_ms` 뒤 PENDING으로 되돌리고 요청 세대를 올려 같은 본문을 다음 세대 ID로 다시 보내며, 아니면 FAILED입니다. 결과 불명·404·지평 미확인은 QUARANTINED입니다. 세 경우 모두 그 owner를 출처로 한 SENT ledger만 같은 트랜잭션에서 지우고(격리는 같은 출처의 QUARANTINED ledger), 바뀐 delivery의 부모 outbox 집계도 그 트랜잭션 끝에서 canonical 집계 문장으로 다시 계산합니다. 정산의 잠금 순서는 고정 요청 → 영향 부모 outbox(id 순서, 그룹 잠금과 같은 후보 조건으로 미리 읽음) → 논리 그룹 delivery → ledger이고, 집계는 이미 잠근 부모에 다시 잠그지 않고 실행합니다. 정산 도중 같은 논리 키의 follower·outbox가 들어와 부모 집합이 늘면 새 부모를 잠그지 않고 아무것도 바꾸지 않은 `membership_changed` fence 미스로 끝내며 확인을 닫지 않으므로, soft claim 뒤 다음 확인이 늘어난 집합으로 정산합니다. 집계가 실패하면 정산 전체가 rollback되고 soft claim 뒤 다음 확인이 다시 정산합니다. 집계는 outbox `sent_at`을 지우지 않으며, 아래 post 단위 tracking 표시도 되돌리지 않습니다. 발송 경로는 202 admission만 확인하고 handoff를 기다리지 않으므로, handoff 결과는 이 reconciler만 정산합니다.
-
-그룹 조회의 전역 행 한도는 `요청 수 × (LogicalGroupLimit + 2)`이며, 이 한도에 닿으면 창 밖 형제의 유무를 증명하지 못합니다. 다른 키로 풀리는 별칭 후보도 이 창을 차지하므로, 반환된 행의 키별 개수가 작거나 owner가 잠겼다는 사실만으로 완전성을 판단하지 않습니다. claim 기반 그룹 해석과 stale sweep은 불완전한 창을 원장 조회 전에 오류로 거부합니다. handoff 정산은 부모 집합 증가 미스를 먼저 판정한 뒤, 불완전한 창의 멤버 전원을 membership 거부로 처리해 행·원장·세대 변경 없이 확인만 닫습니다. 빈 요청은 완전한 빈 집합입니다.
+Iris 202는 durable admission만 증명합니다. `CompleteSent`는 고정 요청을 멤버보다 먼저 잠그고 세대·고정 멤버가 이번 발송과 같을 때만, SENT 전이와 같은 트랜잭션에서 고정 요청에 Iris requestId(`handoff_request_id`)와 첫 handoff 확인 시각(`handoff_next_check_at` = SENT 전이 시각 + min(5s, `youtube_delivery` settings `handoff_horizon_ms`))을 기록합니다(migration 336·339). 요청이 다르거나 requestId가 비면 전이하지 않고 SENDING으로 남깁니다. `youtube-delivery-handoff-reconciler`가 `handoffcheck` 판정으로 지평(같은 `handoff_horizon_ms`)까지 `/reply-status`를 확인합니다. `failed`는 세대 < 2이고 시도 예산(attempt + 1 < `max_retries`)이 남으면 고정 멤버 전원을 `retry_backoff_ms` 뒤 PENDING으로 되돌리고 요청 세대를 올려 같은 본문을 다음 세대 ID로 다시 보내며, 아니면 FAILED입니다. 결과 불명·404·지평 미확인은 QUARANTINED입니다. 세 경우 모두 그 owner를 출처로 한 SENT ledger만 같은 트랜잭션에서 지우고(격리는 같은 출처의 QUARANTINED ledger), 바뀐 delivery의 부모 outbox 집계도 그 트랜잭션 끝에서 canonical 집계 문장으로 다시 계산합니다. 정산의 잠금 순서는 고정 요청 → 멤버의 부모 outbox(id 순서) → 멤버 delivery → ledger이고, 집계는 이미 잠근 부모에 다시 잠그지 않고 실행합니다. 멤버의 상태·`row_version`·요청 연결·원장 출처가 하나라도 admission 때와 다르면 행과 원장을 바꾸지 않고 확인만 닫습니다. 집계가 실패하면 정산 전체가 rollback되고 soft claim 뒤 다음 확인이 다시 정산합니다. 집계는 outbox `sent_at`을 지우지 않으며, 아래 post 단위 tracking 표시도 되돌리지 않습니다. 발송 경로는 202 admission만 확인하고 handoff를 기다리지 않으므로, handoff 결과는 이 reconciler만 정산합니다.
 
 ### Tracking requirement
 
-Community/Shorts의 post-level tracking은 room별 delivery와 수명이 다릅니다. 발송 전에 post 단위 상태를 선점하지 않으며, 같은 post의 room delivery는 room별 claim·send fence와 logical group gate로만 직렬화합니다.
+Community/Shorts의 post-level tracking은 room별 delivery와 수명이 다릅니다. 발송 전에 post 단위 상태를 선점하지 않으며, 같은 post의 room delivery는 room별 claim·send fence와 logical ledger gate로만 직렬화합니다.
 
 - 성공 전이(`CompleteSent`)는 같은 트랜잭션에서 `MarkAlarmSentBatch`로 owner logical key의 tracking 행과 기존 `youtube_community_shorts_alarm_states` 행에 발송 시각을 기록합니다. 알람 상태 행이 없으면 tracking 행으로부터 만들고, 이미 SENT면 더 이른 시각만 남깁니다. tracking 행과 알람 상태 행이 모두 없으면 post 단위 표시는 남지 않습니다. 운영에서는 API canonicalwrite가 outbox와 같은 트랜잭션에서 tracking 행을 만듭니다.
 - 정상 경로 트랜잭션은 기록 뒤 post 단위 표시를 다시 확인하지 않습니다. commit 응답 유실 판정이 `Applied`로 끝난 뒤의 read-back에서 post마다 알람 상태나 tracking 중 하나가 SENT인지 확인하고, 둘 다 아니면 `AtomicityBreachError`와 함께 `Indeterminate`(atomicity breach)로 분류합니다. 이미 commit된 뒤이므로 rollback하지 않습니다.
@@ -132,10 +132,10 @@ QUARANTINED
 
 | 상태 | 규범 의미 |
 |---|---|
-| `PENDING` | Provider 호출 전이거나 logical owner의 known-not-delivered retry 대기입니다. `locked_at`이 있으면 `locked_by` 소유자가 그 `row_version` 세대의 claim을 보유합니다. |
+| `PENDING` | Provider 호출 전이거나 known-not-delivered retry 대기입니다. `locked_at`이 있으면 `locked_by` 소유자가 그 `row_version` 세대의 claim을 보유합니다. |
 | `SENDING` | Exact provider operation이 durable하게 commit됐고 provider 호출이 시작될 수 있습니다. Provider 수신을 증명하지는 않습니다. |
 | `SENT` | Logical delivery가 충족됐음을 local transaction으로 확정했습니다. Provider success 또는 same-logical `SENT` evidence가 근거입니다. |
-| `FAILED` | Logical owner의 retry가 소진됐거나 permanent known failure입니다. Group revive만 허용합니다. |
+| `FAILED` | Retry가 소진됐거나 permanent known failure입니다. Revive만 허용합니다. |
 | `QUARANTINED` | Logical delivery 처리 여부가 불명확합니다. Automatic resend와 일반 revive를 금지합니다. |
 
 ### `sent_at`
@@ -149,27 +149,24 @@ Physical row가 logical delivery 충족 상태로 local commit된 시각입니�
 
 ### `attempt_count`
 
-Logical retry owner의 실패/unknown 시도 수입니다. Follower projection은 owner의 retry budget을 소비하지 않습니다.
+그 행의 실패/unknown 시도 수입니다.
 
 증가하지 않는 경우:
 
 - claim
-- batch duplicate follower defer
-- `PENDING` owner follower defer
-- equivalent `SENDING` defer
-- mirrored `FAILED`/`QUARANTINED` propagation
 - `BeginSend`
 - provider success
-- same-logical sent reconciliation
+- ledger evidence에 따른 `SENT`/`QUARANTINED` reconciliation
 - grouped fallback 자체
 
-Owner에서 1 증가하는 경우:
+1 증가하는 경우:
 
 - retryable/permanent preparation failure
 - known-not-delivered retryable/permanent send failure
-- owner stale `SENDING -> QUARANTINED`
+- stale `SENDING -> QUARANTINED`
+- handoff 실패 정산(재발급·소진·격리)
 
-Group revive는 owner와 follower attempt를 0으로 재설정합니다.
+Revive는 attempt를 0으로 재설정합니다.
 
 ### `row_version`
 
@@ -189,12 +186,12 @@ Claim한 워커 인스턴스 ID(`youtube-dispatcher:<hostname>:<pid>`)입니다.
 
 ### 시간원
 
-claim·만료·신선도 판정과 `locked_at`·`sent_at`·`next_attempt_at`·`terminal_at` 기록은 모두 PostgreSQL 시계가 정합니다. 각 SQL 문장은 `clock AS MATERIALIZED (SELECT clock_timestamp() AS at)`에서 시계를 한 번 채취하고, 조건에서는 `(SELECT at FROM clock)` 스칼라 하위 질의로 참조해 PENDING·SENDING 부분 인덱스 조건으로 쓰이게 합니다. alarm-worker는 시각 대신 `lease_ms`·`freshness_ms`·지연(`delay_ms`)과 DB에서 읽은 하한만 넘깁니다.
+claim·만료·신선도 판정과 `locked_at`·`sent_at`·`next_attempt_at`·`terminal_at` 기록은 모두 PostgreSQL 시계가 정합니다. 각 SQL 문장은 `clock AS MATERIALIZED (SELECT clock_timestamp() AS at)`에서 시계를 한 번 채취하고, 조건에서는 `(SELECT at FROM clock)` 스칼라 하위 질의로 참조해 PENDING·SENDING 부분 인덱스 조건으로 쓰이게 합니다. alarm-worker는 시각 대신 `lease_ms`·`freshness_ms`·지연(`delay_ms`)만 넘깁니다.
 
 - 전이 문장(`transition_apply_rows.sql`)은 대상 행을 잠근 뒤 시계를 채취하고, 그 값을 전이 시각으로 돌려줍니다. 같은 트랜잭션의 ledger 관측 시각·tracking 발송 표시는 이 값을 씁니다. fanout 실패 문장(`fanout_fail.sql`)도 claim fence를 통과한 outbox 행을 잠근 뒤 시계를 채취합니다.
 - 집계 문장(`delivery_repository_aggregate_sync.sql`)은 같은 트랜잭션의 앞 문장이 부모 outbox를 ID 순서로 잠근 뒤 실행되므로, 새로 기록하는 outbox `sent_at`·`terminal_at`도 부모 잠금 뒤의 DB 시계 하나로 정합니다.
-- 후보 문장(claim·stale SENDING·만료 PENDING·revive)은 행을 잠그기 전에 시계를 채취합니다. 만료 판정은 실제 잠금 시점보다 보수적이고, claim이 기록한 lease도 그만큼 일찍 끝납니다. 후보 문장은 판정 시계를 `checked_at`으로 돌려주고 alarm-worker의 그룹 재확인은 이 값만 씁니다.
-- `next_attempt_at`은 `GREATEST(clock + delay, floor)`입니다. floor는 owner `next_attempt_at` 또는 in-flight `locked_at + LockTimeout`처럼 DB 행에서 온 값만 씁니다.
+- 후보 문장(claim·stale SENDING·만료 PENDING·revive)은 행을 잠그기 전에 시계를 채취합니다. 만료 판정은 실제 잠금 시점보다 보수적이고, claim이 기록한 lease도 그만큼 일찍 끝납니다. 후보 문장은 판정 시계를 `checked_at`으로 돌려주고 alarm-worker의 재확인은 이 값만 씁니다.
+- `next_attempt_at`은 `clock + delay`입니다.
 
 보존 삭제 cutoff(`cleanup_terminal_outboxes`, `cleanup_orphan_requests`)는 상태 전이·소유권 판정이 아닌 일 단위 보존 창이라 alarm-worker 프로세스 시계(`SystemTime::now() - cleanup_after`)를 바인드 파라미터로 넘깁니다.
 
@@ -212,17 +209,17 @@ Retry 소진, preparation/send failure, revive는 lifecycle policy가 한 번만
 
 Claim 이후 mutation은 `id + expected status + expected locked_by + expected row_version`을 같은 문장에서 잠근 행과 비교해야 합니다. `attempt_count`와 `locked_at` 등가는 `row_version` 등가에 함의되므로 따로 비교하지 않습니다. 한 command의 대상은 전원이 fence를 통과할 때만 함께 전이하고, 미스는 대상별 원인을 담은 `sendfence.MissError`로 돌려줍니다.
 
-### I-004. One logical retry owner
+### I-004. One row per logical key
 
-같은 logical group에서 provider send와 attempt 증가 권한은 deterministic owner 하나에만 있습니다. Follower가 별도 attempt budget으로 owner를 추월해서는 안 됩니다.
+한 논리 키의 retained 행은 하나뿐이며 그 행이 provider send와 attempt를 소유합니다. Outbox의 `(kind, content_id)`와 delivery의 `(outbox_id, room_id)` unique index, 표준형 `content_id`가 이를 보장합니다.
 
-### I-005. In-batch coalescing
+### I-005. Canonical identity only
 
-같은 batch의 동일 logical key는 owner/leader 하나만 provider candidate가 됩니다. Follower는 attempt 없이 defer하거나 owner state를 mirror합니다.
+`content_id`가 표준형 logical ID와 다른 행은 발송하지 않습니다. 같은 논리 키의 다른 행을 놓칠 수 있기 때문입니다.
 
 ### I-006. Durable logical gate
 
-모든 발송 candidate는 retained logical group을 먼저 잠그고 조회 창의 완전성과 claim fence를 확인한 뒤 ledger를 읽어 logical group resolution을 수행해야 합니다.
+모든 발송 candidate는 행을 먼저 잠그고 claim fence를 확인한 뒤 ledger를 읽어 logical resolution을 수행해야 합니다.
 
 ### I-007. External-effect ordering
 
@@ -230,11 +227,11 @@ Provider call은 operation-level `PENDING -> SENDING` commit이 확인된 뒤에
 
 ### I-008. Outcome unknown hold
 
-Provider 처리 여부가 불명확하면 즉시 state write, claim release, fallback, resend를 하지 않습니다. Operation member는 `SENDING`에 남고 stale sweeper가 group을 quarantine합니다.
+Provider 처리 여부가 불명확하면 즉시 state write, claim release, fallback, resend를 하지 않습니다. Operation member는 `SENDING`에 남고 stale sweeper가 그 행을 quarantine합니다.
 
 ### I-009. Monotonic fulfillment reconciliation
 
-Same-logical ledger `SENT` evidence가 생기면 `PENDING`, `FAILED`, `QUARANTINED` follower를 provider 호출 없이 `SENT`로 reconcile할 수 있습니다. 이는 resend가 아니라 logical fulfillment의 단조 수렴입니다.
+Same-logical ledger `SENT` evidence가 생기면 `PENDING`, `FAILED`, `QUARANTINED` 행을 provider 호출 없이 `SENT`로 reconcile할 수 있습니다. 이는 resend가 아니라 logical fulfillment의 단조 수렴입니다.
 
 일반 발송 경로에는 `SENT -> *` 전이가 없습니다. 예외는 아직 handoff 확인 중인 고정 요청의 fenced 재발급·소진·격리 정산이며, 위 handoff 규약을 따릅니다. `QUARANTINED -> PENDING/FAILED`와 `FAILED -> PENDING` 일반 전이는 금지합니다.
 
@@ -266,13 +263,13 @@ Outcome unknown, logical unresolved, commit indeterminate에서는 자동 resend
 
 ### I-016. Terminal evidence atomicity
 
-Provider success의 delivery/tracking과 ledger `SENT`, stale outcome unknown의 delivery group과 ledger `QUARANTINED`는 각각 같은 transaction입니다. Aggregate projection은 이 transaction 밖의 별도 recoverable projection이며 transition commit 판정에 포함하지 않습니다. Handoff 실패 정산(재발급·소진·격리)만 예외로, SENT였던 부모를 되돌리는 집계를 정산 transaction 안에서 함께 commit하거나 rollback합니다.
+Provider success의 delivery/tracking과 ledger `SENT`, stale outcome unknown의 delivery와 ledger `QUARANTINED`는 각각 같은 transaction입니다. Aggregate projection은 이 transaction 밖의 별도 recoverable projection이며 transition commit 판정에 포함하지 않습니다. Handoff 실패 정산(재발급·소진·격리)만 예외로, SENT였던 부모를 되돌리는 집계를 정산 transaction 안에서 함께 commit하거나 rollback합니다.
 
 ## Token 계약
 
 ### Claim fence
 
-Claim 결과 행의 `(id, row_version, locked_by)`입니다. `PENDING + locked_at` row만 나타냅니다. `PrepareClaimed`, `BeginSending`, `ApplyPreparedFailure`는 같은 transaction에서 logical group을 `FOR UPDATE`로 다시 읽은 뒤 caller claim 행마다 다음을 확인하고, 하나라도 어긋나면 아무 행도 바꾸지 않고 `sendfence.MissError`를 돌려줍니다.
+Claim 결과 행의 `(id, row_version, locked_by)`입니다. `PENDING + locked_at` row만 나타냅니다. `PrepareClaimed`, `BeginSending`, `ApplyPreparedFailure`는 같은 transaction에서 claim한 행을 `FOR UPDATE`로 다시 읽은 뒤 caller claim 행마다 다음을 확인하고, 하나라도 어긋나면 아무 행도 바꾸지 않고 `sendfence.MissError`를 돌려줍니다.
 
 | 관측 | 미스 원인 |
 |---|---|
@@ -308,51 +305,39 @@ SET locked_at = (SELECT at FROM clock),
 
 반환된 exact version·`locked_by`만 Claim fence입니다. Statement 결과를 받지 못하면 caller는 claim을 소유하지 않습니다. `ReadySnapshot`은 같은 predicate와 같은 방식의 시계로 claim 가능 행을 셉니다.
 
-## Logical group resolution
+## Logical resolution
 
-### Candidate loading
+### 행 조회
 
-Current claimed row의 logical key를 만든 뒤 retained physical row를 bounded batch query로 잠그고, 조회 창의 완전성·키별 행 한도·claim fence를 확인한 다음 ledger를 batch load합니다.
+Claim한 행을 `transition_lock_rows.sql`로 한 번에 잠그고 claim fence를 확인한 다음, 각 행의 logical key로 ledger를 batch load합니다. Per-row N+1 query를 기본 구현으로 사용하지 않습니다.
 
-- 모든 kind의 후보는 kind·room 등가와 `btrim(content_id)` 또는 payload의 `canonical_post_id` 후보 등가로 조회합니다. Canonical resolver가 최종 논리 키를 확정하며, 다른 키로 풀리는 SQL 후보도 전역 조회 한도를 소비합니다.
-- Current batch member는 한 번에 resolve합니다. Per-row N+1 query를 기본 구현으로 사용하지 않습니다.
-- Overflow는 fail-closed preparation error이며 provider를 호출하지 않습니다.
-- Ledger schema version과 backfill completion marker가 지원되지 않거나 미완료이면 새 writer는 시작하지 않습니다.
+### Invariant breach
 
-### Impossible mixed states
-
-다음은 정상 priority로 수용하지 않고 `LogicalInvariantBreach`입니다.
+다음은 정상 priority로 수용하지 않고 `LogicalInvariantBreach`입니다. 판정은 행마다 하므로 어긋난 행 하나가 같은 batch의 다른 행을 막지 않습니다.
 
 ```text
-SENT 없이 QUARANTINED와 SENDING 동시 존재
-SENT 없이 SENDING 두 건 이상 존재
-동일 physical row가 서로 다른 canonical logical key로 해석됨
-같은 operation에 동일 logical key owner 중복
-ledger QUARANTINED와 retained SENDING 동시 존재
-cutover 뒤 retained physical SENT/QUARANTINED에 대응하는 ledger evidence 누락
+행의 저장 값이 유효하지 않음                            invalid_snapshot
+outbox.content_id가 표준형 logical ID와 다름           non_canonical_identity
+ledger QUARANTINED와 retained SENDING 동시 존재        ledger_quarantine_and_sending
+retained SENT/QUARANTINED에 대응하는 ledger 누락       terminal_ledger_missing
 ```
 
-Invariant breach에서는 provider를 호출하거나 follower를 임의 상태로 mirror하지 않습니다. Critical metric과 audit evidence를 남기고 operator 조사에 맡깁니다.
+Invariant breach에서는 provider를 호출하거나 행의 상태를 바꾸지 않습니다. Critical metric과 audit evidence를 남기고 operator 조사에 맡깁니다. 행은 `PENDING`에 남아 lock timeout 뒤 다시 claim되며, 만료 처리도 하지 않습니다.
+
+Payload나 identity 자체를 해석하지 못하면(`IdentityError`) 어느 logical key인지 알 수 없으므로 claim한 batch 전체의 준비를 중단합니다.
 
 Ledger `SENT` evidence가 있으면 confirmed fulfillment가 unknown/in-flight를 해소하므로 `LogicalFulfilled`가 우선합니다.
 
 ### Resolution priority
 
-Impossible mixed state가 없을 때 다음 순서로 판정합니다.
+Invariant breach가 없을 때 다음 순서로 판정합니다.
 
 ```text
-1. Ledger SENT
-   -> LogicalFulfilled
-
-2. Ledger QUARANTINED
-   -> LogicalUnresolved
-
-3. Ledger absent + retained SENDING 1건
-   -> LogicalInFlight
-
-4. Ledger absent + PENDING/FAILED 중 최소 (created_at,id) owner 선택
-   owner=PENDING -> LogicalActive
-   owner=FAILED  -> LogicalFailed
+1. Ledger SENT              -> LogicalFulfilled
+2. Ledger QUARANTINED       -> LogicalUnresolved
+3. Ledger absent + SENDING  -> LogicalInFlight
+4. Ledger absent + PENDING  -> LogicalActive
+5. Ledger absent + FAILED   -> LogicalFailed
 ```
 
 ### Resolution actions
@@ -360,7 +345,7 @@ Impossible mixed state가 없을 때 다음 순서로 판정합니다.
 #### `LogicalFulfilled`
 
 - Provider를 호출하지 않습니다.
-- Ledger `SENT`를 transaction 안에서 다시 확인하고 current/follower `PENDING`, `FAILED`, `QUARANTINED`를 `SENT`로 reconcile합니다.
+- Ledger `SENT`를 transaction 안에서 다시 확인하고 행을 `SENT`로 reconcile합니다.
 - Attempt는 유지합니다.
 - `sent_at`은 ledger `SENT`의 `sent_at`을 그대로 씁니다.
 - Tracking을 새로 추정하지 않습니다.
@@ -368,36 +353,20 @@ Impossible mixed state가 없을 때 다음 순서로 판정합니다.
 #### `LogicalUnresolved`
 
 - Provider를 호출하지 않습니다.
-- Ledger `QUARANTINED`를 transaction 안에서 다시 확인하고 current/follower `PENDING`, `FAILED`를 `QUARANTINED`로 mirror합니다.
-- Follower attempt는 유지합니다.
-- Existing quarantined owner attempt는 다시 증가시키지 않습니다.
+- Ledger `QUARANTINED`를 transaction 안에서 다시 확인하고 행을 `QUARANTINED`로 mirror합니다.
+- Attempt는 유지합니다.
 
-#### `LogicalInFlight`
+#### `LogicalInFlight`, `LogicalFailed`
 
-- Provider를 호출하지 않습니다.
-- Current/follower `PENDING`을 attempt 없이 defer합니다.
-- Due는 `GREATEST(clock + RetryBackoff, inFlight.locked_at + LockTimeout)`입니다.
+- Provider를 호출하지 않고 행을 바꾸지 않습니다. Claim한 행은 `PENDING`이므로 이 둘은 stale sweep과 revive에서 관측합니다.
 
 #### `LogicalActive`
 
-- Deterministic owner만 preparation/send를 계속합니다.
-- Follower `PENDING`은 attempt 없이 `GREATEST(clock + RetryBackoff, owner.next_attempt_at)`로 defer합니다.
-- Owner가 current batch에 없더라도 follower가 owner를 대체하지 않습니다.
-
-#### `LogicalFailed`
-
-- Provider를 호출하지 않습니다.
-- Follower `PENDING`을 `FAILED`로 mirror합니다.
-- Follower attempt는 유지합니다.
-- Revive는 group 단위로만 수행합니다.
-
-### Batch leader
-
-같은 batch의 logical key가 같은 row는 resolution 전에 `(created_at,id)`로 정렬합니다. Deterministic owner가 batch 안에 있으면 그 row만 candidate입니다. Owner가 batch 밖에 있으면 batch row 전체가 owner state를 따릅니다.
+- Preparation/send를 계속합니다.
 
 ### Replica 경계
 
-현재 replica=1과 synchronous dispatch round를 전제로 합니다. Replica>1에서는 computed owner 조회와 claim 사이 race를 막는 persisted key/group-affinity가 추가로 필요합니다. 이 계약은 scale-out 승인이 아닙니다.
+현재 replica=1과 synchronous dispatch round를 전제로 합니다. 이 계약은 scale-out 승인이 아닙니다.
 
 ## Preparation 결과
 
@@ -406,7 +375,6 @@ ReadyToSend
 LogicalFulfilled
 LogicalUnresolved
 LogicalInFlight
-LogicalOwnerPendingElsewhere
 LogicalFailed
 LogicalInvariantBreach
 PreparationRetryableFailure
@@ -420,12 +388,12 @@ Owner의 payload, rendering, route, stable client request ID, immutable request�
 ### Preparation failure
 
 ```text
-nextAttempt = owner.attempt_count + 1
-nextAttempt < MaxRetries  -> owner PENDING retry + follower due alignment
-nextAttempt >= MaxRetries -> owner FAILED + follower FAILED mirror
+nextAttempt = attempt_count + 1
+nextAttempt < MaxRetries  -> PENDING retry
+nextAttempt >= MaxRetries -> FAILED
 ```
 
-Permanent failure는 즉시 owner/group `FAILED`입니다. Follower attempt는 증가하지 않습니다.
+Permanent failure는 즉시 `FAILED`입니다.
 
 ## Provider operation
 
@@ -489,9 +457,9 @@ const (
 
 Stable request ID의 존재만으로 retry-safe가 되지는 않습니다. Provider의 request rejection, dedupe, result-query 계약이 증거여야 합니다. 공통 `sendoutcome` 분류를 사용하되 각 파이프라인의 상태 전이 정책은 유지합니다.
 
-Provider 호출 전에 발송 경로가 요청을 거절한 오류는 `ProviderKnownNotDeliveredPermanent`입니다. 대상은 빈 room·본문·dedupe key, 저장 요청이 없거나 route가 `text`·`richtext`가 아닌 요청, 빈 client request ID입니다. 요청이 나가지 않았으므로 outcome unknown으로 남기지 않고, owner/group을 `invalid_send_request` 사유의 permanent 실패로 전이합니다. 이 오류는 Iris `ErrPermanent`가 아니므로 grouped fallback의 trigger가 아닙니다. 저장 요청 table CHECK가 아직 허용하는 구형 route(`markdown`, `sender`)도 이 경로로 거절합니다.
+Provider 호출 전에 발송 경로가 요청을 거절한 오류는 `ProviderKnownNotDeliveredPermanent`입니다. 대상은 빈 room·본문·dedupe key, 저장 요청이 없거나 route가 `text`·`richtext`가 아닌 요청, 빈 client request ID입니다. 요청이 나가지 않았으므로 outcome unknown으로 남기지 않고, 그 행을 `invalid_send_request` 사유의 permanent 실패로 전이합니다. 이 오류는 Iris `ErrPermanent`가 아니므로 grouped fallback의 trigger가 아닙니다. 저장 요청 table CHECK가 아직 허용하는 구형 route(`markdown`, `sender`)도 이 경로로 거절합니다.
 
-`409 CLIENT_REQUEST_ID_FAILED`에 실패 사유가 없을 때만 SDK r1/r2 재발급을 허용합니다. generation과 owner/group retry는 한 transaction으로 저장하고 다음 정규 attempt에서 전송합니다. 기존 MaxRetries·freshness·시간 한도를 확장하지 않으며 unknown·payload mismatch·already exists·code 없는 409에는 재발급하지 않습니다. generation 소진은 terminal 처리하고 revive로 초기화하지 않습니다.
+`409 CLIENT_REQUEST_ID_FAILED`에 실패 사유가 없을 때만 SDK r1/r2 재발급을 허용합니다. generation과 행의 retry는 한 transaction으로 저장하고 다음 정규 attempt에서 전송합니다. 기존 MaxRetries·freshness·시간 한도를 확장하지 않으며 unknown·payload mismatch·already exists·code 없는 409에는 재발급하지 않습니다. generation 소진은 terminal 처리하고 revive로 초기화하지 않습니다.
 `room_not_joined`는 묶음 전체의 실패와 방 중지를 함께 기록합니다. 개별 발송으로 전환하지 않으며 방을 재개해도 이 실패를 되살리지 않습니다. 알 수 없는 사유는 결과 불명으로 보류합니다.
 
 ### Grouped fallback
@@ -515,36 +483,31 @@ Provider 호출 전에 발송 경로가 요청을 거절한 오류는 `ProviderK
 
 Grouped 포맷 실패는 이 fallback의 trigger가 아닙니다. 묶음 메시지를 만들지 못하면(템플릿 결함이나 표시명 정본 조회 오류) 개별 발송으로 바꾸지 않고, group 전체를 재시도 가능한 `format_message` 실패로 전이합니다.
 
-## Group transition semantics
+## Transition semantics
 
-### Owner retry
+### Retry
 
-- Owner: `SENDING/PENDING leased -> PENDING`, attempt +1, `next_attempt_at = clock + max(RetryBackoff, RetryAfter)`, lock clear, version +1
-- Follower `PENDING`: attempt 유지, owner와 같은 지연으로 due 설정, lock clear, version +1
-- Terminal/in-flight mixed follower는 conflict 또는 invariant breach
+- `SENDING/PENDING leased -> PENDING`, attempt +1, `next_attempt_at = clock + max(RetryBackoff, RetryAfter)`, lock clear, version +1
 
-### Owner terminal failure
+### Terminal failure
 
-- Owner: `FAILED`, attempt +1, `next_attempt_at` 유지, lock clear, version +1
-- Follower `PENDING`: `FAILED`, attempt 유지, 자기 `next_attempt_at` 유지, lock clear, version +1
+- `FAILED`, attempt +1, `next_attempt_at` 유지, lock clear, version +1
 - Provider는 재호출하지 않습니다.
 
-### Owner quarantine
+### Quarantine
 
-- Stale owner: `QUARANTINED`, attempt +1, lock clear, version +1
-- Follower `PENDING/FAILED`: `QUARANTINED`, attempt 유지, lock clear, version +1
+- Stale `SENDING`: `QUARANTINED`, attempt +1, lock clear, version +1
 - Existing `SENT` evidence가 발견되면 fulfilled reconciliation이 우선합니다.
 
-### Owner success
+### Success
 
 Success transaction:
 
-1. Operation owner 전체 exact `SENDING + SendFence` 확인
-2. Owner를 `SENT`, `sent_at = clock`(전이 문장이 돌려준 DB 시계), lock clear, version +1
-3. Same-logical follower `PENDING/FAILED/QUARANTINED`를 `SENT`로 reconcile, attempt 유지, version +1
-4. Community/Shorts owner logical key마다 tracking과 post 단위 알람 상태에 발송 시각을 기록(이미 SENT면 더 이른 시각 유지)
-5. Owner logical key마다 ledger `RecordSent`(관측 시각은 같은 전이 시각)
-6. Latency classification과 tracking mutation commit
+1. Operation member 전체 exact `SENDING + SendFence` 확인
+2. 각 행을 `SENT`, `sent_at = clock`(전이 문장이 돌려준 DB 시계), lock clear, version +1
+3. Community/Shorts logical key마다 tracking과 post 단위 알람 상태에 발송 시각을 기록(이미 SENT면 더 이른 시각 유지)
+4. Logical key마다 ledger `RecordSent`(관측 시각은 같은 전이 시각)
+5. Latency classification과 tracking mutation commit
 
 정상 경로 트랜잭션은 기록 뒤 post 단위 SENT 표시를 다시 확인하지 않습니다. commit 응답 유실 판정의 read-back에서 post 단위 SENT 표시(알람 상태 또는 tracking)가 없으면 atomicity breach(`Indeterminate`)로 분류합니다. Provider는 다시 호출하지 않습니다.
 
@@ -552,7 +515,7 @@ Transaction은 touched outbox ID를 반환합니다. Commit이 확인된 뒤 agg
 
 ### Already-fulfilled reconciliation
 
-Provider call 전 ledger `SENT` evidence가 있으면 tracking mutation 없이 follower만 `SENT`로 reconcile합니다. Ledger key/state는 transaction 안에서 다시 확인합니다.
+Provider call 전 ledger `SENT` evidence가 있으면 tracking mutation 없이 그 행을 `SENT`로 reconcile합니다. Ledger key/state는 transaction 안에서 다시 확인합니다.
 
 ## Decision model
 
@@ -573,13 +536,12 @@ type DecisionContext struct {
 
 ```text
 BeginSendDecision
-RetryLogicalGroupDecision
-FailLogicalGroupDecision
-SentLogicalGroupDecision
+RetryDecision
+FailDecision
+SentDecision
 FulfilledReconciliationDecision
 UnresolvedPropagationDecision
-DeferLogicalFollowerDecision
-ReviveLogicalGroupDecision
+ReviveDecision
 ```
 
 Invalid field combination을 public struct literal로 만들 수 없어야 합니다.
@@ -589,16 +551,15 @@ Invalid field combination을 public struct literal로 만들 수 없어야 합�
 ```go
 type TransitionStore interface {
     ClaimPending(context.Context, ClaimRequest) ([]ClaimedDelivery, error)
-    ResolveLogicalGroups(context.Context, []ClaimedDelivery) ([]LogicalGroupSnapshot, error)
+    ResolveDeliveries(context.Context, []ClaimedDelivery) ([]LogicalResolution, error)
     BeginSending(context.Context, PreparedSendOperation) (StartedSendOperation, ApplyResult, error)
     ReconcileFulfilled(context.Context, FulfilledCommand) (ApplyResult, error)
     PropagateUnresolved(context.Context, UnresolvedCommand) (ApplyResult, error)
-    DeferFollowers(context.Context, []DeferCommand) ([]ApplyResult, error)
-    ScheduleLogicalRetry(context.Context, LogicalRetryCommand) (ApplyResult, error)
-    FailLogicalGroup(context.Context, LogicalFailCommand) (ApplyResult, error)
+    ScheduleRetry(context.Context, RetryCommand) (ApplyResult, error)
+    FailDelivery(context.Context, FailCommand) (ApplyResult, error)
     CompleteSent(context.Context, SentOperation) (ApplyResult, error)
-    QuarantineStaleSending(context.Context, time.Time, int) ([]LogicalGroupResult, error)
-    ReviveFailedLogicalGroups(context.Context, ReviveRequest) (int64, error)
+    QuarantineStaleSending(context.Context, time.Time, int) ([]DeliveryResult, error)
+    ReviveFailed(context.Context, ReviveRequest) (int64, error)
 }
 ```
 
@@ -627,7 +588,7 @@ Indeterminate
 - `Missing`: row 없음
 - `Indeterminate`: exact pre/post/coherent conflict 판정 불가
 
-Group member mixed state와 delivery/tracking/ledger mismatch는 일반 conflict가 아니라 atomicity breach입니다.
+Operation member mixed state와 delivery/tracking/ledger mismatch는 일반 conflict가 아니라 atomicity breach입니다.
 
 ## Outcome unknown
 
@@ -645,24 +606,24 @@ Group member mixed state와 delivery/tracking/ledger mismatch는 일반 conflict
 - grouped fallback
 - external resend
 
-Stale sweeper가 owner와 follower group을 quarantine하고 같은 transaction에서 ledger `QUARANTINED`를 기록합니다.
+Stale sweeper가 그 행을 quarantine하고 같은 transaction에서 ledger `QUARANTINED`를 기록합니다.
 
 ## Revive
 
-Revive는 logical group 단위로 판정합니다.
+Revive는 `FAILED` 행 하나씩 판정합니다.
 
 허용 조건:
 
 - Ledger row 없음
-- deterministic owner가 `FAILED`
-- 관련 outbox never-sent이며 freshness window 안
-- active group lock 없음
+- 행이 `FAILED`이고 표준형 identity로 저장됨
+- 부모 outbox never-sent이며 freshness window 안
+- active lock 없음
 - revive policy와 batch limit 충족
-- freshness 만료 및 ID generation 소진 사유가 아님; 저장된 request/generation을 초기화하지 않음
+- freshness 만료, ID generation 소진, 공식 Kakao의 인증·영구 거절 사유가 아님; 저장된 request/generation을 초기화하지 않음
 
 적용:
 
-- Owner/follower: `PENDING`, attempt 0, `next_attempt_at = clock`, lock/error clear, version +1
+- `PENDING`, attempt 0, `next_attempt_at = clock`, lock/error clear, version +1
 - Commit 뒤 touched outbox: 표준 aggregate projector
 
 Commit `Indeterminate`에서는 stale selected ID set을 반복하지 않고 eligibility selection부터 다시 수행합니다.
@@ -707,7 +668,7 @@ child 없음
 
 하나의 atomic SQL statement로 유지합니다. Outbox `sent_at`은 NULL일 때만 설정합니다.
 
-Logical group transition은 touched outbox ID 전체를 반환하고 projector가 모두 수렴시켜야 합니다.
+Delivery transition은 touched outbox ID 전체를 반환하고 projector가 모두 수렴시켜야 합니다.
 
 `terminal_at` projection:
 
@@ -722,7 +683,7 @@ Aggregate transaction과 delivery/tracking/ledger transaction은 분리합니다
 
 ## 만료 대기 종료
 
-부모 created_at이 기존 ClaimFreshnessWindow를 지난 PENDING은 bounded keyset sweep으로 검사합니다. logical ledger·owner·row_version을 검증하고 SENT/QUARANTINED·SENDING 증거를 우선합니다. known-unsent만 명시적 freshness 만료 사유로 FAILED 종료하며, unknown 증거를 만료로 지우지 않습니다. touched 부모는 표준 aggregate로 수렴하고 만료는 revive에서 제외합니다. ready snapshot은 실제 claim eligibility를 따르며 만료 대기 수는 기존 batch size 상한의 별도 지표로 집계합니다.
+부모 created_at이 기존 ClaimFreshnessWindow를 지난 PENDING은 bounded keyset sweep으로 검사합니다. logical ledger·row_version을 검증하고 SENT/QUARANTINED·SENDING 증거를 우선합니다. known-unsent만 명시적 freshness 만료 사유로 FAILED 종료하며, unknown 증거를 만료로 지우지 않습니다. touched 부모는 표준 aggregate로 수렴하고 만료는 revive에서 제외합니다. ready snapshot은 실제 claim eligibility를 따르며 만료 대기 수는 기존 batch size 상한의 별도 지표로 집계합니다.
 
 ## Cleanup과 retention
 
@@ -732,12 +693,10 @@ Full outbox/delivery row와 compact terminal evidence의 retention을 분리합�
 - `terminal_at < fixed cutoff`인 terminal outbox만 후보입니다.
 - Active outbox lock 또는 `PENDING/SENDING` child가 있으면 삭제하지 않습니다.
 - `SENT/QUARANTINED` child마다 ledger에 동일하거나 더 강한 evidence가 있어야 합니다.
-- Same-logical nonterminal row가 있으면 terminal owner/follower를 삭제하지 않습니다.
 - Cleanup retry가 cutoff를 더 최신 시각으로 앞당기면 안 됩니다.
-- Candidate selection, ledger verification, sibling guard, delete는 bounded transaction입니다.
-- Candidate 부모를 잠근 cleanup은 경쟁 트랜잭션이 잠근 자식·same-logical 행을 기다리지 않고(`SKIP LOCKED`) 건너뛴 행을 관측 누락 증거로 돌려받습니다. 후보를 쥔 채 기다리면 같은 그룹을 잠그는 stale SENDING sweep과 교착합니다.
-- Same-logical 조회 한도는 batch 전체가 나눠 쓰지 않고 요청 논리 키마다 `LogicalGroupScanLimit+1`행입니다. 키의 identity 조합(room·kind·identity 후보)이 찾은 행은 그 조합을 만든 키의 한도를 쓰고, 반환 행은 최대 `자식 수 + 요청 키 수 × (LogicalGroupScanLimit+1)`입니다. 한도에 닿은 키는 조합이 찾은 행이 다른 키로 풀리더라도 불완전 관측으로 봅니다.
-- 자식이나 same-logical 행을 모두 잠가 관측하지 못한 후보(경쟁 잠금, 같은 논리 키 행의 `LogicalGroupScanLimit` 초과, 그 키의 조회 한도 도달)는 삭제하지 않고 `incomplete_logical_group` guard로 셉니다. 보존은 그 키에 속한 후보에만 적용되어, 과대·잠긴 그룹이 있어도 같은 batch에서 완전 관측한 다른 논리 키의 후보는 그대로 판정·삭제합니다. Cursor는 보존한 후보 뒤로 진행하고 다음 cleanup 주기가 처음부터 다시 검사하므로, 그룹이 한도 안으로 줄거나 경쟁 잠금이 풀리기 전까지 그 후보는 매 주기 보존됩니다. Ledger는 완전 관측한 논리 키만 조회합니다.
+- Candidate selection, ledger verification, delete는 bounded transaction입니다.
+- Candidate 부모를 잠근 cleanup은 경쟁 트랜잭션이 잠근 자식을 기다리지 않습니다(`SKIP LOCKED`). 후보를 쥔 채 기다리면 자식을 잠그는 stale SENDING sweep과 교착합니다.
+- 자식을 모두 잠그지 못한 후보는 삭제하지 않고 `incomplete_logical_group` guard로 셉니다. 보존은 그 후보에만 적용되어 같은 batch의 다른 후보는 그대로 판정·삭제합니다. Cursor는 보존한 후보 뒤로 진행하고 다음 cleanup 주기가 처음부터 다시 검사합니다.
 - Ledger는 초기 범위에서 자동 삭제하지 않습니다.
 - 참조 delivery가 모두 정리된 request 본문만 기존 retention cutoff와 batch 상한으로 삭제합니다.
 
@@ -746,10 +705,10 @@ Full outbox/delivery row와 compact terminal evidence의 retention을 분리합�
 ```text
 SENT -> *
 QUARANTINED -> PENDING/FAILED
-FAILED -> PENDING outside group revive
+FAILED -> PENDING outside revive
 PENDING unclaimed -> SENDING
 SENDING -> SENDING re-claim
-Follower의 독립 provider send/attempt 증가
+표준형이 아닌 identity로 저장된 행의 provider send
 ```
 
 허용되는 monotonic reconciliation:
@@ -764,7 +723,6 @@ PENDING/FAILED/QUARANTINED -> SENT
 ```text
 MaxRetries > 0
 RetryBackoff > 0
-LogicalGroupScanLimit > 0
 LockTimeout > 0
 DeliverySendTimeout > 0
 LockTimeout >= DeliverySendTimeout + max(2*PollInterval, 5s)
@@ -785,7 +743,6 @@ Production invalid config는 startup에서 거부합니다.
 ```text
 youtube_delivery_transition_total{rule,from,to,result}
 youtube_delivery_logical_group_total{resolution,result}
-youtube_delivery_logical_follower_total{action}
 youtube_delivery_outcome_unknown_total{transport}
 youtube_delivery_commit_adjudication_total{operation,result}
 youtube_delivery_commit_indeterminate_total{operation,phase}
@@ -806,8 +763,6 @@ Raw IDs, logical key, room, error 문자열은 label에 넣지 않습니다.
 ```text
 rule_id
 logical_key_hash
-logical_owner_id
-follower_count
 operation_id
 client_request_id_hash
 from_state
@@ -824,21 +779,15 @@ ledger_backfill_completed
 
 ## Contract tests
 
-### Logical group
+### Logical resolution
 
 ```text
 TestLogicalKeyUsesCanonicalPostAndRoom
-TestSameBatchSelectsDeterministicOwner
-TestFollowerCannotUseIndependentAttemptBudget
-TestPendingOwnerDefersFollowerToOwnerDue
-TestFailedOwnerMirrorsFollowerFailed
-TestSentEvidenceReconcilesFailedAndQuarantinedFollowers
 TestQuarantinedEvidenceBlocksProviderCall
 TestSendingEvidenceDefersProviderCall
 TestQuarantineAndSendingMixedStateIsBreach
-TestMultipleSendingRowsIsBreach
-TestProceedCacheHitStillResolvesLogicalGroup
-TestLogicalGroupOverflowFailsClosed
+TestProceedCacheHitStillResolvesLedger
+TestNonCanonicalIdentityBlocksOnlyThatDelivery
 TestInvalidLogicalIdentityFailsBeforeProviderCall
 TestLedgerSentEvidenceReconcilesCleanedPhysicalRows
 TestLedgerQuarantineEvidenceBlocksProviderCall
@@ -861,10 +810,10 @@ TestRepositoryMarkAlarmSentBatchRepairsMissingAlarmStateForAlreadySentTracking
 TestClaimIncrementsVersion
 TestBeginSendingAllOrNone
 TestBeginCommitUnknownNeverCallsProviderBeforeReadBack
-TestCompleteSentUpdatesOwnerFollowersAndTrackingAtomically
+TestCompleteSentUpdatesDeliveryAndTrackingAtomically
 TestCompleteSentConfirmedNonCommitRetriesDBOnly
 TestCompleteSentIndeterminateNeverResends
-TestMixedGroupStateIsAtomicityBreach
+TestMixedOperationStateIsAtomicityBreach
 TestSuccessEnvelopeCommitsDeliveryTrackingAndLedgerAtomically
 TestQuarantineEnvelopeCommitsDeliveryAndLedgerAtomically
 TestLedgerReadBackMismatchIsAtomicityBreach
@@ -875,7 +824,7 @@ TestLedgerReadBackMismatchIsAtomicityBreach
 ```text
 TestOutcomeUnknownWritesNothingAndKeepsClaim
 TestGroupedUnknownNeverFallsBack
-TestCrashAfterSendingCommitQuarantinesLogicalGroup
+TestCrashAfterSendingCommitQuarantinesDelivery
 TestCrashAfterProviderSuccessNeverGuessesTracking
 TestAggregateReconcilesAfterDeliveryCommitCrash
 TestAggregateFailureDoesNotRollBackTerminalEnvelope
@@ -884,10 +833,10 @@ TestAggregateFailureDoesNotRollBackTerminalEnvelope
 ### Revive/cleanup
 
 ```text
-TestReviveResetsLogicalOwnerAndFollowers
-TestReviveRejectsSentOrQuarantinedGroup
+TestReviveResetsFailedDelivery
+TestReviveRejectsSentOrQuarantinedDelivery
 TestReviveRejectsLogicalKeyPresentInLedger
-TestCleanupRetainsTerminalEvidenceWhileFollowerNonterminal
+TestCleanupRetainsOutboxWithLockedChild
 TestCleanupRequiresCompletedLedgerBackfill
 TestCleanupRequiresLedgerEvidenceForEverySentOrQuarantinedDelivery
 TestTerminalAtUsesLatestTerminalEvidence
@@ -908,9 +857,9 @@ TestBackfillCompletionRejectsUnprovenHistoricalCoverage
 
 1. Policy와 SQL이 retry를 중복 계산하지 않습니다.
 2. Community/Shorts canonical logical key resolver가 하나입니다.
-3. Logical group의 provider/attempt owner가 하나입니다.
-4. Follower가 owner retry budget을 우회하지 않습니다.
-5. Durable state와 impossible mixed state를 같은 규칙으로 해석합니다.
+3. 논리 키마다 retained 행은 하나이고, 그 행만 provider를 호출하고 attempt를 소비합니다.
+4. 표준형이 아닌 identity로 저장된 행은 발송하지 않습니다.
+5. Durable state와 invariant breach를 같은 규칙으로 해석합니다.
 6. Post-level cache가 room-level logical resolution을 생략하지 않습니다.
 7. Outcome unknown은 write, release, fallback, resend를 하지 않습니다.
 8. Claim과 모든 mutation이 version을 증가시킵니다.
@@ -925,7 +874,7 @@ TestBackfillCompletionRejectsUnprovenHistoricalCoverage
 17. 삭제된 과거 row까지 포함한 `legacy_coverage_start_at`이 모든 replay/freshness 경계보다 앞선다는 근거가 없으면 cutover를 차단합니다.
 18. Cleanup은 `terminal_at`과 completed ledger gate를 사용하고, logical terminal evidence를 freshness envelope보다 오래 보존합니다.
 19. Poller와 API를 포함한 모든 lifecycle 직접 writer가 제거되거나 새 transition owner로 전환됩니다.
-20. Contract, logical-owner, tracking, ledger backfill, integration, crash, commit fault-injection, race test가 통과합니다.
+20. Contract, logical-key, tracking, ledger backfill, integration, crash, commit fault-injection, race test가 통과합니다.
 21. Decision record를 `verified`로 올릴 evidence가 저장소에 남습니다.
 
 ## 공통 attempt 계측

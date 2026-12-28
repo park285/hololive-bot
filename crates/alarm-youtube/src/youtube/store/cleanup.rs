@@ -1,21 +1,18 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 use hololive_model::youtube::timestamp::canonical;
 
-use super::groups::{Requested, member_key};
 use super::ledger::{LedgerRecord, load_ledger};
-use super::{Delivery, Member, Store, StoreError, column, parsed};
+use super::{Store, StoreError, column, parsed};
 use crate::youtube::{DeliveryStatus, LedgerStatus, OutboxStatus};
 
 const CANDIDATES: Statement =
     Statement::asset(include_str!("../queries/transition_cleanup_candidates.sql"));
 const CHILDREN: Statement =
     Statement::asset(include_str!("../queries/transition_cleanup_children.sql"));
-const GROUP_ROWS: Statement =
-    Statement::asset(include_str!("../queries/transition_cleanup_group_rows.sql"));
 const DELETE: Statement =
     Statement::asset(include_str!("../queries/transition_cleanup_delete.sql"));
 
@@ -26,7 +23,6 @@ const TERMINAL: [OutboxStatus; 2] = [OutboxStatus::Sent, OutboxStatus::Failed];
 pub enum CleanupGuard {
     LedgerMissing,
     LedgerMismatch,
-    ActiveLogicalGroup,
     IncompleteLogicalGroup,
 }
 
@@ -45,137 +41,29 @@ pub struct CleanupReport {
     pub guards: BTreeMap<CleanupGuard, usize>,
 }
 
-struct Observed {
-    member: Member,
+struct Child {
+    outbox_id: i64,
+    status: DeliveryStatus,
+    key: LogicalKey,
     locked: bool,
 }
 
-fn child(row: &Row) -> Result<Observed, StoreError> {
-    let delivery = Delivery {
-        id: column(row, 0)?,
-        outbox_id: column(row, 1)?,
-        room_id: column(row, 2)?,
-        status: parsed(row, 3, "delivery status")?,
-        attempt_count: column(row, 4)?,
-        next_attempt_at: column(row, 5)?,
-        created_at: column(row, 6)?,
-        locked_at: column(row, 7)?,
-        locked_by: None,
-        sent_at: column(row, 8)?,
-        error: column(row, 9)?,
-        row_version: column(row, 10)?,
-    };
-    Ok(Observed {
-        member: Member {
-            delivery,
-            kind: parsed(row, 11, "outbox kind")?,
-            content_id: column(row, 13)?,
-            payload: column(row, 14)?,
-            outbox_created_at: column(row, 15)?,
-            outbox_sent_at: column(row, 16)?,
-        },
-        locked: column(row, 17)?,
-    })
-}
-
-#[derive(Default)]
-struct Inputs {
-    children: HashMap<i64, Vec<Member>>,
-    keys: HashMap<i64, Vec<LogicalKey>>,
-    uncovered: HashSet<i64>,
-    requested: Vec<Requested>,
-}
-
-impl Inputs {
-    fn build(observed: Vec<Observed>) -> Result<Self, StoreError> {
-        let mut inputs = Self {
-            uncovered: observed
-                .iter()
-                .filter(|seen| !seen.locked)
-                .map(|seen| seen.member.delivery.outbox_id)
-                .collect(),
-            ..Self::default()
-        };
-        for Observed { member, .. } in observed {
-            let outbox_id = member.delivery.outbox_id;
-            if inputs.uncovered.contains(&outbox_id) {
-                continue;
-            }
-            let key = member_key(&member)?;
-            inputs.requested.push(Requested::for_member(&member)?);
-            inputs.keys.entry(outbox_id).or_default().push(key);
-            inputs.children.entry(outbox_id).or_default().push(member);
-        }
-        Ok(inputs)
+impl Child {
+    fn decode(row: &Row) -> Result<Self, StoreError> {
+        let (content_id, payload, room_id): (&str, &str, &str) =
+            (column(row, 3)?, column(row, 4)?, column(row, 5)?);
+        Ok(Self {
+            outbox_id: column(row, 0)?,
+            status: parsed(row, 1, "delivery status")?,
+            key: LogicalKey::for_delivery(
+                parsed(row, 2, "outbox kind")?,
+                content_id,
+                payload,
+                room_id,
+            )?,
+            locked: column(row, 6)?,
+        })
     }
-
-    fn covers(&self, outbox_id: i64, incomplete: &HashSet<LogicalKey>) -> bool {
-        !self.uncovered.contains(&outbox_id)
-            && self
-                .keys
-                .get(&outbox_id)
-                .is_none_or(|keys| keys.iter().all(|key| !incomplete.contains(key)))
-    }
-}
-
-#[derive(Default)]
-struct GroupArgs {
-    ids: Vec<i64>,
-    rooms: Vec<String>,
-    kinds: Vec<&'static str>,
-    candidates: Vec<String>,
-    key_nos: Vec<i64>,
-    keys: Vec<LogicalKey>,
-    key_no: HashMap<LogicalKey, i64>,
-}
-
-impl GroupArgs {
-    fn new(requested: &[Requested]) -> Self {
-        let mut args = Self::default();
-        let mut seen = HashSet::new();
-        for request in requested {
-            args.ids.push(request.id);
-            let key_no = args.number(&request.key);
-            let fresh = request
-                .candidates
-                .iter()
-                .filter(|candidate| seen.insert((key_no, (*candidate).clone())));
-            for candidate in fresh {
-                args.rooms.push(request.key.room_id.clone());
-                args.kinds.push(request.key.kind.into_str());
-                args.candidates.push(candidate.clone());
-                args.key_nos.push(key_no);
-            }
-        }
-        args
-    }
-
-    fn number(&mut self, key: &LogicalKey) -> i64 {
-        if let Some(&no) = self.key_no.get(key) {
-            return no;
-        }
-        self.keys.push(key.clone());
-        let no = i64::try_from(self.keys.len()).unwrap_or(i64::MAX);
-        self.key_no.insert(key.clone(), no);
-        no
-    }
-
-    fn saturated(&self, key_no: i64) -> Result<&LogicalKey, StoreError> {
-        usize::try_from(key_no - 1)
-            .ok()
-            .and_then(|index| self.keys.get(index))
-            .ok_or_else(|| {
-                StoreError::Invalid(format!(
-                    "load terminal outbox cleanup siblings: key number {key_no} out of range"
-                ))
-            })
-    }
-}
-
-#[derive(Default)]
-struct Siblings {
-    rows: Vec<Member>,
-    incomplete: HashSet<LogicalKey>,
 }
 
 fn ledger_supports(record: &LedgerRecord, status: DeliveryStatus) -> bool {
@@ -191,38 +79,20 @@ fn ledger_supports(record: &LedgerRecord, status: DeliveryStatus) -> bool {
     }
 }
 
-fn active_elsewhere(siblings: &[Member], key: &LogicalKey, outbox_id: i64) -> bool {
-    siblings.iter().any(|row| {
-        row.delivery.outbox_id != outbox_id
-            && matches!(
-                row.delivery.status,
-                DeliveryStatus::Pending | DeliveryStatus::Sending
-            )
-            && member_key(row).is_ok_and(|row_key| &row_key == key)
-    })
-}
-
-fn guard(
-    children: &[Member],
-    ledger: &HashMap<LogicalKey, LedgerRecord>,
-    siblings: &[Member],
-) -> Result<Option<CleanupGuard>, StoreError> {
-    for child in children {
-        let key = member_key(child)?;
-        let outbox_id = child.delivery.outbox_id;
-        if child.delivery.status != DeliveryStatus::Failed {
-            let Some(record) = ledger.get(&key) else {
-                return Ok(Some(CleanupGuard::LedgerMissing));
-            };
-            if !ledger_supports(record, child.delivery.status) {
-                return Ok(Some(CleanupGuard::LedgerMismatch));
-            }
-        }
-        if active_elsewhere(siblings, &key, outbox_id) {
-            return Ok(Some(CleanupGuard::ActiveLogicalGroup));
-        }
+fn guard(children: &[Child], ledger: &HashMap<LogicalKey, LedgerRecord>) -> Option<CleanupGuard> {
+    if children.iter().any(|child| !child.locked) {
+        return Some(CleanupGuard::IncompleteLogicalGroup);
     }
-    Ok(None)
+    children
+        .iter()
+        .filter(|child| child.status != DeliveryStatus::Failed)
+        .find_map(|child| match ledger.get(&child.key) {
+            None => Some(CleanupGuard::LedgerMissing),
+            Some(record) if !ledger_supports(record, child.status) => {
+                Some(CleanupGuard::LedgerMismatch)
+            }
+            Some(_) => None,
+        })
 }
 
 struct Candidate {
@@ -285,97 +155,32 @@ async fn delete_eligible(
     })
 }
 
+async fn eligible(
+    querier: &impl Querier,
+    candidates: &[Candidate],
+    report: &mut CleanupReport,
+) -> Result<Vec<i64>, StoreError> {
+    let ids: Vec<i64> = candidates.iter().map(|candidate| candidate.id).collect();
+    let mut keys = Vec::new();
+    let mut children: HashMap<i64, Vec<Child>> = HashMap::new();
+    for row in &querier.query(&CHILDREN, &[&ids]).await? {
+        let child = Child::decode(row)?;
+        keys.push(child.key.clone());
+        children.entry(child.outbox_id).or_default().push(child);
+    }
+    let ledger = load_ledger(querier, &keys).await?;
+    let mut eligible = Vec::new();
+    for id in ids {
+        let children = children.get(&id).map_or(&[][..], Vec::as_slice);
+        match guard(children, &ledger) {
+            Some(reason) => *report.guards.entry(reason).or_default() += 1,
+            None => eligible.push(id),
+        }
+    }
+    Ok(eligible)
+}
+
 impl Store {
-    async fn siblings(
-        &self,
-        querier: &impl Querier,
-        requested: &[Requested],
-    ) -> Result<Siblings, StoreError> {
-        if requested.is_empty() {
-            return Ok(Siblings::default());
-        }
-        let args = GroupArgs::new(requested);
-        let limit = self.config.logical_group_limit;
-        let window = i64::try_from(limit + 1).unwrap_or(i64::MAX);
-        let rows = querier
-            .query(
-                &GROUP_ROWS,
-                &[
-                    &args.ids,
-                    &args.rooms,
-                    &args.kinds,
-                    &args.candidates,
-                    &args.key_nos,
-                    &window,
-                ],
-            )
-            .await?;
-        let mut siblings = Siblings::default();
-        let mut counts: HashMap<LogicalKey, usize> = HashMap::new();
-        for row in &rows {
-            let saturated: Option<Vec<i64>> = column(row, 18)?;
-            for key_no in saturated.unwrap_or_default() {
-                siblings.incomplete.insert(args.saturated(key_no)?.clone());
-            }
-            let member = Member::decode(row)?;
-            let Some(key) = member_key(&member)
-                .ok()
-                .filter(|key| args.key_no.contains_key(key))
-            else {
-                continue;
-            };
-            let count = counts.entry(key.clone()).or_default();
-            *count += 1;
-            if !column::<bool>(row, 19)? || *count > limit {
-                siblings.incomplete.insert(key);
-            } else {
-                siblings.rows.push(member);
-            }
-        }
-        Ok(siblings)
-    }
-
-    async fn eligible(
-        &self,
-        querier: &impl Querier,
-        candidates: &[Candidate],
-        report: &mut CleanupReport,
-    ) -> Result<Vec<i64>, StoreError> {
-        let ids: Vec<i64> = candidates.iter().map(|candidate| candidate.id).collect();
-        let observed: Vec<Observed> = querier
-            .query(&CHILDREN, &[&ids])
-            .await?
-            .iter()
-            .map(child)
-            .collect::<Result<_, _>>()?;
-        let inputs = Inputs::build(observed)?;
-        let siblings = self.siblings(querier, &inputs.requested).await?;
-        let mut covered = Vec::new();
-        let mut keys = HashSet::new();
-        for id in ids {
-            if inputs.covers(id, &siblings.incomplete) {
-                covered.push(id);
-                keys.extend(inputs.keys.get(&id).into_iter().flatten().cloned());
-            } else {
-                *report
-                    .guards
-                    .entry(CleanupGuard::IncompleteLogicalGroup)
-                    .or_default() += 1;
-            }
-        }
-        let keys: Vec<LogicalKey> = keys.into_iter().collect();
-        let ledger = load_ledger(querier, &keys).await?;
-        let mut eligible = Vec::new();
-        for id in covered {
-            let children = inputs.children.get(&id).map_or(&[][..], Vec::as_slice);
-            match guard(children, &ledger, &siblings.rows)? {
-                Some(reason) => *report.guards.entry(reason).or_default() += 1,
-                None => eligible.push(id),
-            }
-        }
-        Ok(eligible)
-    }
-
     async fn cleanup_in_tx(
         &self,
         querier: &impl Querier,
@@ -393,7 +198,7 @@ impl Store {
             },
             ..CleanupReport::default()
         };
-        let eligible = self.eligible(querier, &candidates, &mut report).await?;
+        let eligible = eligible(querier, &candidates, &mut report).await?;
         report.guarded = candidates.len() - eligible.len();
         if !eligible.is_empty() {
             report.deleted = delete_eligible(querier, &eligible, bounds.cutoff).await?;

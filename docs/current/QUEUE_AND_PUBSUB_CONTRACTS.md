@@ -32,7 +32,7 @@ Consumer behavior:
 - The retired Redis queue keys `alarm:dispatch:queue`, `alarm:dispatch:retry`, and `alarm:dispatch:dlq` have no reader or writer; their reserved constants were removed in stack-audit 2026-09-26 T11.
 - The `last_error_code` vocabulary (send error classes, recovery codes, and Iris handoff reconciliation codes) is defined once in `contracts/alarm.md` under "Timeout and retry policy".
 - `youtube_notification_send_request` (the YouTube pinned request) keeps the YouTube Iris handoff check (`handoff_request_id`, `handoff_next_check_at`, `handoff_checked_at`; migrations 336 and 339), recorded by `complete_sent` (`crates/alarm-youtube/src/youtube/store/complete.rs`) and settled by `youtube-delivery-handoff-reconciler`.
-  Settlement reverts the logical group's `SENT` rows, deletes only the owner-sourced `SENT` ledger row and recomputes the parent outbox aggregate in the same transaction; post-level tracking marks are not reverted.
+  Settlement reverts the pinned members' `SENT` rows, deletes only the `SENT` ledger rows they sourced and recomputes the parent outbox aggregate in the same transaction; post-level tracking marks are not reverted.
   The contract is in `contracts/alarm.md` under "Iris handoff reconciliation".
 
 ## Delivery Outbox Wakeup

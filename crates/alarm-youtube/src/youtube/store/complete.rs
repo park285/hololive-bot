@@ -83,7 +83,7 @@ async fn lock_admission(
             &[
                 &admission.base_id,
                 &admission.generation,
-                &operation.owner_ids(),
+                &operation.delivery_ids(),
             ],
         )
         .await?;
@@ -174,14 +174,14 @@ async fn record_completion(
     admission: &HandoffAdmission,
     sent_at: SystemTime,
 ) -> Result<(), StoreError> {
-    mark_alarms_sent(querier, &operation.owner_ids(), sent_at).await?;
+    mark_alarms_sent(querier, &operation.delivery_ids(), sent_at).await?;
     let writes: Vec<LedgerWrite> = operation
-        .groups()
+        .deliveries()
         .iter()
-        .map(|group| LedgerWrite {
-            key: group.key.clone(),
+        .map(|delivery| LedgerWrite {
+            key: delivery.key.clone(),
             observed_at: sent_at,
-            source_delivery_id: group.owner.id,
+            source_delivery_id: delivery.row.id,
         })
         .collect();
     record_ledger(querier, LedgerStatus::Sent, &writes).await?;
@@ -216,11 +216,7 @@ impl Store {
             .as_ref()
             .is_some_and(|state| state.settled_after(admission))
         {
-            let keys: Vec<_> = operation
-                .groups()
-                .iter()
-                .map(|group| group.key.clone())
-                .collect();
+            let keys = operation.keys();
             let ledger = load_ledger(&tx, &keys).await?;
             if let Some(key) = keys.iter().find(|key| {
                 ledger
@@ -260,7 +256,7 @@ impl Store {
         admission: &HandoffAdmission,
     ) -> Result<ApplyResult, ApplyError> {
         let invalid = |error| ApplyError::of(ApplyOutcome::Conflict, error);
-        if operation.groups().is_empty() {
+        if operation.deliveries().is_empty() {
             return Err(invalid(StoreError::Invalid(
                 "complete sent: invalid operation".to_owned(),
             )));

@@ -196,17 +196,12 @@ an empty request ID applies nothing; the rows stay `SENDING` for the stale sweep
 soft claim, outside-transaction status query, budgets, ladder, and decision, with that `handoff_horizon_ms` as the
 horizon. The delivery horizon, like alarm dispatch, must be at least their executor `attempt_timeout` because
 they share the Iris send queue; production uses 300000. A settlement is one transaction that locks the pinned request, then the parent `youtube_notification_outbox`
-rows of the members' logical groups (ascending id, with the outbox projector's lock statement), then the logical group
+rows of the pinned members (ascending id, with the outbox projector's lock statement), then the member
 deliveries, then the ledger, and rechecks the soft-claim token, `handoff_request_id`, generation, body hash, pinned
 members and each member's `row_version` from the claim. Completion and rescheduling use the same checks as failure
 settlements. In particular, the locked delivery must still reference the pinned request and be the source of the
-`SENT` ledger row. The owner must be present in the locked rows of its original logical group; a remaining alias
-alone cannot stand in for it. Parents are read before the group lock with the same candidate
-predicate and arguments as the group lock, so the order matches retention cleanup and fanout (parent before child) and
-no child lock is held while waiting for a parent. If a locked group row has a parent outside that pre-locked set (a
-follower or outbox of the same logical key arrived in between), the settlement does not lock the new parent; it rolls
-back with nothing changed and returns a `membership_changed` fence miss that does not close the check, so the next
-check after the soft claim settles the grown set. A reissue, exhaustion or quarantine then recomputes the aggregate
+`SENT` ledger row. The order matches retention cleanup and fanout (parent before child), so
+no child lock is held while waiting for a parent. A reissue, exhaustion or quarantine then recomputes the aggregate
 status of the already locked parents of the changed rows with the outbox projector's aggregate statement, inside that
 transaction and without relocking them. If the aggregate fails, the whole settlement rolls back and keeps the claim
 token, so the next check after the soft claim settles it again; there is no post-commit projection or repair scan.
@@ -217,14 +212,14 @@ The aggregate never clears an outbox `sent_at`, so a parent that was `SENT` keep
 |---|---|
 | `handoff_completed` | close the check (`handoff_checked_at`); rows and ledger stay `SENT` |
 | pending state, or a query error other than 404, before the horizon | next check on the ladder, never after the earliest member `sent_at` + horizon |
-| `failed` with `room_not_joined` | fail the group, delete its sent ledger entries and pause the room in one transaction; these rows are not revived after resume |
-| `failed` without a reason, generation < 2 and `youtube_delivery.max_retries` attempt budget left | every `SENT` row of each member's logical group, including duplicate rows outside the pinned members, `PENDING` (owner attempt + 1, `next_attempt_at` = clock + `retry_backoff_ms`, `sent_at` cleared); the `SENT` ledger row sourced by that owner is deleted; request generation + 1 with cleared handoff columns, so the next claim resends the pinned body with `:r1`/`:r2` |
-| `failed` without a reason, otherwise | the same rows `FAILED` (owner attempt + 1); the owner-sourced `SENT` ledger row is deleted (`FAILED` keeps no ledger) |
-| outcome unknown, unrecognized failure reason, unrecognized, empty or mismatched state, 404, pending at the horizon | the same rows `QUARANTINED`; the owner-sourced `SENT` ledger row becomes `QUARANTINED` with the same source |
+| `failed` with `room_not_joined` | fail the members, delete their sent ledger entries and pause the room in one transaction; these rows are not revived after resume |
+| `failed` without a reason, generation < 2 and `youtube_delivery.max_retries` attempt budget left | every pinned member `PENDING` (attempt + 1, `next_attempt_at` = clock + `retry_backoff_ms`, `sent_at` cleared); the `SENT` ledger row sourced by that member is deleted; request generation + 1 with cleared handoff columns, so the next claim resends the pinned body with `:r1`/`:r2` |
+| `failed` without a reason, otherwise | the same rows `FAILED` (attempt + 1); the member-sourced `SENT` ledger row is deleted (`FAILED` keeps no ledger) |
+| outcome unknown, unrecognized failure reason, unrecognized, empty or mismatched state, 404, pending at the horizon | the same rows `QUARANTINED`; the member-sourced `SENT` ledger row becomes `QUARANTINED` with the same source |
 
 `error` starts with the handoff code followed by `: ` and the detail. A replaced token or request applies nothing
-(`version_changed`/`request_changed`). If the claim still holds but a member is no longer the same `SENT` row, the
-logical group is in flight, quarantined or over the group limit, or the key's ledger row is not `SENT` with that owner
+(`version_changed`/`request_changed`). If the claim still holds but a member is no longer the same `SENT` row,
+no longer references the pinned request, or the key's ledger row is not `SENT` with that member
 as `source_delivery_id`, nothing is transitioned, ledger rows from other sources are untouched, the check is closed
 for good and the reconciler logs an error (`ledger::Error::CheckClosed`). Post-level tracking and alarm-sent marks
 (`youtube_content_alarm_tracking`, community/shorts alarm state) are not reverted by a reissue, exhaustion or

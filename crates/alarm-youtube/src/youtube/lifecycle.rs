@@ -1,11 +1,10 @@
-use std::collections::HashSet;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use hololive_model::youtube::timestamp::canonical;
 use thiserror::Error;
 
 use super::DeliveryStatus;
+use super::store::Delivery;
 
 pub(super) const REASON_AUTH: &str = "provider_auth";
 pub(super) const REASON_PERMANENT: &str = "provider_permanent";
@@ -20,7 +19,6 @@ pub enum Rule {
     RetryExhausted,
     PermanentFailure,
     LogicalGroupRevived,
-    LogicalGroupDeferred,
 }
 
 impl Rule {
@@ -30,7 +28,6 @@ impl Rule {
             Self::RetryExhausted => "youtube_delivery.retry_exhausted",
             Self::PermanentFailure => "youtube_delivery.permanent_failure",
             Self::LogicalGroupRevived => "youtube_delivery.logical_group_revived",
-            Self::LogicalGroupDeferred => "youtube_delivery.logical_group_deferred",
         }
     }
 }
@@ -45,16 +42,7 @@ pub enum Failure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Due {
     Keep,
-    Delay {
-        delay: Duration,
-        floor: Option<SystemTime>,
-    },
-}
-
-impl Due {
-    pub const fn delayed(delay: Duration, floor: Option<SystemTime>) -> Self {
-        Self::Delay { delay, floor }
-    }
+    After(Duration),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -63,8 +51,6 @@ pub enum PolicyError {
     MaxRetries,
     #[error("retry policy backoff must be positive")]
     Backoff,
-    #[error("revive policy batch limit must be positive")]
-    BatchLimit,
     #[error("revive policy freshness window must be positive")]
     Freshness,
 }
@@ -101,21 +87,14 @@ impl RetryPolicy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RevivePolicy {
     freshness: Duration,
-    batch_limit: usize,
 }
 
 impl RevivePolicy {
-    pub const fn new(freshness: Duration, batch_limit: usize) -> Result<Self, PolicyError> {
-        if batch_limit == 0 {
-            return Err(PolicyError::BatchLimit);
-        }
+    pub const fn new(freshness: Duration) -> Result<Self, PolicyError> {
         if freshness.is_zero() {
             return Err(PolicyError::Freshness);
         }
-        Ok(Self {
-            freshness,
-            batch_limit,
-        })
+        Ok(Self { freshness })
     }
 
     pub const fn freshness(self) -> Duration {
@@ -124,89 +103,48 @@ impl RevivePolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RowSnapshot {
-    pub id: i64,
+pub struct Decision {
+    pub rule: Rule,
     pub status: DeliveryStatus,
-    pub attempt_count: i32,
-    pub row_version: i64,
-}
-
-impl RowSnapshot {
-    const fn validate(&self, role: Role) -> Result<(), DecisionError> {
-        if self.id <= 0 || self.attempt_count < 0 || self.row_version < 0 {
-            return Err(DecisionError::InvalidRow(role));
-        }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RowMutation {
-    pub id: i64,
-    pub status: DeliveryStatus,
-    pub row_version: i64,
     pub attempt_count: i32,
     pub due: Due,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Decision {
-    pub rule: Rule,
-    pub mutations: Vec<RowMutation>,
-}
-
-impl Decision {
-    pub const fn terminal(&self) -> bool {
-        matches!(self.rule, Rule::RetryExhausted | Rule::PermanentFailure)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Owner,
-    Follower(usize),
-    Row(usize),
-}
-
-impl fmt::Display for Role {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Owner => f.write_str("owner"),
-            Self::Follower(index) => write!(f, "follower[{index}]"),
-            Self::Row(index) => write!(f, "row[{index}]"),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum DecisionError {
-    #[error("{0}: row snapshot is invalid")]
-    InvalidRow(Role),
-    #[error("{0} status {1:?} is not mutable")]
-    Immutable(Role, DeliveryStatus),
-    #[error("duplicate delivery id {0}")]
-    DuplicateDelivery(i64),
-    #[error("deterministic owner is not failed")]
-    OwnerNotFailed,
+    #[error("delivery row snapshot is invalid")]
+    InvalidRow,
+    #[error("delivery status {0:?} is not mutable")]
+    Immutable(DeliveryStatus),
     #[error("outbox has sent evidence")]
     OutboxSent,
     #[error("logical group has an active lock")]
     ActiveLock,
     #[error("source is outside freshness window")]
     SourceStale,
-    #[error("logical group exceeds batch limit")]
-    BatchLimit,
+}
+
+const fn validate(row: &Delivery) -> Result<(), DecisionError> {
+    if row.id <= 0 || row.attempt_count < 0 || row.row_version < 0 {
+        return Err(DecisionError::InvalidRow);
+    }
+    Ok(())
 }
 
 pub fn evaluate_failure(
     policy: RetryPolicy,
-    owner: &RowSnapshot,
-    followers: &[RowSnapshot],
+    row: &Delivery,
     failure: Failure,
 ) -> Result<Decision, DecisionError> {
-    validate_failure_group(owner, followers)?;
-    let next_attempt = owner.attempt_count.saturating_add(1);
-    let exhausted = i64::from(next_attempt) >= i64::from(policy.max_retries);
+    validate(row)?;
+    if !matches!(
+        row.status,
+        DeliveryStatus::Pending | DeliveryStatus::Sending
+    ) {
+        return Err(DecisionError::Immutable(row.status));
+    }
+    let attempt_count = row.attempt_count.saturating_add(1);
+    let exhausted = i64::from(attempt_count) >= i64::from(policy.max_retries);
     let (rule, status, due) = match failure {
         Failure::Permanent | Failure::RoomNotJoined => {
             (Rule::PermanentFailure, DeliveryStatus::Failed, Due::Keep)
@@ -217,51 +155,20 @@ pub fn evaluate_failure(
         Failure::Retryable { retry_after } => (
             Rule::RetryScheduled,
             DeliveryStatus::Pending,
-            Due::delayed(policy.backoff.max(retry_after), None),
+            Due::After(policy.backoff.max(retry_after)),
         ),
     };
-    let mutation = |row: &RowSnapshot, attempt_count| RowMutation {
-        id: row.id,
+    Ok(Decision {
+        rule,
         status,
-        row_version: row.row_version + 1,
         attempt_count,
         due,
-    };
-    let mutations = std::iter::once(mutation(owner, next_attempt))
-        .chain(followers.iter().map(|row| mutation(row, row.attempt_count)))
-        .collect();
-    Ok(Decision { rule, mutations })
+    })
 }
 
-fn validate_failure_group(
-    owner: &RowSnapshot,
-    followers: &[RowSnapshot],
-) -> Result<(), DecisionError> {
-    owner.validate(Role::Owner)?;
-    if !matches!(
-        owner.status,
-        DeliveryStatus::Pending | DeliveryStatus::Sending
-    ) {
-        return Err(DecisionError::Immutable(Role::Owner, owner.status));
-    }
-    let mut seen = HashSet::from([owner.id]);
-    for (index, row) in followers.iter().enumerate() {
-        let role = Role::Follower(index);
-        row.validate(role)?;
-        if !matches!(row.status, DeliveryStatus::Pending | DeliveryStatus::Failed) {
-            return Err(DecisionError::Immutable(role, row.status));
-        }
-        if !seen.insert(row.id) {
-            return Err(DecisionError::DuplicateDelivery(row.id));
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReviveInput {
-    pub owner: RowSnapshot,
-    pub followers: Vec<RowSnapshot>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReviveInput<'a> {
+    pub row: &'a Delivery,
     pub outbox_never_sent: bool,
     pub source_observed_at: SystemTime,
     pub active_lock: bool,
@@ -269,56 +176,18 @@ pub struct ReviveInput {
 
 pub fn evaluate_revive(
     policy: RevivePolicy,
-    input: &ReviveInput,
+    input: ReviveInput<'_>,
     checked_at: SystemTime,
 ) -> Result<Decision, DecisionError> {
-    validate_revive(policy, input, checked_at)?;
-    let rows = std::iter::once(&input.owner).chain(&input.followers);
-    let mut seen = HashSet::new();
-    let mutations = rows
-        .enumerate()
-        .map(|(index, row)| {
-            let role = Role::Row(index);
-            row.validate(role)?;
-            if row.status != DeliveryStatus::Failed {
-                return Err(DecisionError::Immutable(role, row.status));
-            }
-            if !seen.insert(row.id) {
-                return Err(DecisionError::DuplicateDelivery(row.id));
-            }
-            Ok(RowMutation {
-                id: row.id,
-                status: DeliveryStatus::Pending,
-                row_version: row.row_version + 1,
-                attempt_count: 0,
-                due: Due::delayed(Duration::ZERO, None),
-            })
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(Decision {
-        rule: Rule::LogicalGroupRevived,
-        mutations,
-    })
-}
-
-fn validate_revive(
-    policy: RevivePolicy,
-    input: &ReviveInput,
-    checked_at: SystemTime,
-) -> Result<(), DecisionError> {
-    input.owner.validate(Role::Owner)?;
-    let refusal = [
-        (
-            input.owner.status != DeliveryStatus::Failed,
-            DecisionError::OwnerNotFailed,
-        ),
-        (!input.outbox_never_sent, DecisionError::OutboxSent),
-        (input.active_lock, DecisionError::ActiveLock),
-    ]
-    .into_iter()
-    .find_map(|(refused, error)| refused.then_some(error));
-    if let Some(error) = refusal {
-        return Err(error);
+    validate(input.row)?;
+    if input.row.status != DeliveryStatus::Failed {
+        return Err(DecisionError::Immutable(input.row.status));
+    }
+    if !input.outbox_never_sent {
+        return Err(DecisionError::OutboxSent);
+    }
+    if input.active_lock {
+        return Err(DecisionError::ActiveLock);
     }
     let checked = canonical(checked_at);
     let observed = canonical(input.source_observed_at);
@@ -326,8 +195,10 @@ fn validate_revive(
     if oldest.is_some_and(|oldest| observed < oldest) || observed > checked {
         return Err(DecisionError::SourceStale);
     }
-    if input.followers.len() + 1 > policy.batch_limit {
-        return Err(DecisionError::BatchLimit);
-    }
-    Ok(())
+    Ok(Decision {
+        rule: Rule::LogicalGroupRevived,
+        status: DeliveryStatus::Pending,
+        attempt_count: 0,
+        due: Due::After(Duration::ZERO),
+    })
 }

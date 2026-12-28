@@ -267,10 +267,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     async fn begin(&mut self, claimed: Claimed, request: FrozenRequest) -> Option<Started> {
         let at = Instant::now();
         let inner = &self.engine.inner;
-        let applied = inner
-            .store
-            .begin_sending(&claimed.rows, &claimed.outboxes)
-            .await;
+        let applied = inner.store.begin_sending(&claimed.rows).await;
         let unit = Unit {
             rows: Rows::claimed(&claimed, Some(&request)),
             send_state: SendState::NotSent,
@@ -333,11 +330,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             .engine
             .inner
             .store
-            .apply_prepared_failure(
-                &claimed.rows,
-                &claimed.outboxes,
-                FailureCause { failure, reason },
-            )
+            .apply_prepared_failure(&claimed.rows, FailureCause { failure, reason })
             .await;
         let unit = Unit {
             rows: Rows::claimed(claimed, None),

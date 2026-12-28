@@ -3,6 +3,7 @@
 - 작성일: 2026-08-31 KST
 - 상위 계약: [`youtube-egress-lifecycle-contract-20260831.md`](youtube-egress-lifecycle-contract-20260831.md)
 - 현재 상태(2026-09-28): 아래 fixed-high-water backfill은 운영에서 완료됐습니다. backfill 명령(`youtube-delivery-ledger-backfill`)과 alarm-worker `TransitionStore`의 completion marker gate는 지웠습니다. migration 227은 적용 시점의 완료 전제를, migration 229는 잠금 아래 현재 singleton 완료 상태를 다시 확인하고 일회성 `youtube_notification_delivery_ledger_state`를 폐기합니다. 아래 backfill·completion gate 절은 설계 근거로만 읽습니다.
+- 개정(2026-12-29): 한 논리 키의 retained 행은 하나뿐이므로 owner와 follower를 묶던 처리를 없앴습니다. 아래에서 owner는 그 행을 뜻하며, follower와 logical group 잠금·한도에 관한 문장은 설계 근거로만 읽습니다. 현재 규칙은 [`youtube-egress-lifecycle-contract-20260831.md`](youtube-egress-lifecycle-contract-20260831.md)의 "논리 키와 retained 행"과 "Logical resolution"에 있습니다.
 
 ## 목적
 
@@ -514,13 +515,13 @@ Commit read-back은 owner/follower/tracking뿐 아니라 ledger `SENT`와 고정
 
 ### Handoff failure settlement
 
-`youtube-delivery-handoff-reconciler`의 재발급·소진·격리는 고정 요청 → 영향 부모 outbox(id 순서) → 논리 그룹 delivery → ledger 순서로 잠근 한 트랜잭션입니다. 부모를 자식보다 먼저 잠그므로 보존 정리(`CleanupTerminalOutboxes`: outbox → 자식 delivery)·fanout(outbox → 자식)과 같은 부모 → 자식 순서이고, 부모를 기다리는 동안 자식 잠금을 쥐지 않습니다.
+`youtube-delivery-handoff-reconciler`의 재발급·소진·격리는 고정 요청 → 고정 멤버의 부모 outbox(id 순서) → 고정 멤버 delivery → ledger 순서로 잠근 한 트랜잭션입니다. 부모를 자식보다 먼저 잠그므로 보존 정리(`CleanupTerminalOutboxes`: outbox → 자식 delivery)·fanout(outbox → 자식)과 같은 부모 → 자식 순서이고, 부모를 기다리는 동안 자식 잠금을 쥐지 않습니다.
 
 1. 고정 요청의 soft claim 토큰·requestId·세대·본문 해시·고정 멤버를 확인합니다. 어긋나면 outbox·delivery를 잠그지 않고 끝냅니다.
-2. 고정 멤버의 논리 identity로 그룹 잠금과 같은 후보 조건·인자(`transition_group_candidates.sql` 조각, 같은 행 한도)로 그룹이 걸친 부모 outbox id를 잠그지 않고 읽고, canonical 집계 잠금(`delivery_repository_aggregate_lock.sql`, id 순서 `FOR NO KEY UPDATE`)으로 잠급니다.
-3. 고정 멤버마다 논리 그룹 delivery를 잠급니다. 잠근 행의 부모가 2의 집합 밖이면(그 사이 같은 논리 키의 follower·outbox가 들어옴) 자식 잠금을 쥔 채 새 부모를 더 잠그지 않습니다. 아무것도 바꾸지 않고 정산 전체를 rollback하며 그 키의 고정 멤버를 `membership_changed`로 담은 fence 미스를 돌려줍니다. 이 미스는 확인을 닫지 않으므로(`ErrHandoffCheckClosed` 아님) claim이 미룬 soft claim(15s) 뒤 다음 확인이 늘어난 집합으로 다시 정산합니다.
-4. 전체 delivery 조회 창이 한도에 닿지 않았는지와 고정 멤버 각각이 그 잠금 창에 실제로 포함되었는지, claim 때의 row_version·`SENT` 상태·논리 키별 단일 owner·그룹 행 한도·`SENDING`/`QUARANTINED` 형제 부재를 먼저 확인합니다. 다른 키로 풀리는 별칭 후보도 창을 차지하므로 owner만 잠겼다고 전체 그룹을 관측한 것은 아닙니다. 창에서 빠진 멤버를 잠금 전에 읽은 행 정보로 정산하지 않습니다. 하나라도 어긋나면 ledger를 잠그지 않고 확인만 영구히 닫으며 delivery·ledger는 바꾸지 않습니다. 모두 맞을 때만 ledger를 잠가 각 키가 해당 owner를 `source_delivery_id`로 한 `SENT`인지 확인합니다. 원장 조건이 어긋나도 delivery·ledger를 바꾸지 않고 확인만 닫습니다.
-5. 각 논리 그룹의 `SENT` 행 전원(고정 멤버 밖 follower 포함)을 `PENDING`(재발급)·`FAILED`(소진)·`QUARANTINED`(격리)로 전이합니다.
+2. 고정 멤버의 부모 outbox id를 읽고(`handoff_parents.sql`), canonical 집계 잠금(`delivery_repository_aggregate_lock.sql`, id 순서 `FOR NO KEY UPDATE`)으로 잠급니다.
+3. 고정 멤버 delivery를 생성 시각과 id 순서로 잠급니다(`transition_lock_rows.sql`).
+4. 각 멤버의 ledger를 잠그고, 멤버가 claim 때의 row_version을 가진 `SENT` 행인지, 여전히 이 고정 요청을 가리키는지, ledger가 그 행을 `source_delivery_id`로 한 `SENT`인지 확인합니다. 하나라도 어긋나면 확인만 영구히 닫으며 delivery·ledger는 바꾸지 않습니다.
+5. 고정 멤버 전원을 `PENDING`(재발급)·`FAILED`(소진)·`QUARANTINED`(격리)로 전이합니다.
 6. 그 owner를 출처로 한 `SENT` ledger 행만 삭제합니다. 다른 출처의 ledger 행은 건드리지 않습니다. 격리는 같은 출처로 `RecordQuarantined`를 적용합니다(`SENT`를 덮어쓰지 않는 규칙 때문에 삭제가 먼저입니다).
 7. 재발급은 요청 세대를 올리고 handoff 열을 비우며, 소진·격리는 확인을 닫습니다.
 8. 같은 트랜잭션 끝에서 2에서 이미 잠근 부모 중 바뀐 delivery의 부모 집계를 별도 projector와 같은 canonical 집계 문장(`delivery_repository_aggregate_sync.sql`)으로 다시 계산하며 부모를 다시 잠그지 않습니다. 집계가 실패하면 delivery·ledger·요청 갱신이 함께 rollback되고 claim 토큰이 남아 soft claim 뒤 다음 확인이 다시 정산합니다. Commit 뒤 별도 projector 호출은 없습니다.

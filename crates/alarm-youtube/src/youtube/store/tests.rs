@@ -11,6 +11,7 @@ use super::{
     RequestDraft, Route, Store, StoreError,
 };
 use crate::youtube::lifecycle::Failure;
+use crate::youtube::resolver::InvariantReason;
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 
 mod fanout;
@@ -43,6 +44,10 @@ const DELAY: Statement = Statement::asset(
 );
 const SET_STATUS: Statement =
     Statement::asset("UPDATE youtube_notification_delivery SET status = $2 WHERE id = $1");
+const FAIL: Statement = Statement::asset(
+    "UPDATE youtube_notification_delivery SET status = 'FAILED', error = $2,
+     row_version = row_version + 1 WHERE id = $1",
+);
 const CORRUPT_MESSAGE: Statement = Statement::asset(
     "UPDATE youtube_notification_send_request SET message = message || '!' WHERE base_id = $1",
 );
@@ -67,7 +72,6 @@ fn config() -> Config {
         retry_backoff: Duration::from_secs(1),
         lock_timeout: LOCK_TIMEOUT,
         claim_freshness: Duration::from_hours(1),
-        logical_group_limit: 8,
     }
 }
 
@@ -163,20 +167,12 @@ impl Fixture {
         self.store.claim_pending(16).await.expect("claim")
     }
 
-    async fn prepared(&self) -> (Vec<Delivery>, Vec<super::Outbox>) {
-        let claimed = self.claim().await;
-        let outbox_ids: Vec<i64> = claimed.iter().map(|row| row.outbox_id).collect();
-        let outboxes = self
-            .store
-            .load_outboxes(&outbox_ids)
+    async fn prepared(&self) -> Vec<Delivery> {
+        self.store
+            .prepare_claimed(&self.claim().await)
             .await
-            .expect("outboxes");
-        let prepared = self
-            .store
-            .prepare_claimed(&claimed, &outboxes)
-            .await
-            .expect("prepare");
-        (prepared.active, outboxes)
+            .expect("prepare")
+            .active
     }
 
     async fn freeze(&self, rows: &[Delivery], base_id: &str) -> FrozenRequest {
@@ -231,7 +227,7 @@ async fn a_frozen_request_is_claimed_whole_and_only_through_its_minimum_member()
     let fx = Fixture::new().await;
     let low = fx.pending("video-0001").await;
     let high = fx.pending("video-0002").await;
-    let (active, _) = fx.prepared().await;
+    let active = fx.prepared().await;
     assert_eq!(sorted(ids(&active)), [low, high]);
     let frozen = fx.freeze(&active, "base-request-1").await;
     assert_eq!(frozen.member_ids, [low, high]);
@@ -257,7 +253,7 @@ async fn a_frozen_request_is_claimed_whole_and_only_through_its_minimum_member()
 async fn transitions_are_fenced_by_status_owner_version_and_lease() {
     let fx = Fixture::new().await;
     fx.pending("video-0001").await;
-    let (active, _) = fx.prepared().await;
+    let active = fx.prepared().await;
     let row = active[0].clone();
     let delay = Duration::from_secs(5);
 
@@ -311,14 +307,14 @@ async fn transitions_are_fenced_by_status_owner_version_and_lease() {
 async fn an_expired_lease_fences_begin_sending() {
     let fx = Fixture::new().await;
     fx.pending("video-0001").await;
-    let (active, outboxes) = fx.prepared().await;
+    let active = fx.prepared().await;
     let row = active[0].clone();
     let lease_ms = i64::try_from(LOCK_TIMEOUT.as_millis()).expect("ms") + 1_000;
     fx.run(&BACKDATE_LOCK, &[&row.id, &lease_ms]).await;
 
     let miss = fx
         .store
-        .begin_sending(std::slice::from_ref(&row), &outboxes)
+        .begin_sending(std::slice::from_ref(&row))
         .await
         .expect_err("expired lease");
 
@@ -330,13 +326,13 @@ async fn an_expired_lease_fences_begin_sending() {
 async fn begin_and_complete_use_the_reserved_connection_while_ordinary_capacity_is_held() {
     let (fx, pool) = Fixture::reserving_one_connection().await;
     fx.pending("video-0001").await;
-    let (active, outboxes) = fx.prepared().await;
+    let active = fx.prepared().await;
     let frozen = fx.freeze(&active, "base-1").await;
     let held = pool.acquire().await.expect("ordinary capacity");
 
     let started = fx
         .store
-        .begin_sending(&active, &outboxes)
+        .begin_sending(&active)
         .await
         .expect("begin on the reserved connection");
     fx.store
@@ -354,13 +350,9 @@ async fn started(
     base: &str,
 ) -> (super::StartedOperation, FrozenRequest) {
     fx.pending(content_id).await;
-    let (active, outboxes) = fx.prepared().await;
+    let active = fx.prepared().await;
     let frozen = fx.freeze(&active, base).await;
-    let started = fx
-        .store
-        .begin_sending(&active, &outboxes)
-        .await
-        .expect("begin");
+    let started = fx.store.begin_sending(&active).await.expect("begin");
     (started.value, frozen)
 }
 
@@ -377,7 +369,7 @@ fn admission(frozen: &FrozenRequest) -> HandoffAdmission {
 async fn completing_a_send_records_the_ledger_and_admits_the_handoff() {
     let fx = Fixture::new().await;
     let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.clone();
+    let owner = operation.deliveries()[0].row.clone();
     assert_eq!(owner.status, DeliveryStatus::Sending);
     assert_eq!(fx.state(owner.id).await.status, "SENDING");
 
@@ -400,7 +392,7 @@ async fn completing_a_send_records_the_ledger_and_admits_the_handoff() {
     assert_eq!((state.status.as_str(), state.locked_by), ("SENT", None));
     let ledger = fx
         .store
-        .ledger(&[operation.groups()[0].key.clone()])
+        .ledger(&[operation.deliveries()[0].key.clone()])
         .await
         .expect("ledger");
     let record: &LedgerRecord = ledger.values().next().expect("ledger row");
@@ -447,7 +439,7 @@ async fn request_generations_stop_at_two_and_reissue_suffixes_the_base_id() {
         beyond.client_request_id(),
         Err(StoreError::GenerationExhausted)
     ));
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let state = fx.state(owner).await;
     assert_eq!(state.status, "PENDING");
     assert_eq!(state.send_request_id.as_deref(), Some("base-request-1"));
@@ -488,7 +480,10 @@ async fn a_tampered_request_body_is_rejected_by_its_message_hash() {
     let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
     fx.run(&CORRUPT_MESSAGE, &[&frozen.base_id]).await;
 
-    let loaded = fx.store.load_frozen_requests(&operation.owner_ids()).await;
+    let loaded = fx
+        .store
+        .load_frozen_requests(&operation.delivery_ids())
+        .await;
 
     assert!(
         matches!(loaded, Err(StoreError::MessageHashMismatch(base)) if base == "base-request-1")
@@ -499,7 +494,7 @@ async fn a_tampered_request_body_is_rejected_by_its_message_hash() {
 async fn stale_sending_groups_are_quarantined_with_a_ledger_row() {
     let fx = Fixture::new().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     assert_eq!(
         fx.store
             .quarantine_stale(10)
@@ -521,7 +516,7 @@ async fn stale_sending_groups_are_quarantined_with_a_ledger_row() {
     );
     let ledger = fx
         .store
-        .ledger(&[operation.groups()[0].key.clone()])
+        .ledger(&[operation.deliveries()[0].key.clone()])
         .await
         .expect("ledger");
     assert_eq!(
@@ -534,7 +529,7 @@ async fn stale_sending_groups_are_quarantined_with_a_ledger_row() {
 async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
     let fx = Fixture::new().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let cause = FailureCause {
         failure: Failure::Permanent,
         reason: "provider_rejected",
@@ -552,7 +547,7 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
         .revive_failed(Duration::from_hours(1), 10)
         .await
         .expect("revive");
-    assert_eq!(revived.revived_deliveries, 1);
+    assert_eq!(revived.revived, 1);
     assert_eq!(fx.state(owner).await.status, "PENDING");
 
     let old_outbox = fx.outbox("video-0002", Duration::from_hours(2)).await;
@@ -569,7 +564,7 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
         .revive_failed(Duration::from_hours(3), 10)
         .await
         .expect("revive");
-    assert_eq!(revived.revived_deliveries, 0);
+    assert_eq!(revived.revived, 0);
     assert_eq!(fx.state(old).await.status, "FAILED");
 }
 
@@ -577,7 +572,7 @@ async fn a_permanent_failure_is_revived_but_an_expired_row_is_not() {
 async fn a_failed_row_with_a_sent_ledger_is_never_revived() {
     let fx = Fixture::new().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let group = &operation.groups()[0];
+    let delivery = &operation.deliveries()[0];
     let cause = FailureCause {
         failure: Failure::Permanent,
         reason: "provider_rejected",
@@ -588,9 +583,9 @@ async fn a_failed_row_with_a_sent_ledger_is_never_revived() {
         .expect("fail");
     let lease = fx.admin().acquire().await.expect("lease");
     let write = LedgerWrite {
-        key: group.key.clone(),
+        key: delivery.key.clone(),
         observed_at: SystemTime::now(),
-        source_delivery_id: group.owner.id,
+        source_delivery_id: delivery.row.id,
     };
     record_ledger(&lease, LedgerStatus::Sent, &[write])
         .await
@@ -602,91 +597,91 @@ async fn a_failed_row_with_a_sent_ledger_is_never_revived() {
         .await
         .expect("revive");
 
-    assert_eq!((report.revived_groups, report.revived_deliveries), (0, 0));
+    assert_eq!(report.revived, 0);
     assert_eq!(report.blocked, []);
-    assert_eq!(fx.state(group.owner.id).await.status, "FAILED");
+    assert_eq!(fx.state(delivery.row.id).await.status, "FAILED");
 }
 
 #[tokio::test]
-async fn a_logical_group_over_the_limit_is_refused_before_it_is_prepared() {
+async fn a_row_stored_under_a_non_canonical_identity_is_blocked_without_holding_back_the_batch() {
     let fx = Fixture::new().await;
-    let store = Store::new(
-        fx.db.open_role_pool(ROLE).await,
-        Config {
-            logical_group_limit: 1,
-            ..config()
-        },
-    )
-    .expect("store");
-    fx.pending("video-0001").await;
-    fx.pending(" video-0001 ").await;
-    let claimed = store.claim_pending(16).await.expect("claim");
-    assert_eq!(claimed.len(), 2);
-    let outbox_ids: Vec<i64> = claimed.iter().map(|row| row.outbox_id).collect();
-    let outboxes = store.load_outboxes(&outbox_ids).await.expect("outboxes");
+    let canonical = fx.pending("video-0001").await;
+    let alias = fx.pending(" video-0001 ").await;
+    let claimed = fx.claim().await;
+    assert_eq!(sorted(ids(&claimed)), [canonical, alias]);
+    let before = fx.state(alias).await;
 
-    let refused = store.prepare_claimed(&claimed, &outboxes).await;
+    let prepared = fx.store.prepare_claimed(&claimed).await.expect("prepare");
 
-    assert!(
-        matches!(&refused, Err(StoreError::Invalid(detail)) if detail.contains("exceeds limit 1")),
-        "{refused:?}"
+    assert_eq!(ids(&prepared.active), [canonical]);
+    let reasons: Vec<InvariantReason> = prepared.blocked.iter().map(|entry| entry.reason).collect();
+    assert_eq!(reasons, [InvariantReason::NonCanonicalIdentity]);
+    let refused = fx
+        .store
+        .begin_sending(&claimed)
+        .await
+        .expect_err("a blocked row never reaches the provider");
+    assert_eq!(refused.result.outcome, ApplyOutcome::Conflict);
+    assert_eq!(fx.state(alias).await, before);
+    assert_eq!(fx.state(canonical).await.status, "PENDING");
+}
+
+#[tokio::test]
+async fn a_non_canonical_row_is_neither_expired_nor_quarantined() {
+    let fx = Fixture::new().await;
+    let expired_outbox = fx.outbox(" video-0001 ", Duration::from_hours(2)).await;
+    let expired = fx.delivery(expired_outbox, ROOM).await;
+    let stuck = fx.pending(" video-0002 ").await;
+    assert_eq!(ids(&fx.claim().await), [stuck]);
+    fx.run(&SET_STATUS, &[&stuck, &"SENDING"]).await;
+    let lease_ms = i64::try_from(LOCK_TIMEOUT.as_millis()).expect("ms") + 1_000;
+    fx.run(&BACKDATE_LOCK, &[&stuck, &lease_ms]).await;
+    let before = (fx.state(expired).await, fx.state(stuck).await);
+
+    let expiry = fx.store.expire_pending(0, 10).await.expect("expire");
+    let quarantine = fx.store.quarantine_stale(10).await.expect("quarantine");
+
+    assert_eq!((expiry.expired, quarantine.quarantined), (0, 0));
+    for blocked in [expiry.blocked, quarantine.blocked] {
+        let reasons: Vec<InvariantReason> = blocked.iter().map(|entry| entry.reason).collect();
+        assert_eq!(reasons, [InvariantReason::NonCanonicalIdentity]);
+    }
+    assert_eq!((fx.state(expired).await, fx.state(stuck).await), before);
+}
+
+#[tokio::test]
+async fn a_store_requires_a_positive_lock_timeout() {
+    let fx = Fixture::new().await;
+    let invalid = Config {
+        lock_timeout: Duration::ZERO,
+        ..config()
+    };
+    std::assert_matches!(
+        Store::new(fx.admin().clone(), invalid),
+        Err(StoreError::Config("lock timeout must be positive"))
     );
 }
 
 #[tokio::test]
-async fn a_store_requires_a_positive_group_limit_and_lock_timeout() {
+async fn a_terminal_kakao_failure_is_not_revived_while_other_rooms_are() {
     let fx = Fixture::new().await;
-    for invalid in [
-        Config {
-            logical_group_limit: 0,
-            ..config()
-        },
-        Config {
-            lock_timeout: Duration::ZERO,
-            ..config()
-        },
-    ] {
-        std::assert_matches!(
-            Store::new(fx.admin().clone(), invalid),
-            Err(StoreError::Config(
-                "logical group limit and lock timeout must be positive"
-            ))
-        );
+    let outbox = fx.outbox("video-0001", Duration::ZERO).await;
+    let kakao = fx.delivery(outbox, "kakao:group").await;
+    let other = fx.delivery(outbox, ROOM).await;
+    for id in [kakao, other] {
+        assert_eq!(fx.run(&FAIL, &[&id, &"provider_permanent"]).await, 1);
     }
-}
+    let before = fx.state(kakao).await;
 
-#[tokio::test]
-async fn a_terminal_kakao_sibling_blocks_only_its_own_logical_group() {
-    const FAIL: Statement = Statement::asset(
-        "UPDATE youtube_notification_delivery SET status = 'FAILED', error = $2,
-         row_version = row_version + 1 WHERE id = $1",
-    );
-    let fx = Fixture::new().await;
-    let first = fx.outbox("video-0001", Duration::ZERO).await;
-    let alias = fx.outbox(" video-0001 ", Duration::ZERO).await;
-    let mut before = Vec::new();
-    for room in ["kakao:group", ROOM] {
-        for (outbox, failure) in [(first, "provider_rejected"), (alias, "provider_permanent")] {
-            let id = fx.delivery(outbox, room).await;
-            assert_eq!(fx.run(&FAIL, &[&id, &failure]).await, 1);
-            before.push((room, id, fx.state(id).await));
-        }
-    }
     let report = fx
         .store
         .revive_failed(Duration::from_hours(1), 10)
         .await
         .expect("revive");
-    assert_eq!(report.blocked, []);
-    assert_eq!((report.revived_groups, report.revived_deliveries), (1, 2));
-    for (room, id, previous) in before {
-        let after = fx.state(id).await;
-        if room == ROOM {
-            assert_eq!(after.status, "PENDING");
-        } else {
-            assert_eq!(after, previous);
-        }
-    }
+
+    assert_eq!((report.revived, report.blocked), (1, Vec::new()));
+    assert_eq!(fx.state(kakao).await, before);
+    assert_eq!(fx.state(other).await.status, "PENDING");
 }
 
 #[tokio::test]
@@ -739,7 +734,7 @@ async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
         Statement::asset("DELETE FROM kakao_room_delivery_pauses WHERE room_id = $1");
     let fx = Fixture::new().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let cause = FailureCause {
         failure: Failure::Permanent,
         reason: "provider_rejected",
@@ -755,7 +750,7 @@ async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
         .revive_failed(Duration::from_hours(1), 10)
         .await
         .expect("revive");
-    assert_eq!(paused.revived_deliveries, 0);
+    assert_eq!(paused.revived, 0);
     assert_eq!(fx.state(owner).await.status, "FAILED");
 
     fx.run(&RESUME, &[&ROOM]).await;
@@ -764,6 +759,6 @@ async fn a_failure_in_a_paused_room_is_revived_only_after_the_room_resumes() {
         .revive_failed(Duration::from_hours(1), 10)
         .await
         .expect("revive");
-    assert_eq!(resumed.revived_deliveries, 1);
+    assert_eq!(resumed.revived, 1);
     assert_eq!(fx.state(owner).await.status, "PENDING");
 }
