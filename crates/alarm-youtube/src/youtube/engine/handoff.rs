@@ -56,7 +56,7 @@ impl HandoffError {
             }) => String::from(CHECK_CLOSED),
             Self::Store(error) => error.to_string(),
             Self::Apply(error) => error.to_string(),
-            Self::NotApplied(outcome) => format!("outcome {}", outcome.label()),
+            Self::NotApplied(outcome) => format!("outcome {}", outcome.into_str()),
             Self::TimedOut => String::from("youtube delivery handoff settlement deadline exceeded"),
         }
     }

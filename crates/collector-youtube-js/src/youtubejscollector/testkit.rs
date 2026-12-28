@@ -79,8 +79,8 @@ pub fn input_with(
         job,
         subject: subject.to_owned(),
         lease: LeaseProof {
-            job_key: format!("collector:youtubejs:{}:{subject}", job.as_str()),
-            collection_job_kind: job.as_str().to_owned(),
+            job_key: format!("collector:youtubejs:{}:{subject}", job.into_str()),
+            collection_job_kind: job.into_str().to_owned(),
             owner_instance: "collector-a".to_owned(),
             fence_epoch: 1,
             projection_generation: 1,
@@ -131,7 +131,7 @@ fn failure(fail: &Fail) -> CollectError {
         .expect("code");
     let class = FailureClass::ALL
         .into_iter()
-        .find(|class| class.as_str() == fail.class)
+        .find(|class| class.into_str() == fail.class)
         .expect("class");
     CollectError::new(code, class, "fake helper failure")
 }

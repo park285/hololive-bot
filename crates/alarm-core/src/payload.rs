@@ -109,7 +109,7 @@ impl Celebration {
     pub fn identity(&self) -> String {
         format!(
             "{}:member-{}:{}",
-            self.kind.label(),
+            self.kind.into_str(),
             self.member_id,
             self.date
         )

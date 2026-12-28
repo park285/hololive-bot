@@ -73,7 +73,7 @@ fn request(key: TemplateKey, format: Format, raw: serde_json::Value) -> Request 
 
 fn override_entry(body: &str) -> Entry {
     Entry {
-        key: Key::new(TemplateKey::CmdMemberNotFound.as_str(), "ko", "plain"),
+        key: Key::new(TemplateKey::CmdMemberNotFound.into_str(), "ko", "plain"),
         scope: Scope::Channel(CHANNEL.into()),
         body: body.into(),
     }
@@ -243,7 +243,7 @@ fn the_contract_rejects_invalid_overrides_and_missing_defaults() {
     invalid.entries.push(override_entry("{% if member_name %}"));
     assert!(contract.validate(invalid).is_err());
     let mut incomplete = hololive_store::template::defaults().unwrap();
-    let removed = Key::new(TemplateKey::CmdMemberNotFound.as_str(), "ko", "plain");
+    let removed = Key::new(TemplateKey::CmdMemberNotFound.into_str(), "ko", "plain");
     incomplete.entries.retain(|entry| entry.key != removed);
     assert!(matches!(
         contract.validate(incomplete),
@@ -256,7 +256,7 @@ fn the_contract_rejects_invalid_overrides_and_missing_defaults() {
 
 #[tokio::test]
 async fn missing_and_invalid_templates_fail_per_request() {
-    let removed = Key::new(TemplateKey::CmdMemberNotLive.as_str(), "ko", "richtext");
+    let removed = Key::new(TemplateKey::CmdMemberNotLive.into_str(), "ko", "richtext");
     let renderer = hololive_dbtest::messages::edited(|entries| {
         entries.retain(|entry| entry.key != removed);
         entries.push(override_entry(

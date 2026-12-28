@@ -1,12 +1,22 @@
 use std::fmt;
-use std::str::FromStr;
 
 use hololive_model::contracts::sourceobservation::{ObservationKind as Kind, Provider};
-use thiserror::Error;
 
 use super::SCHEDULE_SUBJECT;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum JobKind {
     CommunityCollect,
     YoutubejsContent,
@@ -20,7 +30,8 @@ pub enum JobKind {
     OfficialSchedule,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum JobClass {
     Subject,
     Global,
@@ -132,21 +143,6 @@ impl JobKind {
         Self::OfficialSchedule,
     ];
 
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CommunityCollect => "community_collect",
-            Self::YoutubejsContent => "youtubejs_content",
-            Self::YoutubejsChannelLive => "youtubejs_channel_live",
-            Self::YoutubejsChannelLiveCheck => "youtubejs_channel_live_check",
-            Self::YoutubejsChannelMetadata => "youtubejs_channel_metadata",
-            Self::YoutubejsVideoLive => "youtubejs_video_live",
-            Self::HolodexLive => "holodex_live",
-            Self::HolodexMetadata => "holodex_metadata",
-            Self::HolodexSchedule => "holodex_schedule",
-            Self::OfficialSchedule => "official_schedule",
-        }
-    }
-
     pub fn lookup(provider: Provider, value: &str) -> Option<Self> {
         value
             .parse::<Self>()
@@ -174,33 +170,14 @@ impl JobKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown collection job kind")]
-pub struct ParseJobKindError;
-
-impl FromStr for JobKind {
-    type Err = ParseJobKindError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.as_str() == value)
-            .ok_or(ParseJobKindError)
-    }
-}
-
 impl fmt::Display for JobKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}/{}", self.provider().as_str(), self.as_str())
-    }
-}
-
-impl JobClass {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Subject => "SUBJECT",
-            Self::Global => "GLOBAL",
-        }
+        write!(
+            formatter,
+            "{}/{}",
+            self.provider().as_str(),
+            self.into_str()
+        )
     }
 }
 

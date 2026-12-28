@@ -1,8 +1,5 @@
-use std::str::FromStr;
-
 use hololive_db::postgres::{self, Json, Querier, SqlState, Statement, ToSql};
 use serde::Serialize;
-use thiserror::Error;
 use time::Date;
 
 use super::{Error, column};
@@ -18,35 +15,11 @@ const REMOVE_ALIAS: Statement = Statement::asset(include_str!("queries/remove_al
 const SLUG_INDEX: &str = "idx_members_slug";
 const MANUAL_SOURCE: &str = "manual";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum AliasKind {
     Ko,
     Ja,
-}
-
-impl AliasKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ko => "ko",
-            Self::Ja => "ja",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown member alias kind")]
-pub struct ParseAliasKindError;
-
-impl FromStr for AliasKind {
-    type Err = ParseAliasKindError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "ko" => Ok(Self::Ko),
-            "ja" => Ok(Self::Ja),
-            _ => Err(ParseAliasKindError),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -220,7 +193,7 @@ pub async fn add_alias(
     kind: AliasKind,
     alias: &str,
 ) -> Result<(), Error> {
-    let kind = kind.as_str();
+    let kind = kind.into_str();
     found(
         update(querier, &ADD_ALIAS, &[&id, &kind, &alias], "add alias").await?,
         id,
@@ -233,7 +206,7 @@ pub async fn remove_alias(
     kind: AliasKind,
     alias: &str,
 ) -> Result<(), Error> {
-    let kind = kind.as_str();
+    let kind = kind.into_str();
     found(
         update(
             querier,

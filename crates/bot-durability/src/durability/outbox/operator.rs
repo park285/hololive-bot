@@ -26,7 +26,8 @@ const DISCARD_OBSERVED_STATES: [&str; 8] = [
     "not_found",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ManualReviewOutcome {
     Replayed,
     Discarded,
@@ -35,20 +36,6 @@ pub enum ManualReviewOutcome {
     InvalidIrisState,
     NotManualReview,
     NotFound,
-}
-
-impl ManualReviewOutcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Replayed => "replayed",
-            Self::Discarded => "discarded",
-            Self::CutoffExpired => "cutoff_expired",
-            Self::InvalidOperatorMetadata => "invalid_operator_metadata",
-            Self::InvalidIrisState => "invalid_iris_state",
-            Self::NotManualReview => "not_manual_review",
-            Self::NotFound => "not_found",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

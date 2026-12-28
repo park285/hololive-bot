@@ -151,9 +151,9 @@ impl Shared {
         tracing::info!(
             post_id = post.id,
             poster_id,
-            status = decision.status.as_str(),
+            status = decision.status.into_str(),
             schedule_info = decision.answer.map_or(0.0, |answer| answer.schedule_info),
-            kind = post.kind.map_or("", PostKind::as_str),
+            kind = post.kind.map_or("", |value| value.into_str()),
             reason = decision.reason,
             "Schedule poster post judged"
         );

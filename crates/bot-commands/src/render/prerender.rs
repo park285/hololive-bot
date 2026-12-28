@@ -196,8 +196,8 @@ impl<Src: Sources> Prerenderer<Src> {
             tracing::info!(
                 calendar_warmed,
                 schedule_warmed,
-                calendar_mode = calendar_mode.as_str(),
-                schedule_mode = schedule_mode.as_str(),
+                calendar_mode = calendar_mode.into_str(),
+                schedule_mode = schedule_mode.into_str(),
                 duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 "Card prerender cycle completed"
             );

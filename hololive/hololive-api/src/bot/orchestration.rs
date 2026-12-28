@@ -273,7 +273,6 @@ fn init_renderers(
     let fonts = Arc::new(FontSet::load().map_err(OrchestrationError::CalendarRenderer)?);
     let calendar = Calendar::with_fonts_and_executor(
         CalendarConfig {
-            store: Some(deps.cache.as_ref().clone()),
             strings: Some(Arc::clone(&deps.message_strings)),
             photos: photos.clone(),
             metrics: Arc::clone(render_metrics),
@@ -283,7 +282,6 @@ fn init_renderers(
     );
     let schedule = Schedule::with_fonts_and_executor(
         ScheduleConfig {
-            store: Some(deps.cache.as_ref().clone()),
             photos,
             metrics: Arc::clone(render_metrics),
         },

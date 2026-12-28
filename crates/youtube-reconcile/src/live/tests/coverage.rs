@@ -22,7 +22,7 @@ fn coverage(channels: &[&str], statuses: &[&str]) -> GlobalChannelCoverageV1 {
 fn expected(channels: &[&str], statuses: &[&str], channel: &str, status: LiveStatus) -> bool {
     !channel.is_empty()
         && channels.contains(&channel)
-        && (statuses.is_empty() || statuses.contains(&status.label()))
+        && (statuses.is_empty() || statuses.contains(&status.into_str()))
 }
 
 fn assert_table(channels: &[&str], statuses: &[&str]) {

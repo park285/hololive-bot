@@ -72,7 +72,7 @@ fn failure(fail: &Fail) -> CollectError {
         .expect("code");
     let class = FailureClass::ALL
         .into_iter()
-        .find(|class| class.as_str() == fail.class)
+        .find(|class| class.into_str() == fail.class)
         .expect("class");
     CollectError::new(code, class, "fake helper failure")
 }
@@ -225,7 +225,11 @@ fn check_result(name: &str, prior: &str, want: &Recorded, result: &CollectResult
         .map(|index| mask(result.output().cursor(index).unwrap_or_default(), prior))
         .collect();
     assert_eq!(Some(&cursors), want.cursors.as_ref(), "{name}");
-    assert_eq!(Some(result.kind().as_str()), want.kind.as_deref(), "{name}");
+    assert_eq!(
+        Some(result.kind().into_str()),
+        want.kind.as_deref(),
+        "{name}"
+    );
     let partial = result.partial_failure();
     let failed = partial.map(|failure| {
         failure
@@ -239,7 +243,7 @@ fn check_result(name: &str, prior: &str, want: &Recorded, result: &CollectResult
         let cause = failure.cause();
         (
             cause.code().as_str().to_owned(),
-            cause.class().as_str().to_owned(),
+            cause.class().into_str().to_owned(),
         )
     });
     let want_cause = want
@@ -252,7 +256,7 @@ fn check_result(name: &str, prior: &str, want: &Recorded, result: &CollectResult
 fn check_error(name: &str, want: Option<&Failure>, error: &CollectError) {
     let want = want.unwrap_or_else(|| panic!("{name}: unexpected error {error}"));
     assert_eq!(error.code().as_str(), want.code, "{name}");
-    assert_eq!(error.class().as_str(), want.class, "{name}");
+    assert_eq!(error.class().into_str(), want.class, "{name}");
     let text = error.to_string();
     let head = text.split(": ").next().unwrap_or_default();
     assert!(

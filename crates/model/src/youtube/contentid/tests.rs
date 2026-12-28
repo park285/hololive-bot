@@ -218,13 +218,13 @@ fn delivery_keys_match_the_go_canonicalization_vectors() {
 #[test]
 fn kinds_order_like_their_labels() {
     let mut by_label = OutboxKind::ALL.to_vec();
-    by_label.sort_by_key(|kind| kind.label());
+    by_label.sort_by_key(OutboxKind::into_str);
     let mut by_kind = OutboxKind::ALL.to_vec();
     by_kind.sort();
     assert_eq!(by_kind, by_label);
     assert!(
         OutboxKind::ALL
             .iter()
-            .all(|kind| kind.label().parse::<OutboxKind>() == Ok(*kind))
+            .all(|kind| kind.into_str().parse::<OutboxKind>() == Ok(*kind))
     );
 }

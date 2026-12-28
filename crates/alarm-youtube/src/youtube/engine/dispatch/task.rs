@@ -76,7 +76,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                     .prepared_failure(&members, RETRY_NOW, REASON_FORMAT)
                     .await
                 {
-                    rows_event!(warn, self.meta, Rows::claimed(&members, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = members.len(), %error, "Failed to format grouped delivery");
+                    rows_event!(warn, self.meta, Rows::claimed(&members, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = members.len(), %error, "Failed to format grouped delivery");
                     self.record_failure(&members, Mode::Grouped, "format message");
                 }
             }
@@ -155,7 +155,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             if outcome != ApplyOutcome::Applied || error.is_some() {
                 tracing::warn!(
                     delivery_id = row.id,
-                    outcome = outcome.label(),
+                    outcome = outcome.into_str(),
                     error = error.as_deref(),
                     "Failed to defer incomplete frozen request"
                 );
@@ -208,7 +208,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(delivery_id = row.id, outbox_id = claimed.outboxes[0].id, room_id = %identifier_token(&row.room_id), error, "Failed to build per-room delivery request");
             }
             Mode::Grouped => {
-                rows_event!(warn, self.meta, Rows::claimed(claimed, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), error, "Failed to build grouped delivery request");
+                rows_event!(warn, self.meta, Rows::claimed(claimed, None); channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = claimed.len(), error, "Failed to build grouped delivery request");
             }
         }
         self.record_failure(claimed, mode, AuditReason::DedupeKey.label());
@@ -314,9 +314,9 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
         rows_event!(
             error, self.meta, unit.rows;
             operation,
-            outcome = outcome.label(),
+            outcome = outcome.into_str(),
             delivery_count = count,
-            send_state = unit.send_state.label(),
+            send_state = unit.send_state.into_str(),
             error = error.as_ref().map(tracing::field::display),
             "YouTube delivery lifecycle transition was not confirmed"
         );

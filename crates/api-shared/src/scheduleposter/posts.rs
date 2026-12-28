@@ -115,14 +115,14 @@ impl<'a> ChangeRecord<'a> {
     fn new(change: &'a Change) -> Self {
         Self {
             item: change.item,
-            kind: change.kind.as_str(),
+            kind: change.kind.into_str(),
             reason: &change.reason,
             slot: change.slot,
             target_post_id: change.target_post_id,
             target_item: change.target_item,
             day: change.day.map(iso_date),
             start_time: change.start.as_deref(),
-            status: change.status.map_or("", RowStatus::as_str),
+            status: change.status.map_or("", |value| value.into_str()),
             source_text: &change.text,
             title_ko: &change.title_ko,
             with_ko: &change.with_ko,
@@ -358,7 +358,7 @@ async fn set_post_state(
     let Some(review) = review else {
         return Err(Error::NotFound);
     };
-    if review != ReviewStatus::Confirmed.as_str() {
+    if review != ReviewStatus::Confirmed.into_str() {
         return Err(Error::InvalidState);
     }
     if status.is_none() {
@@ -415,9 +415,9 @@ async fn mark_matched(
                 &post.id,
                 &schedule.poster_id,
                 &schedule.extracted_at,
-                &result.status.as_str(),
+                &result.status.into_str(),
                 &result.reason,
-                &post.status.as_str(),
+                &post.status.into_str(),
                 &read_poster,
                 &read_rows_at,
                 &post.body,
@@ -596,8 +596,8 @@ impl Store {
             reason = "schedule_info is stored in a real column"
         )]
         let info = decision.answer.map(|answer| answer.schedule_info as f32);
-        let kind = decision.answer.map(|answer| answer.kind.as_str());
-        let status = decision.status.as_str();
+        let kind = decision.answer.map(|answer| answer.kind.into_str());
+        let status = decision.status.into_str();
         let affected = self
             .lease()
             .await?

@@ -22,7 +22,6 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, TlsCertificates};
 
 pub use dual_window::{DualSlidingWindow, DualWindowDecision, DualWindowRequest};
-pub use kv::Refresh;
 pub use queue::Queue;
 pub use signal::{Channel, Signal, Signaler, YOUTUBE_DELIVERY};
 pub use window::SlidingWindow;

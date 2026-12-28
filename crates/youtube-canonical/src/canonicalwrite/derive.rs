@@ -44,6 +44,6 @@ pub(super) fn alarm_states(tracking: &[Tracking]) -> Vec<AlarmState> {
             })
         })
         .collect();
-    states.sort_by(|a, b| (a.kind.label(), &a.post_id).cmp(&(b.kind.label(), &b.post_id)));
+    states.sort_by(|a, b| (a.kind.into_str(), &a.post_id).cmp(&(b.kind.into_str(), &b.post_id)));
     states
 }

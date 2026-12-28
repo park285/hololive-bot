@@ -4,19 +4,11 @@ use hololive_shared::failure::Failure;
 
 use super::RuntimeConfig;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 enum Network {
     Tcp,
     Udp,
-}
-
-impl Network {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tcp => "tcp",
-            Self::Udp => "udp",
-        }
-    }
 }
 
 struct Endpoint<'a> {
@@ -132,7 +124,7 @@ fn check_overlap(left: &Endpoint<'_>, right: &Endpoint<'_>) -> Result<(), Failur
         };
         return Err(Failure::new(format!(
             "listener endpoint {}/{}:{} is shared by {} and {}",
-            left.network.as_str(),
+            left.network.into_str(),
             host,
             left.port,
             left.name,

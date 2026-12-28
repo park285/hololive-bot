@@ -31,7 +31,21 @@ pub enum CollectionErrorCode {
     TargetRosterTooLarge,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum FailureClass {
     Canceled,
@@ -205,36 +219,6 @@ impl FailureClass {
         Self::Timeout,
         Self::Transient,
     ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Canceled => "CANCELED",
-            Self::Configuration => "CONFIGURATION",
-            Self::Cooldown => "COOLDOWN",
-            Self::DataContract => "DATA_CONTRACT",
-            Self::Internal => "INTERNAL",
-            Self::Protocol => "PROTOCOL",
-            Self::ResourceLimit => "RESOURCE_LIMIT",
-            Self::Superseded => "SUPERSEDED",
-            Self::Timeout => "TIMEOUT",
-            Self::Transient => "TRANSIENT",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown collection failure class")]
-pub struct ParseFailureClassError;
-
-impl FromStr for FailureClass {
-    type Err = ParseFailureClassError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|class| class.as_str() == value)
-            .ok_or(ParseFailureClassError)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

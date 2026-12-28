@@ -3,7 +3,8 @@ use std::fmt;
 use super::super::streams::Status;
 use super::super::{Error, Org, Stream, official};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Operation {
     LiveStreams,
     UpcomingStreams,
@@ -14,13 +15,6 @@ impl Operation {
         match status {
             Status::Live => Self::LiveStreams,
             Status::Upcoming { .. } => Self::UpcomingStreams,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::LiveStreams => "live_streams",
-            Self::UpcomingStreams => "upcoming_streams",
         }
     }
 }
@@ -88,7 +82,7 @@ impl fmt::Display for StreamsError {
                 write!(
                     f,
                     "holodex {} partial result: failed orgs [{}]",
-                    operation.label(),
+                    operation.into_str(),
                     orgs.join(" ")
                 )
             }
@@ -96,11 +90,11 @@ impl fmt::Display for StreamsError {
                 operation,
                 fallback: None,
                 ..
-            } => write!(f, "holodex {} primary failed", operation.label()),
+            } => write!(f, "holodex {} primary failed", operation.into_str()),
             Self::Failed { operation, .. } => write!(
                 f,
                 "holodex {} primary failed; official schedule fallback failed",
-                operation.label()
+                operation.into_str()
             ),
         }
     }

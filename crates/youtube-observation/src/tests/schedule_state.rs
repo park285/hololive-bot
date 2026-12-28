@@ -415,7 +415,7 @@ async fn schedule_reports_conflict_with_concurrent_live_insertion() {
         );
         let want = (
             Some(session.video_id.clone()),
-            format!("{}|new live title|observed|t|t|t|t", status.label()),
+            format!("{}|new live title|observed|t|t|t|t", status.into_str()),
             0,
         );
         assert_eq!(outcome, want);

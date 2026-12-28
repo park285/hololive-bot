@@ -114,7 +114,7 @@ impl Fixture {
         let age = i64::try_from(age.as_millis()).expect("age");
         let lease = self.admin().acquire().await.expect("lease");
         lease
-            .query_one(&OUTBOX, &[&kind.label(), &content_id, &age])
+            .query_one(&OUTBOX, &[&kind.into_str(), &content_id, &age])
             .await
             .expect("outbox")
             .get(0)

@@ -127,7 +127,7 @@ struct EntryView<'a> {
 impl<'a> From<&'a CalendarEntry> for EntryView<'a> {
     fn from(entry: &'a CalendarEntry) -> Self {
         Self {
-            kind: entry.kind.label(),
+            kind: entry.kind.into_str(),
             member: MemberView::from(&entry.member),
             day: entry.day,
             ordinal: entry.ordinal,

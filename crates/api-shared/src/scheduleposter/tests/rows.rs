@@ -112,7 +112,7 @@ async fn invalid_rows_and_day_shifts_fail_before_writing() {
         Err(Error::Invalid(_))
     ));
     assert_eq!(
-        fx.store.get(101).await.expect("get").rows_status.as_str(),
+        fx.store.get(101).await.expect("get").rows_status.into_str(),
         "pending"
     );
     assert!(
@@ -129,7 +129,7 @@ async fn invalid_rows_and_day_shifts_fail_before_writing() {
     );
     let poster = fx.store.get(101).await.expect("get");
     assert_eq!(
-        (poster.rows_status.as_str(), poster.rows_error.as_str()),
+        (poster.rows_status.into_str(), poster.rows_error.as_str()),
         ("failed", "unreadable")
     );
 }

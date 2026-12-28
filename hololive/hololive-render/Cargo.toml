@@ -11,9 +11,11 @@ test-support = []
 
 [dependencies]
 cache.workspace = true
+icu_properties.workspace = true
 image-webp.workspace = true
 png.workspace = true
 skrifa.workspace = true
+strum.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true
 zune-jpeg.workspace = true

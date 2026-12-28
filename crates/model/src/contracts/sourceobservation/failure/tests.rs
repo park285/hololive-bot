@@ -9,7 +9,7 @@ use super::{
 fn pairs(tuples: &[super::FailureTuple]) -> Vec<(&'static str, &'static str)> {
     tuples
         .iter()
-        .map(|tuple| (tuple.code.as_str(), tuple.class.as_str()))
+        .map(|tuple| (tuple.code.as_str(), tuple.class.into_str()))
         .collect()
 }
 
@@ -82,11 +82,11 @@ fn codes_round_trip_through_their_persisted_names() {
 #[test]
 fn classes_round_trip_through_their_persisted_names() {
     for class in FailureClass::ALL {
-        assert_eq!(class.as_str().parse::<FailureClass>(), Ok(class));
-        assert_eq!(json(class).as_deref(), Some(class.as_str()));
+        assert_eq!(class.into_str().parse::<FailureClass>(), Ok(class));
+        assert_eq!(json(class).as_deref(), Some(class.into_str()));
     }
     assert!(sorted(
-        FailureClass::ALL.map(|class| class.as_str().to_owned())
+        FailureClass::ALL.map(|class| class.into_str().to_owned())
     ));
     assert!("not_a_real_class".parse::<FailureClass>().is_err());
 }
@@ -95,7 +95,7 @@ fn classes_round_trip_through_their_persisted_names() {
 fn durable_tuples_are_sorted_by_persisted_names() {
     let keys = DEFER_FAILURE_TUPLES
         .iter()
-        .map(|tuple| format!("{}\0{}", tuple.code.as_str(), tuple.class.as_str()));
+        .map(|tuple| format!("{}\0{}", tuple.code.as_str(), tuple.class.into_str()));
     assert!(sorted(keys));
 }
 

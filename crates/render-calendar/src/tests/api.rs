@@ -15,7 +15,7 @@ use hololive_render::decode::{Format, decode};
 
 #[test]
 fn themes_keep_their_stored_names_and_pool_order() {
-    let names: Vec<&str> = Theme::POOL.iter().map(|t| t.as_str()).collect();
+    let names: Vec<&str> = Theme::POOL.iter().map(Theme::into_str).collect();
     assert_eq!(
         names,
         [
@@ -32,9 +32,9 @@ fn themes_keep_their_stored_names_and_pool_order() {
 
 #[test]
 fn page_kinds_keep_their_stored_names() {
-    assert_eq!(PageKind::Empty.as_str(), "empty");
-    assert_eq!(PageKind::Birthday.as_str(), "birthday");
-    assert_eq!(PageKind::Anniversary.as_str(), "anniversary");
+    assert_eq!(PageKind::Empty.into_str(), "empty");
+    assert_eq!(PageKind::Birthday.into_str(), "birthday");
+    assert_eq!(PageKind::Anniversary.into_str(), "anniversary");
 }
 
 fn entry(day: i32, kind: Kind) -> Entry {

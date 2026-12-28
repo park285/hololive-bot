@@ -17,6 +17,7 @@ hololive-process.workspace = true
 hololive-shared.workspace = true
 iris-client.workspace = true
 sqlitedb.workspace = true
+strum.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true

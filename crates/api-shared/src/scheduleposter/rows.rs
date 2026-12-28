@@ -164,7 +164,7 @@ pub(super) fn encode_rows(rows: &[Row]) -> Result<serde_json::Value, Error> {
             end_time: &row.end,
             tz: &row.tz,
             source_zone: &row.source_zone,
-            status: row.status.as_str(),
+            status: row.status.into_str(),
             source_text: &row.source_text,
             badges: &row.badges,
             title_ko: &row.title_ko,

@@ -1,9 +1,5 @@
-use std::fmt;
-use std::str::FromStr;
-
 use hololive_shared::rfc3339::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
-use thiserror::Error;
 
 use super::alarm::AlarmKind;
 
@@ -11,8 +7,22 @@ use super::alarm::AlarmKind;
 mod tests;
 
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    strum::EnumString,
+    strum::Display,
+    strum::IntoStaticStr,
 )]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OutboxKind {
     CommunityPost,
@@ -30,42 +40,12 @@ impl OutboxKind {
         Self::NewVideo,
     ];
 
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::CommunityPost => "COMMUNITY_POST",
-            Self::LiveStream => "LIVE_STREAM",
-            Self::NewShort => "NEW_SHORT",
-            Self::NewVideo => "NEW_VIDEO",
-        }
-    }
-
     pub const fn alarm_kind(self) -> AlarmKind {
         match self {
             Self::NewVideo | Self::LiveStream => AlarmKind::Live,
             Self::NewShort => AlarmKind::Shorts,
             Self::CommunityPost => AlarmKind::Community,
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown youtube outbox kind")]
-pub struct ParseOutboxKindError;
-
-impl FromStr for OutboxKind {
-    type Err = ParseOutboxKindError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.label() == label)
-            .ok_or(ParseOutboxKindError)
-    }
-}
-
-impl fmt::Display for OutboxKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.label())
     }
 }
 

@@ -26,8 +26,8 @@ fn path_targets_reject_empty_nested_and_foreign_paths() {
 fn alarm_kinds_travel_as_their_database_labels() {
     for kind in AlarmKind::ALL {
         let wire = serde_json::to_string(&kind).expect("encode kind");
-        assert_eq!(wire, format!("\"{}\"", kind.label()));
-        assert_eq!(kind.label().parse::<AlarmKind>(), Ok(kind));
+        assert_eq!(wire, format!("\"{}\"", kind.into_str()));
+        assert_eq!(kind.into_str().parse::<AlarmKind>(), Ok(kind));
     }
     assert!("live".parse::<AlarmKind>().is_err());
 }

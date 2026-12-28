@@ -54,8 +54,8 @@ async fn route_failures_retries_or_dead_letters_and_releases_only_dead_letter_ke
         .await
         .expect("route");
     assert_eq!(released, [CLAIM_KEY]);
-    assert_eq!(fixture.status(a.claim.id).await, Status::Retry.label());
-    assert_eq!(fixture.status(b.claim.id).await, Status::Dlq.label());
+    assert_eq!(fixture.status(a.claim.id).await, Status::Retry.into_str());
+    assert_eq!(fixture.status(b.claim.id).await, Status::Dlq.into_str());
     let rows = fixture
         .rows(
             "SELECT attempt_count, last_error_code, next_attempt_at > now() + interval '30 seconds'
@@ -94,7 +94,7 @@ async fn route_failures_by_a_foreign_worker_misses_and_releases_nothing() {
     assert_eq!(miss.release.len(), 0);
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Leased.label()
+        Status::Leased.into_str()
     );
 }
 
@@ -125,7 +125,7 @@ async fn release_and_terminal_transitions_apply_only_to_the_owner() {
         drained.leased[1].delivery.claim,
     );
     worker.release_leased(&[a]).await.expect("release");
-    assert_eq!(fixture.status(a.id).await, Status::Retry.label());
+    assert_eq!(fixture.status(a.id).await, Status::Retry.into_str());
     let terminal = Terminal {
         claim: b,
         error: StoredError::new("manual", "stop"),
@@ -137,7 +137,7 @@ async fn release_and_terminal_transitions_apply_only_to_the_owner() {
         .await;
     assert!(foreign.is_err());
     worker.quarantine(&[terminal]).await.expect("quarantine");
-    assert_eq!(fixture.status(b.id).await, Status::Quarantined.label());
+    assert_eq!(fixture.status(b.id).await, Status::Quarantined.into_str());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -164,10 +164,10 @@ async fn expired_leases_are_recovered_for_retry() {
             .expect("recover"),
         1
     );
-    assert_eq!(fixture.status(expired).await, Status::Retry.label());
+    assert_eq!(fixture.status(expired).await, Status::Retry.into_str());
     assert_eq!(
         fixture.status(drained.leased[1].delivery.claim.id).await,
-        Status::Leased.label()
+        Status::Leased.into_str()
     );
 }
 
@@ -214,7 +214,7 @@ async fn stale_sending_is_quarantined() {
     );
     assert_eq!(
         fixture.status(claimed[0].id).await,
-        Status::Quarantined.label()
+        Status::Quarantined.into_str()
     );
 }
 
@@ -258,11 +258,11 @@ async fn quarantine_stale_sending_quarantines_entire_multi_member_unit() {
     );
     assert_eq!(
         fixture.status(claimed[0].id).await,
-        Status::Quarantined.label()
+        Status::Quarantined.into_str()
     );
     assert_eq!(
         fixture.status(claimed[1].id).await,
-        Status::Quarantined.label()
+        Status::Quarantined.into_str()
     );
 }
 
@@ -294,7 +294,10 @@ async fn reissue_moves_sending_back_to_retry_under_the_next_request_id() {
         .reissue_request(leased.delivery.unit.id, &request, &[reissue])
         .await
         .expect("reissue");
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Retry.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Retry.into_str()
+    );
     let units = fixture
         .rows(
             "SELECT client_request_id, request_generation FROM alarm_dispatch_send_units",
@@ -355,11 +358,11 @@ async fn route_sending_failures_settles_owned_deliveries_and_misses_released_one
     assert_eq!(released, [CLAIM_KEY]);
     assert_eq!(
         fixture.status(a.delivery.claim.id).await,
-        Status::Retry.label()
+        Status::Retry.into_str()
     );
     assert_eq!(
         fixture.status(b.delivery.claim.id).await,
-        Status::Dlq.label()
+        Status::Dlq.into_str()
     );
     worker
         .release_leased(&[c.delivery.claim])
@@ -375,7 +378,7 @@ async fn route_sending_failures_settles_owned_deliveries_and_misses_released_one
     );
     assert_eq!(
         fixture.status(c.delivery.claim.id).await,
-        Status::Retry.label()
+        Status::Retry.into_str()
     );
 }
 
@@ -402,7 +405,7 @@ async fn requeue_pre_send_returns_a_lease_to_retry_for_its_owner_only() {
     worker.requeue_pre_send(&[requeue]).await.expect("requeue");
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Retry.label()
+        Status::Retry.into_str()
     );
     let rows = fixture
         .rows(
@@ -443,11 +446,11 @@ async fn terminal_dlq_is_all_or_nothing_when_any_member_fails_fence() {
     assert!(matches!(error, Error::Fence(_)), "{error}");
     assert_eq!(
         fixture.status(drained.leased[0].delivery.claim.id).await,
-        Status::Leased.label()
+        Status::Leased.into_str()
     );
     assert_eq!(
         fixture.status(drained.leased[1].delivery.claim.id).await,
-        Status::Leased.label()
+        Status::Leased.into_str()
     );
 }
 
@@ -470,7 +473,7 @@ async fn release_leased_rejects_duplicate_delivery_ids_without_updating() {
         ),
         "{error}"
     );
-    assert_eq!(fixture.status(valid.id).await, Status::Leased.label());
+    assert_eq!(fixture.status(valid.id).await, Status::Leased.into_str());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -517,8 +520,8 @@ async fn settlements_use_the_reserved_connection_while_ordinary_capacity_is_held
     drop(held);
     assert_eq!(
         fixture.status(sent.delivery.claim.id).await,
-        Status::Sent.label()
+        Status::Sent.into_str()
     );
-    assert_eq!(fixture.status(routed.id).await, Status::Dlq.label());
-    assert_eq!(fixture.status(released.id).await, Status::Retry.label());
+    assert_eq!(fixture.status(routed.id).await, Status::Dlq.into_str());
+    assert_eq!(fixture.status(released.id).await, Status::Retry.into_str());
 }

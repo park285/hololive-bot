@@ -40,7 +40,7 @@ async fn tick(pool: &Pool, publisher: &Publisher) {
 async fn finalize(pool: &Pool, publisher: &Publisher, consumed: Vec<GradeRegion>) {
     for region in consumed {
         if let Err(error) = decide(pool, region).await {
-            tracing::error!(region = region.code(), %error, "event grade decision failed");
+            tracing::error!(region = region.into_str(), %error, "event grade decision failed");
         }
     }
     report(publish(pool, publisher).await);
@@ -60,13 +60,13 @@ async fn consume_region(pool: &Pool, region: GradeRegion) -> bool {
     let consumed = match consume(pool, region, BATCH).await {
         Ok(consumed) => consumed,
         Err(error) => {
-            tracing::error!(region = region.code(), %error, "event grade consumption stopped");
+            tracing::error!(region = region.into_str(), %error, "event grade consumption stopped");
             return false;
         }
     };
     if consumed.rejected > 0 {
         tracing::warn!(
-            region = region.code(),
+            region = region.into_str(),
             count = consumed.rejected,
             "event grade observations rejected"
         );
@@ -74,6 +74,6 @@ async fn consume_region(pool: &Pool, region: GradeRegion) -> bool {
     let Some(stop) = consumed.stopped else {
         return true;
     };
-    tracing::error!(region = region.code(), error = %stop, "event grade consumption stopped");
+    tracing::error!(region = region.into_str(), error = %stop, "event grade consumption stopped");
     false
 }

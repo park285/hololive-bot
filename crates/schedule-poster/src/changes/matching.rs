@@ -396,7 +396,7 @@ fn log_matched(case: &Case<'_>, recorded: bool, changes: &[Change], report: Repo
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
     for change in changes {
-        *kinds.entry(change.kind.as_str()).or_default() += 1;
+        *kinds.entry(change.kind.into_str()).or_default() += 1;
         if !change.reason.is_empty() {
             *reasons.entry(change.reason.as_str()).or_default() += 1;
         }

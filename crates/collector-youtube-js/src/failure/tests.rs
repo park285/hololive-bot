@@ -85,7 +85,7 @@ fn check_tuple(code: &str, fixture: &FixtureTuple, statuses: &BTreeSet<u16>) {
     }
     let default = json!({"kind": "default"});
     let failure = helper_status_error(fixture.statuses[0], &body(code, &fixture.class, &default));
-    assert_eq!(failure.error.class().as_str(), fixture.class, "{code}");
+    assert_eq!(failure.error.class().into_str(), fixture.class, "{code}");
     assert_eq!(failure.lookups, Some(0), "{code}");
 }
 

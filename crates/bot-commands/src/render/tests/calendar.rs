@@ -1,44 +1,25 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_render_calendar::{Page, PageKind, RenderError, Theme};
 use hololive_store::member::CalendarEntry;
-use hololive_valkey::Valkey;
-use hololive_valkey::testvalkey;
 
 use super::support::{
     FakeCalendar, Hold, PhotoServer, Reply, Rig, Route, always, birthday, entry, member, png,
-    unique_year,
 };
-use crate::render::calendar::{
-    Calendar, CalendarConfig, CalendarError, CalendarKey, CalendarMonth, RENDER_REVISION,
-};
+use crate::render::calendar::{Calendar, CalendarConfig, CalendarError, CalendarMonth};
 use crate::render::draw::CalendarDraw;
-use crate::render::metrics::{CacheName, Lookup, Path, Tier};
-use crate::render::record;
-use crate::render::shared::SharedCache;
+use crate::render::metrics::{CacheName, Lookup, Path};
 
 const THEME: Theme = Theme::PrismDaylight;
 
-fn month() -> CalendarMonth {
+const fn month() -> CalendarMonth {
     CalendarMonth {
-        year: unique_year(),
+        year: 2026,
         month: 6,
     }
-}
-
-async fn stored(
-    rig: &Rig,
-    month: CalendarMonth,
-    theme: Theme,
-    entries: &[CalendarEntry],
-) -> Option<Vec<u8>> {
-    let key = CalendarKey::new(month, PageKind::Birthday, theme, entries).album_key();
-    let store = rig.store.as_ref().expect("store");
-    store.get_bytes(&key).await.expect("valkey get")
 }
 
 #[tokio::test]
@@ -107,46 +88,9 @@ async fn changed_entries_render_again() {
 }
 
 #[tokio::test]
-async fn the_shared_cache_serves_other_renderers_until_the_month_changes() {
-    let server = PhotoServer::start(always(Reply::Png)).await;
-    let rig = Rig::shared(server.photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let month = month();
-    let a = birthday("페코라", server.url("/a=s88-c"));
-    let b = birthday("미코", server.url("/b=s88-c"));
-    let first = rig
-        .calendar(fake.clone())
-        .render_with_theme(month, THEME, &a)
-        .await
-        .expect("a");
-    let again = rig
-        .calendar(fake.clone())
-        .render_with_theme(month, THEME, &a)
-        .await
-        .expect("a again");
-    assert_eq!(again, first);
-    assert_eq!((server.traffic.requests(), fake.calls()), (1, 1));
-
-    rig.calendar(fake.clone())
-        .render_with_theme(month, THEME, &b)
-        .await
-        .expect("b");
-    rig.calendar(fake.clone())
-        .render_with_theme(month, THEME, &a)
-        .await
-        .expect("a replaced");
-    assert_eq!(fake.calls(), 3);
-    rig.calendar(fake.clone())
-        .render_with_theme(month, THEME, &a)
-        .await
-        .expect("a shared");
-    assert_eq!(fake.calls(), 3);
-}
-
-#[tokio::test]
 async fn a_globally_truncated_month_is_never_cached() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -165,14 +109,13 @@ async fn a_globally_truncated_month_is_never_cached() {
             .expect("render");
     }
     assert_eq!((server.traffic.requests(), fake.calls()), (24, 2));
-    assert!(stored(&rig, month, THEME, &entries).await.is_none());
 }
 
 #[tokio::test]
-async fn an_ordinary_photo_failure_is_cached_in_memory_only() {
+async fn a_month_missing_a_photo_is_served_again_without_a_redraw() {
     let server =
         PhotoServer::start(always(Reply::Body("text/plain", b"not an image".to_vec()))).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -185,18 +128,12 @@ async fn an_ordinary_photo_failure_is_cached_in_memory_only() {
     }
     assert_eq!((server.traffic.requests(), fake.calls()), (1, 1));
     assert_eq!(fake.photo_seen(), [false]);
-    assert!(stored(&rig, month, THEME, &entries).await.is_none());
-    rig.calendar(fake.clone())
-        .render_with_theme(month, THEME, &entries)
-        .await
-        .expect("other");
-    assert_eq!(fake.calls(), 2);
 }
 
 #[tokio::test]
-async fn a_blocked_photo_url_is_never_requested_or_shared() {
+async fn a_blocked_photo_url_is_never_requested() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let month = month();
     let entries = birthday("페코라", "http://127.0.0.1/avatar=s88-c".to_owned());
@@ -207,14 +144,13 @@ async fn a_blocked_photo_url_is_never_requested_or_shared() {
     assert_eq!(pages.expect("render").len(), 1);
     assert_eq!(server.traffic.requests(), 0);
     assert_eq!(fake.photo_seen(), [false]);
-    assert!(stored(&rig, month, THEME, &entries).await.is_none());
 }
 
 #[tokio::test]
-async fn a_render_started_before_a_generation_bump_never_overwrites_the_newer_month() {
+async fn a_render_started_before_a_generation_bump_is_not_cached() {
     let hold = Hold::new("/v1");
     let server = PhotoServer::start_with(always(Reply::Png), Some(hold.clone())).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -237,14 +173,13 @@ async fn a_render_started_before_a_generation_bump_never_overwrites_the_newer_mo
     hold.release();
     assert_eq!(old.await.expect("join").expect("v1").len(), 1);
 
-    let record = stored(&rig, month, THEME, &v2).await.expect("stored v2");
-    let v2_hash = CalendarKey::new(month, PageKind::Birthday, THEME, &v2).record_hash();
-    assert_eq!(record[..32], v2_hash);
-    calendar
-        .render_with_theme(month, THEME, &v1)
-        .await
-        .expect("v1 again");
-    assert_eq!(fake.calls(), 3);
+    for (entries, draws) in [(&v2, 2), (&v1, 3)] {
+        calendar
+            .render_with_theme(month, THEME, entries)
+            .await
+            .expect("again");
+        assert_eq!(fake.calls(), draws);
+    }
     assert_eq!(rig.metrics.stale_skips(CacheName::Calendar), 1);
 }
 
@@ -349,8 +284,8 @@ async fn an_invalid_month_is_rejected() {
 }
 
 #[tokio::test]
-async fn prewarm_fills_every_theme_once_and_survives_a_restart() {
-    let rig = Rig::shared(super::support::photos()).await;
+async fn prewarm_fills_every_theme_once() {
+    let rig = Rig::new(super::support::photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -359,124 +294,11 @@ async fn prewarm_fills_every_theme_once_and_survives_a_restart() {
         calendar.prewarm(month, &entries).await.expect("prewarm"),
         Theme::POOL.len()
     );
-    for theme in Theme::POOL {
-        assert!(
-            stored(&rig, month, theme, &entries).await.is_some(),
-            "{theme:?}"
-        );
-    }
     assert_eq!(calendar.prewarm(month, &entries).await.expect("again"), 0);
-    let cold = rig.calendar(fake.clone());
-    assert_eq!(cold.prewarm(month, &entries).await.expect("cold"), 0);
     for _ in 0..Theme::POOL.len() + 2 {
-        assert_eq!(cold.render(month, &entries).await.expect("render").len(), 1);
+        let pages = calendar.render(month, &entries).await.expect("render");
+        assert_eq!(pages.len(), 1);
     }
-    assert_eq!(fake.calls(), Theme::POOL.len());
-}
-
-#[tokio::test]
-async fn prewarm_confirms_shared_albums_without_loading_them_into_memory() {
-    let rig = Rig::shared(super::support::photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let month = month();
-    let entries = birthday("테스트", String::new());
-    rig.calendar(fake.clone())
-        .prewarm(month, &entries)
-        .await
-        .expect("prewarm");
-    let cold = rig.calendar(fake.clone());
-    assert_eq!(cold.prewarm(month, &entries).await.expect("cold"), 0);
-    assert_eq!(cold.cache_size(), (0, 0));
-    let shared_hits = rig.metrics.lookups((
-        CacheName::Calendar,
-        Tier::Shared,
-        Path::Prewarm,
-        Lookup::Hit,
-    ));
-    assert_eq!(shared_hits, Theme::POOL.len() as u64);
-    assert_eq!(fake.calls(), Theme::POOL.len());
-}
-
-#[tokio::test]
-async fn prewarm_overwrites_an_album_of_the_previous_render_revision() {
-    let rig = Rig::shared(super::support::photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let month = month();
-    let entries = birthday("테스트", String::new());
-    let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries);
-    let previous = record::content_hash(RENDER_REVISION - 1, &key.entries_hash);
-    let stale = record::encode(&previous, &super::support::png16()).expect("stale record");
-    rig.store
-        .as_ref()
-        .expect("store")
-        .set_bytes(&key.album_key(), &stale, Duration::from_secs(600))
-        .await
-        .expect("plant a stale album");
-    let warmed = rig
-        .calendar(fake.clone())
-        .prewarm(month, &entries)
-        .await
-        .expect("prewarm");
-    assert_eq!(
-        (warmed, fake.calls()),
-        (Theme::POOL.len(), Theme::POOL.len())
-    );
-    let shared = stored(&rig, month, THEME, &entries)
-        .await
-        .expect("shared album");
-    assert!(record::open(shared, &key.record_hash()).is_some());
-}
-
-#[tokio::test]
-async fn prewarm_restores_shared_albums_that_memory_still_holds() {
-    let rig = Rig::shared(super::support::photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let calendar = rig.calendar(fake.clone());
-    let month = month();
-    let entries = birthday("테스트", String::new());
-    calendar.prewarm(month, &entries).await.expect("prewarm");
-    calendar.advance_all_generations();
-    let keys: Vec<String> = Theme::POOL
-        .into_iter()
-        .map(|theme| CalendarKey::new(month, PageKind::Birthday, theme, &entries).album_key())
-        .collect();
-    rig.store
-        .as_ref()
-        .expect("store")
-        .delete(&keys)
-        .await
-        .expect("lose shared albums");
-    assert_eq!(calendar.prewarm(month, &entries).await.expect("again"), 0);
-    for theme in Theme::POOL {
-        assert!(
-            stored(&rig, month, theme, &entries).await.is_some(),
-            "{theme:?}"
-        );
-    }
-    assert_eq!(fake.calls(), Theme::POOL.len());
-}
-
-#[tokio::test]
-async fn prewarm_replaces_a_shared_album_that_does_not_match_memory() {
-    let rig = Rig::shared(super::support::photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let calendar = rig.calendar(fake.clone());
-    let month = month();
-    let entries = birthday("테스트", String::new());
-    calendar.prewarm(month, &entries).await.expect("prewarm");
-    let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries);
-    let stale = record::encode(&[7; 32], &super::support::png16()).expect("stale record");
-    rig.store
-        .as_ref()
-        .expect("store")
-        .set_bytes(&key.album_key(), &stale, Duration::from_secs(600))
-        .await
-        .expect("plant a stale album");
-    assert_eq!(calendar.prewarm(month, &entries).await.expect("again"), 0);
-    let shared = stored(&rig, month, THEME, &entries)
-        .await
-        .expect("shared album");
-    assert!(record::open(shared, &key.record_hash()).is_some());
     assert_eq!(fake.calls(), Theme::POOL.len());
 }
 
@@ -489,12 +311,12 @@ fn photo_once_healthy(healthy: &AtomicBool) -> Reply {
 }
 
 #[tokio::test]
-async fn prewarm_shares_an_album_held_in_memory_only_once_its_photos_load() {
+async fn prewarm_redraws_a_month_held_without_its_photo_once_the_photo_loads() {
     let healthy = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&healthy);
     let route: Route = Arc::new(move |_: &str| photo_once_healthy(&flag));
     let server = PhotoServer::start(route).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -510,24 +332,18 @@ async fn prewarm_shares_an_album_held_in_memory_only_once_its_photos_load() {
         calendar.prewarm(month, &entries).await.expect("degraded"),
         0
     );
-    assert!(stored(&rig, month, THEME, &entries).await.is_none());
     healthy.store(true, Ordering::SeqCst);
     assert_eq!(
         calendar.prewarm(month, &entries).await.expect("healthy"),
         Theme::POOL.len()
     );
-    let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries);
-    let shared = stored(&rig, month, THEME, &entries)
-        .await
-        .expect("shared album");
-    assert!(record::open(shared, &key.record_hash()).is_some());
     assert_eq!(fake.calls(), 1 + Theme::POOL.len());
 }
 
 #[tokio::test]
 async fn prewarm_skips_a_month_whose_photo_fails() {
     let server = PhotoServer::start(always(Reply::Status(503))).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let month = month();
     let entries = birthday("실패", server.url("/fail-avatar=s88-c"));
@@ -539,13 +355,12 @@ async fn prewarm_skips_a_month_whose_photo_fails() {
         0
     );
     assert_eq!((server.traffic.requests(), fake.calls()), (1, 0));
-    assert!(stored(&rig, month, THEME, &entries).await.is_none());
 }
 
 #[tokio::test]
 async fn prewarm_and_a_request_share_their_renders() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
     let month = month();
@@ -560,9 +375,9 @@ async fn prewarm_and_a_request_share_their_renders() {
 }
 
 #[tokio::test]
-async fn lookups_are_counted_per_path_and_tier() {
+async fn lookups_are_counted_per_path() {
     let server = PhotoServer::start(always(Reply::Png)).await;
-    let rig = Rig::shared(server.photos()).await;
+    let rig = Rig::new(server.photos());
     let calendar = rig.calendar(Arc::new(FakeCalendar::default()));
     let month = month();
     let warm = birthday("달력웜", server.url("/cal-warm"));
@@ -584,90 +399,16 @@ async fn lookups_are_counted_per_path_and_tier() {
         .render_with_theme(month, THEME, &cold)
         .await
         .expect("cold");
-    let count = |tier, path, result| {
-        rig.metrics
-            .lookups((CacheName::Calendar, tier, path, result))
-    };
-    assert_eq!(
-        count(Tier::Memory, Path::Prewarm, Lookup::Miss),
-        pool as u64
-    );
-    assert_eq!(
-        count(Tier::Shared, Path::Prewarm, Lookup::Miss),
-        pool as u64
-    );
-    assert_eq!(count(Tier::Memory, Path::Prewarm, Lookup::Hit), pool as u64);
-    assert_eq!(count(Tier::Memory, Path::Request, Lookup::Hit), 1);
-    assert_eq!(count(Tier::Memory, Path::Request, Lookup::Miss), 1);
-    assert_eq!(count(Tier::Shared, Path::Request, Lookup::Miss), 1);
-}
-
-#[tokio::test]
-async fn a_shared_store_error_reads_as_a_miss() {
-    let rig = Rig::shared(super::support::photos()).await;
-    let fake = Arc::new(FakeCalendar::default());
-    let month = month();
-    let entries = birthday("페코라", String::new());
-    let key = CalendarKey::new(month, PageKind::Birthday, THEME, &entries).album_key();
-    let seeding = Valkey::connect(&testvalkey::config(6))
-        .await
-        .expect("seeding valkey");
-    let field = [("wrong".to_owned(), "type".to_owned())];
-    seeding
-        .hash_merge(&key, &field, Duration::from_secs(60))
-        .await
-        .expect("hash");
-    let pages = rig
-        .calendar(fake.clone())
-        .render_with_theme(month, THEME, &entries)
-        .await;
-    assert_eq!(pages.expect("render").len(), 1);
-    assert_eq!(fake.calls(), 1);
-}
-
-#[tokio::test]
-async fn concurrent_writers_of_one_month_never_serve_another_hash() {
-    let store = super::support::valkey().await;
-    let shared = Arc::new(SharedCache::new(
-        Some(store),
-        Duration::from_secs(60),
-        "test",
-    ));
-    let month = month();
-    let image = Bytes::from(super::support::png16());
-    let tasks: Vec<_> = ["페코라", "미코"]
-        .into_iter()
-        .map(|name| {
-            let key = CalendarKey::new(
-                month,
-                PageKind::Birthday,
-                THEME,
-                &birthday(name, String::new()),
-            );
-            let (shared, image) = (Arc::clone(&shared), image.clone());
-            tokio::spawn(async move { write_and_read(&shared, &key, &image).await })
-        })
-        .collect();
-    for task in tasks {
-        task.await.expect("join");
-    }
-}
-
-async fn write_and_read(shared: &SharedCache, key: &CalendarKey, image: &Bytes) {
-    let encoded = record::encode(&key.record_hash(), image).expect("record");
-    for _ in 0..40 {
-        shared.write(&key.album_key(), &encoded).await;
-        let read = shared.read(&key.album_key()).await;
-        if let Some(album) = read.and_then(|r| record::open(r, &key.record_hash())) {
-            assert_eq!(&album, image);
-        }
-    }
+    let count = |path, result| rig.metrics.lookups((CacheName::Calendar, path, result));
+    assert_eq!(count(Path::Prewarm, Lookup::Miss), pool as u64);
+    assert_eq!(count(Path::Prewarm, Lookup::Hit), pool as u64);
+    assert_eq!(count(Path::Request, Lookup::Hit), 1);
+    assert_eq!(count(Path::Request, Lookup::Miss), 1);
 }
 
 #[tokio::test]
 async fn the_real_renderer_draws_one_png_page() {
     let config = CalendarConfig {
-        store: None,
         strings: None,
         photos: super::support::photos(),
         metrics: Arc::default(),

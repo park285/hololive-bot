@@ -31,7 +31,8 @@ pub const YOUTUBE_DELIVERY: Channel = Channel {
     guard: "youtube:delivery:wakeup:guard",
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Signal {
     Sent,
     Suppressed,
@@ -46,15 +47,6 @@ impl Signal {
         Self::Failed,
         Self::ExpireFailed,
     ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Sent => "sent",
-            Self::Suppressed => "suppressed",
-            Self::Failed => "failed",
-            Self::ExpireFailed => "expire_failed",
-        }
-    }
 }
 
 pub struct Signaler {
@@ -101,7 +93,10 @@ impl Signaler {
         for signal in Signal::ALL {
             families.add_count(
                 SIGNALS,
-                &[("channel", self.channel.name), ("result", signal.label())],
+                &[
+                    ("channel", self.channel.name),
+                    ("result", signal.into_str()),
+                ],
                 self.count(signal),
             );
         }
@@ -115,7 +110,7 @@ impl Signaler {
         self.observe(signal);
         tracing::warn!(
             channel = self.channel.name,
-            result = signal.label(),
+            result = signal.into_str(),
             %error,
             "Delivery wakeup signal failed; consumer polling will pick up the committed rows"
         );

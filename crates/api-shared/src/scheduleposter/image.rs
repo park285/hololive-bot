@@ -50,7 +50,7 @@ impl Store {
     pub async fn save_image(&self, id: i64, image: &Image) -> Result<(), Error> {
         self.lease()
             .await?
-            .execute(&SAVE_IMAGE, &[&id, &image.data, &image.mime.as_str()])
+            .execute(&SAVE_IMAGE, &[&id, &image.data, &image.mime.into_str()])
             .await
             .map_err(db("save schedule poster image"))?;
         Ok(())

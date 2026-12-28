@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use http::StatusCode;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Reason {
     Matched,
     Empty,
@@ -17,21 +18,6 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Matched => "matched",
-            Self::Empty => "empty",
-            Self::Context => "context",
-            Self::Transport => "transport",
-            Self::Status => "status",
-            Self::ContentType => "content_type",
-            Self::Decode => "decode",
-            Self::Schema => "schema",
-            Self::Oversize => "oversize",
-            Self::Unknown => "unknown",
-        }
-    }
-
     pub(super) const fn of_count(count: usize) -> Self {
         if count > 0 {
             Self::Matched

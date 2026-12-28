@@ -92,7 +92,7 @@ const INVALID_RUN_INPUT: &str = "collection run input is invalid";
 impl RunInput {
     pub fn new(plan: RunPlan) -> Result<Self, CollectError> {
         let job = plan.job.contract();
-        if plan.lease.collection_job_kind != job.kind().as_str() || plan.max_pages == 0 {
+        if plan.lease.collection_job_kind != job.kind().into_str() || plan.max_pages == 0 {
             return Err(invariant(INVALID_RUN_INPUT));
         }
         plan.contracts.validate_kinds(job.emissions())?;

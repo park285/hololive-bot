@@ -5,8 +5,7 @@ use hololive_store::member::{CalendarEntry, Member};
 use super::support::{card_schedule, entry, member, schedule_member};
 use crate::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
 use crate::render::photos::thumbnail_url;
-use crate::render::record;
-use crate::render::schedule::{RENDER_REVISION, ScheduleKey};
+use crate::render::schedule::ScheduleKey;
 
 const fn month(year: i32, month: u8) -> CalendarMonth {
     CalendarMonth { year, month }
@@ -53,38 +52,6 @@ fn calendar_entry_hashes_are_stable() {
     assert_eq!(
         hash_entries(month(2025, 3), PageKind::Anniversary, &negative),
         "cc0a3c69f33efdbbda868c0a1dc4c4fe7f97b72e70ca2e7bfa03dfde5f6f3fe7"
-    );
-}
-
-#[test]
-fn calendar_album_keys_follow_the_documented_format() {
-    let birthday = CalendarKey::new(
-        month(2026, 3),
-        PageKind::Birthday,
-        Theme::PrismDaylight,
-        &[],
-    );
-    assert_eq!(
-        birthday.album_key(),
-        "bot:calendar:album:v12:2026-03:birthday:prism_daylight"
-    );
-    let stage = CalendarKey::new(month(987, 11), PageKind::Anniversary, Theme::POOL[6], &[]);
-    assert_eq!(
-        stage.album_key(),
-        "bot:calendar:album:v12:0987-11:anniversary:holo_stage"
-    );
-    let names: Vec<&str> = Theme::POOL.iter().map(|t| t.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "prism_daylight",
-            "shirokami_risograph",
-            "sakura_sora_press",
-            "museum_archive",
-            "cream_bromide",
-            "kurokami_risograph",
-            "holo_stage"
-        ]
     );
 }
 
@@ -178,10 +145,6 @@ fn schedule_key_text_quotes_free_text_fields() {
     assert_eq!(key.text(), text);
     let key = key.with_highlight("3,11".to_owned());
     assert_eq!(key.text(), format!("{text}:highlight=3,11"));
-    let (shared, hash) = key.shared();
-    assert_eq!(shared, "bot:schedule:card:v12:42:kyoko-night");
-    assert_eq!(hash, record::content_hash(RENDER_REVISION, &key.text()));
-    assert_eq!(key.content_version(), 1_700_000_000_123_456_789);
 }
 
 #[test]
@@ -196,23 +159,17 @@ fn schedule_key_fields_cannot_bleed_into_each_other() {
 }
 
 #[test]
-fn provisional_schedule_keys_preserve_card_namespace_and_distinguish_text() {
+fn provisional_schedule_keys_differ_from_official_ones() {
     let member = schedule_member();
     let official_sched = card_schedule(1);
     let mut provisional_sched = card_schedule(1);
     provisional_sched.provisional = true;
     let official = ScheduleKey::new(&member, &official_sched, "pastel-orbit");
     let provisional = ScheduleKey::new(&member, &provisional_sched, "pastel-orbit");
-    assert_eq!(official.shared().0, provisional.shared().0);
-    assert_eq!(
-        provisional.shared().0,
-        "bot:schedule:card:v12:1:pastel-orbit"
-    );
     assert_eq!(
         provisional.text(),
         format!("{}:provisional", official.text())
     );
-    assert_ne!(official.shared().1, provisional.shared().1);
 }
 
 #[test]

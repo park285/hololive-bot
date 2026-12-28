@@ -214,7 +214,7 @@ fn group_rows(rows: Vec<Delivery>, outboxes: &HashMap<i64, Outbox>) -> (Vec<Grou
             "{}|{}|{}",
             row.room_id,
             outbox.channel_id,
-            outbox.kind.label()
+            outbox.kind.into_str()
         );
         if let Some(&position) = index.get(&key) {
             groups[position].claimed.push(row, outbox);

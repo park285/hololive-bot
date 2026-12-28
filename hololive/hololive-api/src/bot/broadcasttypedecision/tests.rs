@@ -182,7 +182,7 @@ impl Judge for FakeJudge {
             .answers
             .get(&video_id)
             .cloned()
-            .unwrap_or_else(|| Type::Talk.code().to_owned());
+            .unwrap_or_else(|| Type::Talk.into_str().to_owned());
         std::future::ready(Ok(gemini::Response {
             answers: BTreeMap::from([(
                 QUESTION_KEY.to_owned(),
@@ -307,7 +307,7 @@ async fn pass_decides_only_broadcasts_the_rules_leave_unknown() {
     judge
         .state()
         .answers
-        .insert("other000001".to_owned(), Type::Other.code().to_owned());
+        .insert("other000001".to_owned(), Type::Other.into_str().to_owned());
     let mut worker = test_worker(store.clone(), judge.clone(), FakeThumbnails::default());
 
     worker.pass(&CancellationToken::new()).await.expect("pass");
@@ -540,7 +540,7 @@ fn parse_answer_rejects_missing_or_out_of_range_answers() {
 
     let cases = [
         gemini::Response::default(),
-        make(Type::Unknown.code(), 0.9),
+        make(Type::Unknown.into_str(), 0.9),
         make("cooking", 0.9),
         make("api_key:synthetic-broadcast-test-key", 0.9),
         make("talk", 1.2),
@@ -567,7 +567,10 @@ fn question_offers_every_classified_type() {
     let encoded: Value = serde_json::from_str(include_str!("decision_request.json")).expect("json");
     let question = &encoded["questions"][QUESTION_KEY];
     assert_eq!(question["type"], "choice");
-    let mut keys: Vec<_> = TYPE_CRITERIA.iter().map(|(kind, _)| kind.code()).collect();
+    let mut keys: Vec<_> = TYPE_CRITERIA
+        .iter()
+        .map(|(kind, _)| kind.into_str())
+        .collect();
     keys.sort_unstable();
     assert_eq!(
         keys,

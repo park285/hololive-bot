@@ -81,7 +81,7 @@ impl FenceMiss {
             if index > 0 {
                 out.push_str(", ");
             }
-            let _ = write!(out, "{}={}", row.id, row.reason.label());
+            let _ = write!(out, "{}={}", row.id, row.reason.into_str());
             if !row.status.is_empty() {
                 let _ = write!(out, "({})", row.status);
             }

@@ -7,10 +7,8 @@ use tokio::time::Instant;
 
 use super::{CalendarError, CalendarKey, Inner, Plan, Rendered};
 use crate::render::draw::{Demand, Priority, RenderFlights};
-use crate::render::generation::Commit;
 use crate::render::metrics::{CacheName, Outcome, Path};
 use crate::render::photos::CachePolicy;
-use crate::render::record;
 
 #[derive(Clone, Debug)]
 pub(in crate::render) struct Done {
@@ -85,7 +83,7 @@ impl Inner {
         demand: &Demand,
     ) -> Result<Done, CalendarError> {
         let cached = if plan.path == Path::Prewarm {
-            self.cache.durable_image(key)
+            self.cache.complete_image(key)
         } else {
             self.cache.get_quiet(key)
         };
@@ -97,35 +95,13 @@ impl Inner {
             });
         }
         let start = self.generations.current(&key.scope);
-        if !plan.skip_shared_read
-            && let Some(image) = self.shared_image(key, plan.path).await
-        {
-            if !self.generations.is_stale(&key.scope, start) {
-                self.cache.put(key, &image, start);
-            }
-            return Ok(Done {
-                image,
-                rendered: false,
-                stored: false,
-            });
-        }
         let rendered = self.render_page(key, plan, demand).await?;
-        let stored = self.store(key, &rendered, start).await;
+        let stored = self.store(key, &rendered, start);
         Ok(Done {
             image: rendered.image,
             rendered: true,
             stored,
         })
-    }
-
-    pub(in crate::render) async fn shared_image(
-        &self,
-        key: &CalendarKey,
-        path: Path,
-    ) -> Option<Bytes> {
-        self.shared
-            .open(&self.cache, &key.album_key(), &key.record_hash(), path)
-            .await
     }
 
     async fn render_page(
@@ -142,7 +118,7 @@ impl Inner {
             Arc::new(loader.fetch(&urls, truncated).await)
         };
         let policy = if plan.global_truncated {
-            CachePolicy::UNCACHEABLE
+            CachePolicy::Uncacheable
         } else {
             fetched.policy
         };
@@ -162,37 +138,18 @@ impl Inner {
         })
     }
 
-    async fn store(&self, key: &CalendarKey, rendered: &Rendered, start: u64) -> bool {
-        let policy = rendered.policy;
-        if record::encoded_size(&rendered.image).is_none() || (!policy.memory && !policy.disk) {
+    fn store(&self, key: &CalendarKey, rendered: &Rendered, start: u64) -> bool {
+        if rendered.policy == CachePolicy::Uncacheable {
             return false;
         }
-        let shared_key = key.album_key();
-        let encoded = (policy.disk && self.shared.enabled())
-            .then(|| record::encode(&key.record_hash(), &rendered.image))
-            .flatten();
-        let commit = Commit {
-            scope: &key.scope,
-            shared_key: &shared_key,
-            generation: start,
-            content_version: 0,
-        };
-        let committed = self
-            .generations
-            .commit(commit, || async {
-                if policy.memory && policy.disk {
-                    self.cache.put(key, &rendered.image, start);
-                } else if policy.memory {
-                    self.cache.put_memory_only(key, &rendered.image, start);
-                }
-                if let Some(encoded) = &encoded {
-                    self.shared.write(&shared_key, encoded).await;
-                }
-            })
-            .await;
-        if !committed {
+        if self.generations.is_stale(&key.scope, start) {
             self.metrics.stale_skip(CacheName::Calendar);
+            return false;
         }
-        committed
+        if rendered.policy == CachePolicy::Complete {
+            self.cache.put(key, &rendered.image, start)
+        } else {
+            self.cache.put_incomplete(key, &rendered.image, start)
+        }
     }
 }

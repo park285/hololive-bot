@@ -107,21 +107,12 @@ impl Observations {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Kind {
     Counter,
     Gauge,
     Histogram,
-}
-
-impl Kind {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Counter => "counter",
-            Self::Gauge => "gauge",
-            Self::Histogram => "histogram",
-        }
-    }
 }
 
 struct Family {
@@ -236,7 +227,7 @@ impl Families {
                 "\n# TYPE ",
                 name,
                 " ",
-                family.kind.as_str(),
+                family.kind.into_str(),
                 "\n",
             ] {
                 out.push_str(part);
@@ -283,98 +274,18 @@ fn escape(text: &str, quotes: bool) -> String {
 }
 
 fn format_float(value: f64) -> String {
-    if let Some(special) = format_special_float(value) {
-        return special;
-    }
-    let mut buf = ryu::Buffer::new();
-    let raw = buf.format_finite(value);
-    let (negative, digits, exp) = extract_ryu_digits(raw);
-    let sign = if negative { "-" } else { "" };
-    if digits.is_empty() {
-        return format!("{sign}0");
-    }
-    if (-4..6).contains(&exp) {
-        format_decimal(sign, &digits, exp)
-    } else {
-        format_scientific(sign, &digits, exp)
-    }
-}
-
-fn format_special_float(value: f64) -> Option<String> {
     if value.is_nan() {
-        Some("NaN".to_owned())
-    } else if value == f64::INFINITY {
-        Some("+Inf".to_owned())
-    } else if value == f64::NEG_INFINITY {
-        Some("-Inf".to_owned())
-    } else if value == 0.0 && value.is_sign_negative() {
-        Some("-0".to_owned())
-    } else if value == 0.0 {
-        Some("0".to_owned())
+        return "NaN".to_owned();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "+Inf" } else { "-Inf" }.to_owned();
+    }
+    let scientific = format!("{value:e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent = exponent.parse::<i32>().unwrap_or(0);
+    if (-4..6).contains(&exponent) {
+        value.to_string()
     } else {
-        None
+        format!("{mantissa}e{exponent:+03}")
     }
-}
-
-fn extract_ryu_digits(raw: &str) -> (bool, String, i32) {
-    let (negative, unsigned) = match raw.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, raw),
-    };
-    let (mantissa, raw_exp) = match unsigned.split_once('e') {
-        Some((m, e)) => (m, e.parse::<i32>().unwrap_or(0)),
-        None => (unsigned, 0),
-    };
-    let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut combined = String::with_capacity(int_part.len() + frac_part.len());
-    combined.push_str(int_part);
-    combined.push_str(frac_part);
-    let trimmed_start = combined.trim_start_matches('0');
-    let lead_zeros = combined.len() - trimmed_start.len();
-    let digits = trimmed_start.trim_end_matches('0').to_owned();
-    let int_len = i32::try_from(int_part.len()).unwrap_or(i32::MAX);
-    let lead = i32::try_from(lead_zeros).unwrap_or(i32::MAX);
-    let exp = raw_exp + int_len - 1 - lead;
-    (negative, digits, exp)
-}
-
-fn format_scientific(sign: &str, digits: &str, exp: i32) -> String {
-    let mut out = String::with_capacity(digits.len() + 8);
-    out.push_str(sign);
-    out.push_str(&digits[..1]);
-    if digits.len() > 1 {
-        out.push('.');
-        out.push_str(&digits[1..]);
-    }
-    let exp_sign = if exp >= 0 { '+' } else { '-' };
-    let exp_abs = exp.unsigned_abs();
-    out.push('e');
-    out.push(exp_sign);
-    if exp_abs < 10 {
-        out.push('0');
-    }
-    out.push_str(&exp_abs.to_string());
-    out
-}
-
-fn format_decimal(sign: &str, digits: &str, exp: i32) -> String {
-    let mut out = String::with_capacity(digits.len() + 8);
-    out.push_str(sign);
-    if exp < 0 {
-        out.push_str("0.");
-        let zeros = usize::try_from(-(exp + 1)).unwrap_or(0);
-        out.extend(std::iter::repeat_n('0', zeros));
-        out.push_str(digits);
-        return out;
-    }
-    let dp = usize::try_from(exp + 1).unwrap_or(0);
-    if dp >= digits.len() {
-        out.push_str(digits);
-        out.extend(std::iter::repeat_n('0', dp - digits.len()));
-    } else {
-        out.push_str(&digits[..dp]);
-        out.push('.');
-        out.push_str(&digits[dp..]);
-    }
-    out
 }

@@ -98,21 +98,12 @@ const WEBHOOK_HANDLER_DURATION: Metric<'static> = Metric::histogram(
     "Bot webhook message handler duration in seconds.",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum DurableQueue {
     Inbox,
     Outbox,
     ReplyHandoff,
-}
-
-impl DurableQueue {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Inbox => "inbox",
-            Self::Outbox => "outbox",
-            Self::ReplyHandoff => "reply_handoff",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,7 +217,7 @@ impl DurableMetrics {
         ] {
             families.add_count(
                 CLAIM_IDLE,
-                &[("queue", queue.as_str())],
+                &[("queue", queue.into_str())],
                 counter.load(Ordering::Relaxed),
             );
         }

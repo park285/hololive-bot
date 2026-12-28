@@ -128,7 +128,7 @@ async fn a_member_that_left_sent_closes_the_check_without_transition() {
     assert!(matches!(error, Error::CheckClosed(_)), "{error}");
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Quarantined.label()
+        Status::Quarantined.into_str()
     );
 }
 
@@ -144,7 +144,7 @@ async fn reschedule_keeps_the_delivery_sent_and_defers_the_check() {
         .expect("reschedule");
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Sent.label()
+        Status::Sent.into_str()
     );
     let deferred = fixture
         .rows(
@@ -208,7 +208,7 @@ async fn room_not_joined_cancels_and_pauses_the_room() {
         .expect("room not joined");
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Cancelled.label()
+        Status::Cancelled.into_str()
     );
     let paused = fixture
         .rows("SELECT room_id::text FROM kakao_room_delivery_pauses", &[])
@@ -238,7 +238,7 @@ async fn dead_letter_after_handoff_releases_claim_keys_and_quarantine_holds_them
     assert_eq!(released, [CLAIM_KEY]);
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Dlq.label()
+        Status::Dlq.into_str()
     );
     let (other, claim) = handed_off(&fixture, &worker, simple("room-b", "v2")).await;
     fixture
@@ -248,7 +248,7 @@ async fn dead_letter_after_handoff_releases_claim_keys_and_quarantine_holds_them
         .expect("quarantine");
     assert_eq!(
         fixture.status(other.delivery.claim.id).await,
-        Status::Quarantined.label()
+        Status::Quarantined.into_str()
     );
 }
 

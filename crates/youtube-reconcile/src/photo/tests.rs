@@ -308,7 +308,10 @@ fn invalid_samples_are_rejected() {
 
 #[test]
 fn photo_kinds_keep_their_persisted_labels() {
-    assert_eq!(PhotoKind::ALL.map(PhotoKind::label), ["avatar", "banner"]);
+    assert_eq!(
+        PhotoKind::ALL.map(|value| value.into_str()),
+        ["avatar", "banner"]
+    );
     assert_eq!("banner".parse(), Ok(PhotoKind::Banner));
     assert!("cover".parse::<PhotoKind>().is_err());
 }

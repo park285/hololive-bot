@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::atomic::{AtomicI32, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
@@ -9,7 +9,6 @@ use hololive_api_shared::netguard::{self, Options, Policy, Redirects, Resolver};
 use hololive_api_shared::scheduleposter::{Change, PublishedSchedule, Row, RowStatus, Week};
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_store::member::{CalendarEntry, Member};
-use hololive_valkey::Valkey;
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -23,9 +22,6 @@ use crate::render::metrics::Metrics;
 use crate::render::photos::Photos;
 use crate::render::schedule::{Schedule, ScheduleConfig};
 
-static NEXT_YEAR: AtomicI32 = AtomicI32::new(3000);
-static NEXT_POSTER: AtomicI64 = AtomicI64::new(900_000);
-
 pub(super) const PHOTO_HOST: &str = "photo.test";
 pub(super) const SCHEDULE_CHANNEL: &str = "UCwithoutPosterVariants";
 pub(super) const KYOKO_CHANNEL: &str = "UCSjQDxud2HkAO2DVD3lwxmw";
@@ -33,14 +29,6 @@ pub(super) const LATE23: &str = "23:00";
 pub(super) const LATE25: &str = "25:00";
 pub(super) const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 const PNG16: &str = "89504e470d0a1a0a0000000d49484452000000100000001008060000001ff3ff610000001a4944415478da63a8d8f2e13f259861d4805103460d182e06000052221b2e4c325de00000000049454e44ae426082";
-
-pub(super) fn unique_year() -> i32 {
-    NEXT_YEAR.fetch_add(1, Ordering::Relaxed)
-}
-
-pub(super) fn unique_poster() -> i64 {
-    NEXT_POSTER.fetch_add(1, Ordering::Relaxed)
-}
 
 pub(super) fn png16() -> Vec<u8> {
     (0..PNG16.len())
@@ -123,19 +111,9 @@ pub(super) fn photos() -> Photos {
     fixture_photos(9, Duration::from_secs(5))
 }
 
-pub(super) async fn valkey() -> Valkey {
-    Valkey::connect(&hololive_valkey::testvalkey::service(
-        hololive_valkey::testvalkey::Service::Api,
-        6,
-    ))
-    .await
-    .expect("test valkey")
-}
-
 pub(super) struct Rig {
     pub(super) executor: RenderExecutor,
     pub(super) metrics: Arc<Metrics>,
-    pub(super) store: Option<Valkey>,
     pub(super) photos: Photos,
 }
 
@@ -144,21 +122,12 @@ impl Rig {
         Self {
             executor: RenderExecutor::for_host(),
             metrics: Arc::new(Metrics::default()),
-            store: None,
             photos,
-        }
-    }
-
-    pub(super) async fn shared(photos: Photos) -> Self {
-        Self {
-            store: Some(valkey().await),
-            ..Self::new(photos)
         }
     }
 
     pub(super) fn calendar(&self, draw: Arc<dyn CalendarDraw>) -> Calendar {
         let config = CalendarConfig {
-            store: self.store.clone(),
             strings: None,
             photos: self.photos.clone(),
             metrics: Arc::clone(&self.metrics),
@@ -167,17 +136,7 @@ impl Rig {
     }
 
     pub(super) fn schedule(&self, draw: Arc<dyn ScheduleDraw>, entries: usize) -> Schedule {
-        self.schedule_with(draw, entries, |_| 0)
-    }
-
-    pub(super) fn schedule_with(
-        &self,
-        draw: Arc<dyn ScheduleDraw>,
-        entries: usize,
-        index: fn(usize) -> usize,
-    ) -> Schedule {
         let config = ScheduleConfig {
-            store: self.store.clone(),
             photos: self.photos.clone(),
             metrics: Arc::clone(&self.metrics),
         };
@@ -188,7 +147,7 @@ impl Rig {
         Schedule::with_draw(
             config,
             Drawing::new(draw, self.executor.clone()),
-            index,
+            |_| 0,
             limits,
         )
     }

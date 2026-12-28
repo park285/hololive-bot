@@ -185,7 +185,7 @@ fn grew(
             let status = members
                 .by_id
                 .get(&id)
-                .map_or("", |row| row.delivery.status.label());
+                .map_or("", |row| row.delivery.status.into_str());
             Observation {
                 membership_matches: !changed.is_empty() && !changed.contains(&id),
                 ..observation(id, status)
@@ -272,7 +272,7 @@ impl Store {
                     && sole
                     && rows.len() <= self.config.logical_group_limit
                     && settled,
-                ..observation(id, row.delivery.status.label())
+                ..observation(id, row.delivery.status.into_str())
             });
             units.push(Unit {
                 owner_id: id,
@@ -375,7 +375,7 @@ fn keyed(units: &[Unit]) -> Result<Vec<Owner<'_>>, StoreError> {
 }
 
 async fn delete_sent_ledger(querier: &impl Querier, units: &[Owner<'_>]) -> Result<(), StoreError> {
-    let kinds: Vec<&str> = units.iter().map(|(key, _)| key.kind.label()).collect();
+    let kinds: Vec<&str> = units.iter().map(|(key, _)| key.kind.into_str()).collect();
     let logical_ids: Vec<&str> = units
         .iter()
         .map(|(key, _)| key.logical_id.as_str())

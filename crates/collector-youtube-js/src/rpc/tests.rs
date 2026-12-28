@@ -121,7 +121,7 @@ async fn oversized_success_is_a_resource_limit() {
         .await
         .expect_err("too large");
     assert_eq!(
-        (error.code().as_str(), error.class().as_str()),
+        (error.code().as_str(), error.class().into_str()),
         ("response_too_large", "RESOURCE_LIMIT")
     );
 }
@@ -280,7 +280,7 @@ async fn slow_helpers_time_out() {
         .await
         .expect_err("timeout");
     assert_eq!(
-        (error.code().as_str(), error.class().as_str()),
+        (error.code().as_str(), error.class().into_str()),
         ("collection_timeout", "TIMEOUT")
     );
 }

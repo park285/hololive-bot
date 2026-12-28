@@ -258,7 +258,7 @@ impl Shared {
             one_week = scores.one_week,
             one_streamer = scores.one_streamer,
             year_mismatch = scores.year_mismatch,
-            request_reason = reason.as_str(),
+            request_reason = reason.into_str(),
             reason = detail,
             "Schedule poster auto reviewed"
         );

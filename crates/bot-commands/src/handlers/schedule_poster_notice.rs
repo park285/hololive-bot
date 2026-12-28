@@ -135,7 +135,7 @@ where
             .await?;
         tracing::info!(
             notice_id = notice.id,
-            kind = notice.kind.as_str(),
+            kind = notice.kind.into_str(),
             poster_id = notice.poster_id,
             channel_id = notice.channel_id,
             rooms = rooms.len(),
@@ -268,7 +268,7 @@ where
             .await?;
         tracing::info!(
             notice_id = notice.id,
-            kind = notice.kind.as_str(),
+            kind = notice.kind.into_str(),
             poster_id = notice.poster_id,
             channel_id = notice.channel_id,
             reason,

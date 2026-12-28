@@ -11,7 +11,8 @@ pub use classify::{
     topic_matches,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum Type {
     Game,
@@ -113,24 +114,8 @@ impl Type {
         Self::Unknown,
     ];
 
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Game => "game",
-            Self::Talk => "talk",
-            Self::Singing => "singing",
-            Self::Asmr => "asmr",
-            Self::Membership => "membership",
-            Self::Event => "event",
-            Self::HorseRacing => "horse_racing",
-            Self::Watchalong => "watchalong",
-            Self::News => "news",
-            Self::Other => "other",
-            Self::Unknown => "unknown",
-        }
-    }
-
     pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.code() == code)
+        Self::ALL.into_iter().find(|kind| kind.into_str() == code)
     }
 
     pub const fn label(self) -> &'static str {

@@ -19,19 +19,11 @@ pub struct Candidate {
     pub sort_at: SystemTime,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Outcome {
     Decided,
     Blocked,
-}
-
-impl Outcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Decided => "decided",
-            Self::Blocked => "blocked",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,8 +122,8 @@ impl Store for PgStore {
                 video_id: decision.video_id.clone(),
                 source,
             })?;
-        let outcome = decision.outcome.as_str();
-        let kind = decision.kind.map(Type::code);
+        let outcome = decision.outcome.into_str();
+        let kind = decision.kind.map(|value| value.into_str());
         let params: [&(dyn ToSql + Sync); 6] = [
             &decision.video_id,
             &decision.title,

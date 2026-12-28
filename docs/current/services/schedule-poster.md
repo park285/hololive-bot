@@ -303,7 +303,7 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
   번역에 실패한 묶음은 반씩 나눠 다시 번역해(주기당 12회까지) 실패한 행만 10분부터 늘어나는 대기 뒤 다시 시도합니다.
   번역한 행은 저장할 때까지 프로세스 메모리에 들고 있으므로, 저장이 실패하면 다음 주기에 번역 모델을 다시 부르지 않고 저장만 다시 합니다(원문이나 배지가 바뀐 행과 그 사이 `rows_revision`이 오른 포스터는 다시 번역하고, 재시작하면 한 번 더 번역).
   관리자가 거절(`reject`)한 주의 수집 포스터는 재생성하지 않고, 다시 뽑기(`request_rows`)를 누르면 다음 주기에 수집 방송 행 전체를 재번역하며, 주 범위 수정(`update_week`)은 `invalid_state`로 거부합니다.
-  봇 조회(`!스케쥴`), 텍스트 대체, 카드 렌더링(`provisional=true` → 하단 `수집 일정 · YYYY.MM.DD HH:MM`), 메모리·Valkey 캐시(`bot:schedule:card:v12:…`), 사전 렌더링(`Prerenderer`)은 공식 포스터와 같은 `PublishedSchedule` 단일 경로를 사용합니다.
+  봇 조회(`!스케쥴`), 텍스트 대체, 카드 렌더링(`provisional=true` → 하단 `수집 일정 · YYYY.MM.DD HH:MM`), 메모리 캐시, 사전 렌더링(`Prerenderer`)은 공식 포스터와 같은 `PublishedSchedule` 단일 경로를 사용합니다.
 - 요청은 라이브·방송 이력과 따로 사용자당 1분 10회, 방당 1분 40회로 제한하며, 초과하면 제한 안내를 보내고 Valkey 판정에 실패하면 명령을 실행하지 않습니다.
   `!일정`(Holodex 일정)과는 다른 명령이며 Iris `commandRoutePrefixes.hololive`에 `!스케쥴`이 있어야 전달됩니다.
 - 그룹(`!스케쥴 아소비`)은 [그룹 조회](hololive-api.md#그룹-조회)대로 멤버를 고르고, 포스터가 있는 멤버의 카드를 모두 그린 뒤 멤버 ID 순으로 한 앨범에 담아 보냅니다.

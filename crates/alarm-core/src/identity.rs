@@ -86,7 +86,7 @@ impl Event {
                     GROUP_DOMAIN,
                     room,
                     "celebration",
-                    celebration.kind.label(),
+                    celebration.kind.into_str(),
                     &member,
                 ])
             }

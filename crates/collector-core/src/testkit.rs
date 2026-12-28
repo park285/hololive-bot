@@ -106,7 +106,7 @@ pub fn run_input(
         subject: contract.lease_subject().expect("lease subject").to_owned(),
         lease: LeaseProof {
             job_key: "job-1".to_owned(),
-            collection_job_kind: job.as_str().to_owned(),
+            collection_job_kind: job.into_str().to_owned(),
             owner_instance: "collector-a".to_owned(),
             fence_epoch: 3,
             projection_generation: GENERATION,
@@ -147,7 +147,7 @@ pub fn observed(result: &crate::collection::CollectResult) -> Vec<Observed> {
             subject: envelope.subject_key.clone(),
             schema_version: envelope.schema_version,
             generation: envelope.contract_generation,
-            completeness: envelope.completeness.as_str().to_owned(),
+            completeness: envelope.completeness.into_str().to_owned(),
             continuity: serde_json::to_value(envelope.continuity)
                 .ok()
                 .and_then(|value| value.as_str().map(str::to_owned))

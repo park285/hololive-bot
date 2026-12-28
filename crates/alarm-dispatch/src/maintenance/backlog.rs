@@ -126,7 +126,7 @@ impl BacklogObserver {
         if let Some(backlog) = &observed.latest {
             for status in STATUSES {
                 let rows = backlog.rows(status).unwrap_or_default();
-                families.add_count(BACKLOG_ROWS, &[("status", status.label())], rows);
+                families.add_count(BACKLOG_ROWS, &[("status", status.into_str())], rows);
             }
         }
         let latest = observed.latest.unwrap_or_default();

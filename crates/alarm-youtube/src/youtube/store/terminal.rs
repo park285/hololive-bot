@@ -101,8 +101,8 @@ impl Store {
             return Ok(Vec::new());
         }
         let lease = self.lease().await?;
-        let kinds = KINDS.map(OutboxKind::label);
-        let statuses = STATUSES.map(OutboxStatus::label);
+        let kinds = KINDS.map(|value| value.into_str());
+        let statuses = STATUSES.map(|value| value.into_str());
         let outboxes: Vec<Outbox> = lease
             .query(&OUTBOXES, &[&ids, &kinds.as_slice(), &statuses.as_slice()])
             .await?
@@ -138,7 +138,7 @@ impl Store {
         if keys.is_empty() {
             return Ok(());
         }
-        let kinds: Vec<&str> = keys.iter().map(|(kind, _)| kind.label()).collect();
+        let kinds: Vec<&str> = keys.iter().map(|(kind, _)| kind.into_str()).collect();
         let ids: Vec<&str> = keys.iter().map(|(_, id)| id.as_str()).collect();
         let mut tracked: HashMap<(OutboxKind, String), Tracking> = HashMap::new();
         for row in &self

@@ -35,7 +35,8 @@ const X_PAGE_EPISODES: Metric<'static> = Metric::counter(
     "Completed X timeline page fetches per target channel and list after retries, excluding waiters.",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum RowsResult {
     Succeeded,
     Failed,
@@ -52,19 +53,10 @@ impl RowsResult {
         Self::StoreError,
         Self::Paused,
     ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Stale => "stale",
-            Self::StoreError => "store_error",
-            Self::Paused => "paused",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CycleResult {
     Completed,
     Paused,
@@ -73,17 +65,10 @@ pub enum CycleResult {
 
 impl CycleResult {
     const ALL: [Self; 3] = [Self::Completed, Self::Paused, Self::StoreError];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Completed => "completed",
-            Self::Paused => "paused",
-            Self::StoreError => "store_error",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CollectionResult {
     Completed,
     MaxPages,
@@ -98,18 +83,10 @@ impl CollectionResult {
         Self::CursorLoop,
         Self::SourceError,
     ];
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Completed => "completed",
-            Self::MaxPages => "max_pages",
-            Self::CursorLoop => "cursor_loop",
-            Self::SourceError => "source_error",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum XPage {
     Succeeded,
     Failed,
@@ -118,17 +95,10 @@ pub enum XPage {
 
 impl XPage {
     const ALL: [Self; 3] = [Self::Succeeded, Self::Failed, Self::Cancelled];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum TimelineTask {
     Collect,
     Changes,
@@ -144,15 +114,6 @@ impl TimelineTask {
         Self::Recollect,
     ];
 
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Collect => "collect",
-            Self::Changes => "changes",
-            Self::ChangesMedia => "changes_media",
-            Self::Recollect => "recollect",
-        }
-    }
-
     pub(crate) const fn route(self) -> Route {
         match self {
             Self::Collect | Self::ChangesMedia => Route::Media,
@@ -161,7 +122,8 @@ impl TimelineTask {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum TimelineEvent {
     Joined,
     Cached,
@@ -190,22 +152,6 @@ impl TimelineEvent {
         Self::Partial,
         Self::Cancelled,
     ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Joined => "joined",
-            Self::Cached => "cached",
-            Self::Slowdown => "slowdown",
-            Self::Throttled => "throttled",
-            Self::Unchanged => "unchanged",
-            Self::Eligible => "eligible",
-            Self::Retried => "retried",
-            Self::DeadlineSkipped => "deadline_skipped",
-            Self::Recovered => "recovered",
-            Self::Partial => "partial",
-            Self::Cancelled => "cancelled",
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -351,7 +297,7 @@ impl Metrics {
                     "hololive_schedule_poster_collection_total",
                     "Schedule poster collection coverage outcomes.",
                 ),
-                &[("result", result.label())],
+                &[("result", result.into_str())],
                 self.collections[result as usize].load(Ordering::Relaxed),
             );
         }
@@ -381,7 +327,7 @@ impl Metrics {
                         "hololive_schedule_poster_x_attempts_total",
                         "Physical X timeline page attempts by initiating task and result.",
                     ),
-                    &[("task", task.label()), ("result", result.label())],
+                    &[("task", task.into_str()), ("result", result.into_str())],
                     counts.attempts[result as usize].load(Ordering::Relaxed),
                 );
             }
@@ -391,7 +337,7 @@ impl Metrics {
                         "hololive_schedule_poster_x_scans_total",
                         "X timeline coverage outcomes per task and account scan before storage.",
                     ),
-                    &[("task", task.label()), ("result", result.label())],
+                    &[("task", task.into_str()), ("result", result.into_str())],
                     counts.scans[result as usize].load(Ordering::Relaxed),
                 );
             }
@@ -401,7 +347,7 @@ impl Metrics {
                         "hololive_schedule_poster_x_events_total",
                         "X timeline page reuse, pacing, retry and scan events by task.",
                     ),
-                    &[("task", task.label()), ("event", event.label())],
+                    &[("task", task.into_str()), ("event", event.into_str())],
                     counts.events[event as usize].load(Ordering::Relaxed),
                 );
             }
@@ -412,21 +358,21 @@ impl Metrics {
         for (result, count) in RowsResult::ALL.iter().zip(&self.rows) {
             families.add_count(
                 ROWS,
-                &[("result", result.label())],
+                &[("result", result.into_str())],
                 count.load(Ordering::Relaxed),
             );
         }
         for (status, count) in POST_OUTCOMES.iter().zip(&self.posts) {
             families.add_count(
                 POSTS,
-                &[("outcome", status.as_str())],
+                &[("outcome", status.into_str())],
                 count.load(Ordering::Relaxed),
             );
         }
         for (result, count) in CycleResult::ALL.iter().zip(&self.cycles) {
             families.add_count(
                 CHANGE_CYCLES,
-                &[("result", result.label())],
+                &[("result", result.into_str())],
                 count.load(Ordering::Relaxed),
             );
         }
@@ -466,8 +412,8 @@ impl RoutePages {
                 X_PAGE_EPISODES,
                 &[
                     ("channel_id", channel_id),
-                    ("route", route.label()),
-                    ("result", result.label()),
+                    ("route", route.into_str()),
+                    ("result", result.into_str()),
                 ],
                 count.load(Ordering::Relaxed),
             );
@@ -477,8 +423,8 @@ impl RoutePages {
                 X_PAGES,
                 &[
                     ("channel_id", channel_id),
-                    ("route", route.label()),
-                    ("result", result.label()),
+                    ("route", route.into_str()),
+                    ("result", result.into_str()),
                 ],
                 count.load(Ordering::Relaxed),
             );

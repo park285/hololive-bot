@@ -314,7 +314,7 @@ impl Store {
             .query(
                 &CLAIM_PENDING,
                 &[
-                    &DeliveryStatus::Pending.label(),
+                    &DeliveryStatus::Pending.into_str(),
                     &millis(self.config.lock_timeout),
                     &millis(self.config.claim_freshness),
                     &batch,
@@ -435,7 +435,7 @@ pub(super) fn active_group(
     } = resolution
     else {
         let hash = key_hash(resolution.key());
-        let kind = resolution.kind().label();
+        let kind = resolution.kind().into_str();
         return Err(conflict(format!(
             "logical group {hash} is no longer active ({kind})"
         )));

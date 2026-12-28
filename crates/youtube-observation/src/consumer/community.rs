@@ -151,7 +151,7 @@ pub(super) async fn typed_watermark(
 ) -> Result<(bool, String), Error> {
     let action = "load typed watermark";
     let row = querier
-        .query_opt(&LOAD_WATERMARK, &[&channel_id, &kind.label()])
+        .query_opt(&LOAD_WATERMARK, &[&channel_id, &kind.into_str()])
         .await
         .map_err(Error::query(action))?;
     let Some(row) = row else {

@@ -8,26 +8,21 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use cache::flight::FlightOptions;
+use cache::generation::Generations;
 use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
-use hololive_valkey::Valkey;
 
 use super::cache::{ImageCache, Limits};
 use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
-use super::generation::Generations;
 use super::metrics::{CacheName, Metrics};
 use super::photos::Photos;
-use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
 
 pub(super) use card::card;
 use flight::Flights;
-#[cfg(test)]
-pub(super) use key::RENDER_REVISION;
 pub(super) use key::{ScheduleKey, highlight_key};
 
 pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);
-pub const CACHE_TTL: Duration = Duration::from_hours(3 * 24);
 pub(super) const DRAW_BUDGET: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -55,7 +50,6 @@ impl ScheduleError {
 }
 
 pub struct ScheduleConfig {
-    pub store: Option<Valkey>,
     pub photos: Photos,
     pub metrics: Arc<Metrics>,
 }
@@ -71,7 +65,6 @@ pub(super) struct Inner {
     cache: ImageCache<ScheduleKey>,
     generations: Generations<String>,
     flights: Flights,
-    shared: SharedCache,
     variants: VariantPicker<&'static str>,
     photos: Photos,
     draw: Drawing<dyn ScheduleDraw>,
@@ -130,7 +123,6 @@ impl Schedule {
                 cache: ImageCache::new(CacheName::Schedule, limits, Arc::clone(&metrics)),
                 generations: Generations::new(),
                 flights: Flights::new(FlightOptions::detach()),
-                shared: SharedCache::new(config.store, CACHE_TTL, "schedule_card_cache_failed"),
                 variants: VariantPicker::new(index),
                 photos: config.photos,
                 draw,

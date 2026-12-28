@@ -21,23 +21,13 @@ const DELETE: Statement =
 
 const TERMINAL: [OutboxStatus; 2] = [OutboxStatus::Sent, OutboxStatus::Failed];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CleanupGuard {
     LedgerMissing,
     LedgerMismatch,
     ActiveLogicalGroup,
     IncompleteLogicalGroup,
-}
-
-impl CleanupGuard {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::LedgerMissing => "ledger_missing",
-            Self::LedgerMismatch => "ledger_mismatch",
-            Self::ActiveLogicalGroup => "active_logical_group",
-            Self::IncompleteLogicalGroup => "incomplete_logical_group",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,7 +142,7 @@ impl GroupArgs {
                 .filter(|candidate| seen.insert((key_no, (*candidate).clone())));
             for candidate in fresh {
                 args.rooms.push(request.key.room_id.clone());
-                args.kinds.push(request.key.kind.label());
+                args.kinds.push(request.key.kind.into_str());
                 args.candidates.push(candidate.clone());
                 args.key_nos.push(key_no);
             }
@@ -250,7 +240,7 @@ async fn load_candidates(
     querier: &impl Querier,
     bounds: &Bounds,
 ) -> Result<Vec<Candidate>, StoreError> {
-    let statuses = TERMINAL.map(OutboxStatus::label);
+    let statuses = TERMINAL.map(|value| value.into_str());
     let rows = querier
         .query(
             &CANDIDATES,
@@ -278,7 +268,7 @@ async fn delete_eligible(
     eligible: &[i64],
     cutoff: SystemTime,
 ) -> Result<usize, StoreError> {
-    let statuses = TERMINAL.map(OutboxStatus::label);
+    let statuses = TERMINAL.map(|value| value.into_str());
     let deleted = querier
         .query(&DELETE, &[&eligible, &statuses.as_slice(), &cutoff])
         .await?;

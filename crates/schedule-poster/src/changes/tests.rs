@@ -236,9 +236,9 @@ fn outcomes(changes: &[Change]) -> Vec<String> {
         .iter()
         .map(|change| {
             if change.reason.is_empty() {
-                change.kind.as_str().to_owned()
+                change.kind.into_str().to_owned()
             } else {
-                format!("{}:{}", change.kind.as_str(), change.reason)
+                format!("{}:{}", change.kind.into_str(), change.reason)
             }
         })
         .collect()

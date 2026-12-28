@@ -43,7 +43,8 @@ pub use hololive_render::{OUTPUT_HEIGHT, OUTPUT_WIDTH};
 pub const DEFAULT_EMPTY_TEXT: &str = "등록된 기념일이 없습니다.";
 pub const DEFAULT_UNKNOWN_NAME: &str = "알 수 없음";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Theme {
     PrismDaylight,
     ShirokamiRisograph,
@@ -64,19 +65,6 @@ impl Theme {
         Self::KurokamiRisograph,
         Self::HoloStage,
     ];
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PrismDaylight => "prism_daylight",
-            Self::ShirokamiRisograph => "shirokami_risograph",
-            Self::SakuraSoraPress => "sakura_sora_press",
-            Self::MuseumArchive => "museum_archive",
-            Self::CreamBromide => "cream_bromide",
-            Self::KurokamiRisograph => "kurokami_risograph",
-            Self::HoloStage => "holo_stage",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -85,22 +73,12 @@ pub enum Kind {
     Anniversary,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum PageKind {
     Empty,
     Birthday,
     Anniversary,
-}
-
-impl PageKind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Empty => "empty",
-            Self::Birthday => "birthday",
-            Self::Anniversary => "anniversary",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

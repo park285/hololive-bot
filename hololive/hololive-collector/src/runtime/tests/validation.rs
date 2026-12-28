@@ -25,7 +25,7 @@ fn input() -> RunInput {
         subject: SUBJECT.to_owned(),
         lease: LeaseProof {
             job_key: "job-1".to_owned(),
-            collection_job_kind: job.as_str().to_owned(),
+            collection_job_kind: job.into_str().to_owned(),
             owner_instance: "collector-a:00ff".to_owned(),
             fence_epoch: 3,
             projection_generation: 7,

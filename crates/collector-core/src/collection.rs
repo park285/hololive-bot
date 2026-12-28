@@ -15,7 +15,7 @@ use thiserror::Error;
 use crate::collecterr::invariant;
 
 pub use envelope::{EnvelopeSpec, clamp_latency, envelope, envelope_with_schedule_observations};
-pub use job::{JobClass, JobContract, JobKind, JobMembership, ParseJobKindError};
+pub use job::{JobClass, JobContract, JobKind, JobMembership};
 pub use output::{
     CollectResult, CollectResultKind, PartialFailure, RunOutput, partial_failure_class_allowed,
 };

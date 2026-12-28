@@ -12,21 +12,12 @@ use super::error::{Changed, Error, Invalid, Operation, TxError};
 use super::identity::{self, TERMINAL_REASON_BYTES};
 use super::{ReadyQueueSnapshot, Store, millis_duration, sql, timestamp};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum InboxReleaseOutcome {
     NotOwned,
     Retried,
     Abandoned,
-}
-
-impl InboxReleaseOutcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotOwned => "not_owned",
-            Self::Retried => "retried",
-            Self::Abandoned => "abandoned",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

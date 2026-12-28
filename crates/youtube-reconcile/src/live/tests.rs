@@ -273,7 +273,8 @@ fn pending_end(video_id: &str, observation_id: i64, effective_at: SystemTime) ->
 
 fn sorted(mut decision: Decision) -> Decision {
     decision.applications.sort_by(|left, right| {
-        (left.key.as_str(), left.outcome.label()).cmp(&(right.key.as_str(), right.outcome.label()))
+        (left.key.as_str(), left.outcome.into_str())
+            .cmp(&(right.key.as_str(), right.outcome.into_str()))
     });
     decision
 }

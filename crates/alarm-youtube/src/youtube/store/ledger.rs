@@ -64,7 +64,7 @@ fn key_columns<'a>(keys: impl Iterator<Item = &'a LogicalKey>) -> KeyColumns<'a>
         room_ids: Vec::new(),
     };
     for key in keys {
-        columns.kinds.push(key.kind.label());
+        columns.kinds.push(key.kind.into_str());
         columns.logical_ids.push(&key.logical_id);
         columns.room_ids.push(&key.room_id);
     }

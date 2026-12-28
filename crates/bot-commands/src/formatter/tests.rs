@@ -525,7 +525,7 @@ fn plain_calls(formatter: &Formatter, case: &Case) -> Option<Value> {
                 .map(|key| {
                     ErrorKey::ALL
                         .into_iter()
-                        .find(|known| known.as_str() == key)
+                        .find(|known| known.into_str() == key)
                         .map_or("", |known| formatter.resolve_error(known))
                 })
                 .collect::<Vec<_>>(),

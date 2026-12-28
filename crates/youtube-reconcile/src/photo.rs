@@ -20,36 +20,26 @@ impl Policy {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum PhotoKind {
     Avatar,
     Banner,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown photo kind")]
-pub struct ParsePhotoKindError;
-
 impl PhotoKind {
     pub const ALL: [Self; 2] = [Self::Avatar, Self::Banner];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Avatar => "avatar",
-            Self::Banner => "banner",
-        }
-    }
-}
-
-impl std::str::FromStr for PhotoKind {
-    type Err = ParsePhotoKindError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.label() == label)
-            .ok_or(ParsePhotoKindError)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,7 +226,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn record(&mut self, kind: PhotoKind, outcome: Outcome) {
-        let key = format!("{}/{}", self.sample.channel_id, kind.label());
+        let key = format!("{}/{}", self.sample.channel_id, kind.into_str());
         self.applications
             .push(Application::new(EntityKind::ChannelPhoto, key, outcome));
     }

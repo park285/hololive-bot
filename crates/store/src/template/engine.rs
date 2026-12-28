@@ -58,7 +58,7 @@ impl From<templates::Error> for RenderError {
 }
 
 pub(super) fn key(name: TemplateKey, format: Format) -> Key {
-    Key::new(name.as_str(), "ko", format.as_str())
+    Key::new(name.into_str(), "ko", format.into_str())
 }
 
 fn notification(name: TemplateKey, format: Format) -> Spec {

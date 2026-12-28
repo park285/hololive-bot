@@ -47,6 +47,6 @@ fn outcomes_keep_their_persisted_labels() {
         (Outcome::UnresolvableTracked, "UNRESOLVABLE_TRACKED"),
     ];
     for (outcome, label) in labels {
-        assert_eq!(outcome.label(), label);
+        assert_eq!(outcome.into_str(), label);
     }
 }

@@ -1,6 +1,6 @@
 # Scripts
 
-루트 `scripts/`는 현재 11개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `review/`, `runtime/`, `maintenance/`, `systemd/`, `verify/`. 스크립트 동작 시험은 Rust 시험 크레이트 `hololive/hololive-scripttest`가 소유합니다.
+루트 `scripts/`는 현재 10개 영역을 운영합니다: `ci/`, `architecture/`, `build/`, `deploy/`, `experiments/`, `logs/`, `runtime/`, `maintenance/`, `systemd/`, `verify/`. 스크립트 동작 시험은 Rust 시험 크레이트 `hololive/hololive-scripttest`가 소유합니다.
 
 GitHub Release 게시·본문 수정: `bash scripts/publish-release.sh <tag> <previous-tag> [preview|create|edit]`. 기본은 미리보기이며 [릴리즈 runbook](../docs/current/runbooks/release.md)의 승인·검증 절차를 따릅니다.
 
@@ -45,19 +45,7 @@ PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도�
 - `./scripts/logs/logs.sh prune`
 - `./scripts/logs/ap-logs.sh <host> [collector|all]`
 
-## 5. review/
-두 형식의 리뷰 번들은 저장소에 고정한 Python으로 `review-bundle.py`를 실행합니다. 파일 목록과 해시 계산은 내보내기와 검증에서 같은 규칙을 사용합니다.
-
-- `./scripts/review/export-source-bundle.sh [output_dir] [allowlist_file]`
-- `./scripts/review/export-full-bundle.sh [output_dir]`
-- `INCLUDE_UNTRACKED=true ./scripts/review/export-full-bundle.sh [output_dir]`
-- `./scripts/review/verify-full-bundle.sh <bundle.tar.gz> [trusted_manifest_or_checksum_file]`
-
-full exporter는 현재도 `mode: full`과 합산 `content_sha256` manifest를 만듭니다.
-verifier의 `legacy` 명칭 분기는 이 현행 생산 형식이며 제거하지 않습니다.
-source exporter의 `hololive-review-bundle-v1`도 같은 verifier로 검증합니다.
-
-## 6. runtime/
+## 5. runtime/
 운영 중 런타임 상태 조회와 보정 작업에 사용하는 스크립트입니다. 알림 상태 조회와 requeue는 `sql/alarm-dispatch/`를, retention은 알림 워커의 삭제 쿼리를 읽습니다. PostgreSQL 진단은 `sql/pg-hotpath/`와 알림 워커의 실제 쿼리를 읽습니다. 워커 쿼리를 상대 경로로 찾으므로 저장소 구조를 유지해야 합니다.
 
 - `./scripts/runtime/pg-hotpath-explain-snapshot.sh --print-sql`로 DB에 연결하지 않고 실행할 SQL을 확인합니다. [실행 절차](../docs/current/runbooks/release.md#postgresql-hot-path-plan-gate)를 따릅니다.
@@ -67,13 +55,13 @@ source exporter의 `hololive-review-bundle-v1`도 같은 verifier로 검증합�
 - `./scripts/runtime/alarm-dispatch-outbox-retention.sh`
 - `./scripts/runtime/set-iris-base-url.sh`
 
-## 7. maintenance/
+## 6. maintenance/
 수동 적용용 PostgreSQL 유지보수 SQL과 정리 도구입니다.
 
 - `hololive_msa_hot_path_observability.sql`
 - `prune-ap-artifacts.sh` - `ap-host-native-deploy.sh`가 남긴 빌드 페이로드를 최신 N개만 남기는 수동 정리(기본 dry-run)
 
-## 8. systemd/
+## 7. systemd/
 호스트 배포용 systemd unit 정본입니다.
 
 - 중앙 container unit은 `deploy/quadlet/hololive-bot/`(Quadlet)이 소유합니다. `admin-dashboard-ingress-firewall.service`는 여기 있습니다.

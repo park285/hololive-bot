@@ -1,4 +1,3 @@
-use std::str::FromStr;
 use std::sync::Arc;
 
 use hololive_shared::failure::render;
@@ -13,35 +12,11 @@ use crate::kakaosender;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "lowercase")]
 pub enum Route {
     Text,
     RichText,
-}
-
-impl Route {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::RichText => "richtext",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown iris route")]
-pub struct ParseRouteError;
-
-impl FromStr for Route {
-    type Err = ParseRouteError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "text" => Ok(Self::Text),
-            "richtext" => Ok(Self::RichText),
-            _ => Err(ParseRouteError),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

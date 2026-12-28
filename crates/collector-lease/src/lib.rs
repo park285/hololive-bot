@@ -199,7 +199,7 @@ pub fn job_key(kind: JobKind, subject: &str) -> Result<String, Error> {
     let key = format!(
         "collector:{}:{}:{suffix}",
         contract.provider().as_str(),
-        kind.as_str()
+        kind.into_str()
     );
     if !bounded_token(&key, MAX_JOB_KEY_BYTES) {
         return Err(Error::InvalidJob("key is outside bounds"));

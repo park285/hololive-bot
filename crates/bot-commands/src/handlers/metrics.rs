@@ -8,36 +8,19 @@ const FALLBACK_TOTAL: Metric<'static> = Metric::counter(
     "Help and calendar image replies replaced with text, by command and reason (render_failed, send_failed, outcome_unknown without text).",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum FallbackCommand {
     Help,
     Calendar,
 }
 
-impl FallbackCommand {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Help => "help",
-            Self::Calendar => "calendar",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum FallbackReason {
     RenderFailed,
     SendFailed,
     OutcomeUnknown,
-}
-
-impl FallbackReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::RenderFailed => "render_failed",
-            Self::SendFailed => "send_failed",
-            Self::OutcomeUnknown => "outcome_unknown",
-        }
-    }
 }
 
 type FallbackCounts = BTreeMap<(FallbackCommand, FallbackReason), u64>;
@@ -65,7 +48,10 @@ impl FallbackMetrics {
     pub fn export(&self, families: &mut Families) {
         let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         for ((command, reason), total) in &*counts {
-            let labels = [("command", command.as_str()), ("reason", reason.as_str())];
+            let labels = [
+                ("command", command.into_str()),
+                ("reason", reason.into_str()),
+            ];
             families.add_count(FALLBACK_TOTAL, &labels, *total);
         }
     }

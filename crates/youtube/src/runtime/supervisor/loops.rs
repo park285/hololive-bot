@@ -233,7 +233,7 @@ impl<S: Store> Supervisor<S> {
             .flatten()
             .inspect_err(|fault| {
                 tracing::warn!(
-                    operation = operation.label(),
+                    operation = operation.into_str(),
                     error = %render(fault),
                     "youtube plane observation failed"
                 );

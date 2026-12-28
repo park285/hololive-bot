@@ -328,7 +328,7 @@ fn due(snapshot: &Snapshot, now: OffsetDateTime) -> bool {
 
 fn confirm(mut failure: CollectionError, last_error: &str) -> CollectionError {
     if failure.code == ErrorCode::Authentication
-        && last_error != ErrorCode::AuthenticationPending.as_str()
+        && last_error != ErrorCode::AuthenticationPending.into_str()
     {
         failure.code = ErrorCode::AuthenticationPending;
     }

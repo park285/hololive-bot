@@ -3,9 +3,7 @@ use std::time::SystemTime;
 
 use hololive_db::postgres::{self, Json, Querier, Statement, ToSql};
 use hololive_youtube_canonical::model::LiveStatus;
-use hololive_youtube_reconcile::live::{
-    Decision, EndEvidenceKind, EndReason, LifecycleOrigin, PendingEnd, SessionState,
-};
+use hololive_youtube_reconcile::live::{Decision, LifecycleOrigin, PendingEnd, SessionState};
 
 use super::super::super::error::Error;
 use super::super::stored_clock;
@@ -44,8 +42,8 @@ impl<'a> SessionParams<'a> {
         Self {
             session,
             title,
-            status: session.status.label(),
-            origin: session.lifecycle_origin.label(),
+            status: session.status.into_str(),
+            origin: session.lifecycle_origin.into_str(),
             last_seen_at: stored_clock(session.last_seen_at),
         }
     }
@@ -161,7 +159,7 @@ pub async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Resu
             &UPSERT_HEAD,
             &[
                 &session.video_id,
-                &session.status.label(),
+                &session.status.into_str(),
                 &clock.last_upcoming_positive_at,
                 &clock.last_upcoming_positive_seen_at,
                 &clock.last_live_positive_at,
@@ -170,11 +168,11 @@ pub async fn upsert_head(querier: &impl Querier, session: &SessionState) -> Resu
                 &clock.last_complete_absence_at,
                 &session.last_absence_scheduled_for,
                 &slots,
-                &clock.end_candidate_kind.map(EndEvidenceKind::label),
+                &clock.end_candidate_kind.map(|value| value.into_str()),
                 &clock.end_candidate_observation_id,
                 &clock.next_end_check_at,
                 &clock.ended_at,
-                &session.end_reason.map(EndReason::label),
+                &session.end_reason.map(|value| value.into_str()),
                 &session.first_absence_scheduled_for,
                 &session.second_absence_scheduled_for,
                 &session.last_absence_observation_id,
@@ -215,7 +213,7 @@ async fn upsert_pending(querier: &impl Querier, pending: &PendingEnd) -> Result<
             &[
                 &pending.video_id,
                 &pending.channel_id,
-                &pending.kind.label(),
+                &pending.kind.into_str(),
                 &pending.observation_id,
                 &pending.effective_at,
                 &pending.received_at,

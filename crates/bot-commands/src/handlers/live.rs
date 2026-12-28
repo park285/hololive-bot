@@ -105,7 +105,7 @@ fn log_diagnostics(snapshot: &Snapshot) {
         + diagnostics.ended_pending_ends
         + diagnostics.ended_head_mismatches;
     tracing::info!(
-        status = snapshot.status.as_str(),
+        status = snapshot.status.into_str(),
         covered = count(Reason::Covered),
         invalid_target = count(Reason::InvalidTarget),
         invalid_projection = count(Reason::InvalidProjection),

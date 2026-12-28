@@ -140,7 +140,7 @@ async fn persist(
             querier,
             observation,
             "youtube_channel_photo",
-            item.field.label(),
+            item.field.into_str(),
             item.existing_value_sha256.as_str(),
             item.attempted_value_sha256.as_str(),
         )
@@ -160,7 +160,7 @@ async fn persist_variant(
             &PERSIST_VARIANT,
             &[
                 &sample.channel_id,
-                &variant.kind.label(),
+                &variant.kind.into_str(),
                 &observation.provider().as_str(),
                 &sample.scheduled_for,
                 &variant.url,
@@ -189,7 +189,7 @@ async fn persist_head(
             &PERSIST_HEAD,
             &[
                 &channel_id,
-                &kind.label(),
+                &kind.into_str(),
                 &canonical.identity,
                 &canonical.url,
                 &canonical.width,

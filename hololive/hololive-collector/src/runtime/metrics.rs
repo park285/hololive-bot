@@ -94,7 +94,8 @@ const INTERVAL_BUCKETS: [f64; 13] = [
     86400.0,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Acquire {
     Acquired,
     NotAcquired,
@@ -102,18 +103,8 @@ pub enum Acquire {
     Error,
 }
 
-impl Acquire {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Acquired => "acquired",
-            Self::NotAcquired => "not_acquired",
-            Self::Superseded => "superseded",
-            Self::Error => "error",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum PublishOutcome {
     Inserted,
     Duplicate,
@@ -123,38 +114,14 @@ pub enum PublishOutcome {
     Empty,
 }
 
-impl PublishOutcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Inserted => "inserted",
-            Self::Duplicate => "duplicate",
-            Self::Collision => "collision",
-            Self::Rejected => "rejected",
-            Self::Superseded => "superseded",
-            Self::Empty => "empty",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum Enqueue {
     Accepted,
     Deduped,
     Full,
     Canceled,
     Invalid,
-}
-
-impl Enqueue {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Accepted => "ACCEPTED",
-            Self::Deduped => "DEDUPED",
-            Self::Full => "FULL",
-            Self::Canceled => "CANCELED",
-            Self::Invalid => "INVALID",
-        }
-    }
 }
 
 type Series = [&'static str; 2];
@@ -193,7 +160,7 @@ impl Default for Metrics {
 }
 
 const fn series(job: JobKind) -> Series {
-    [job.as_str(), job.provider().as_str()]
+    [job.into_str(), job.provider().as_str()]
 }
 
 fn observe(
@@ -217,7 +184,7 @@ impl Metrics {
         let mut state = self.state();
         *state
             .attempts
-            .entry([kind, provider, attempt.as_str()])
+            .entry([kind, provider, attempt.into_str()])
             .or_default() += 1;
         observe(
             &mut state.durations,
@@ -233,8 +200,8 @@ impl Metrics {
 
     pub fn completeness(&self, envelope: &Envelope) {
         let key = [
-            envelope.completeness.as_str(),
-            envelope.continuity.as_str(),
+            envelope.completeness.into_str(),
+            envelope.continuity.into_str(),
             envelope.observation_kind.as_str(),
             envelope.provider.as_str(),
         ];
@@ -246,7 +213,7 @@ impl Metrics {
         *self
             .state()
             .acquire
-            .entry([kind, provider, result.as_str()])
+            .entry([kind, provider, result.into_str()])
             .or_default() += 1;
     }
 
@@ -255,12 +222,12 @@ impl Metrics {
         *self
             .state()
             .lost
-            .entry([kind, phase.as_str(), provider])
+            .entry([kind, phase.into_str(), provider])
             .or_default() += 1;
     }
 
     pub fn publish(&self, provider: Provider, kind: &'static str, outcome: PublishOutcome) {
-        let key = [kind, outcome.as_str(), provider.as_str()];
+        let key = [kind, outcome.into_str(), provider.as_str()];
         *self.state().publish.entry(key).or_default() += 1;
     }
 
@@ -307,7 +274,7 @@ impl Metrics {
     }
 
     pub fn enqueue(&self, result: Enqueue) {
-        *self.state().enqueue.entry(result.as_str()).or_default() += 1;
+        *self.state().enqueue.entry(result.into_str()).or_default() += 1;
     }
 
     pub fn discovery_cycle(&self, failed: bool) {

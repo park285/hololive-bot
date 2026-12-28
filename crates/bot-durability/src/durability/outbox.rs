@@ -24,21 +24,12 @@ pub use operator::ManualReviewDelivery;
 pub use operator::{MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision};
 pub use reclaim::ReplyOutboxReclaim;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ReplyInsertOutcome {
     Inserted,
     AlreadyRecorded,
     PayloadDiverged,
-}
-
-impl ReplyInsertOutcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Inserted => "inserted",
-            Self::AlreadyRecorded => "already_recorded",
-            Self::PayloadDiverged => "payload_diverged",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -83,7 +83,7 @@ pub fn decision_request(
         QUESTION_INSTRUCTIONS,
         TYPE_CRITERIA
             .iter()
-            .map(|(kind, description)| (kind.code(), *description)),
+            .map(|(kind, description)| (kind.into_str(), *description)),
     );
     Ok(gemini::Request::new(input).question(QUESTION_KEY, question))
 }

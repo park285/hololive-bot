@@ -57,7 +57,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 "Sent per-room delivery"
             ),
             Mode::Grouped => {
-                rows_event!(info, self.meta, rows; channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = claimed.len(), "Sent grouped delivery");
+                rows_event!(info, self.meta, rows; channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = claimed.len(), "Sent grouped delivery");
             }
         }
         audit::result(claimed, mode, Sent::Success);
@@ -81,7 +81,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(delivery_id = started.claimed.rows[0].id, outbox_id = started.claimed.rows[0].outbox_id, room_id = identifier_token(&self.meta.room_id), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send per-room delivery");
             }
             Mode::Grouped => {
-                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
+                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Failed to send grouped delivery");
             }
         }
     }
@@ -158,13 +158,13 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
                 tracing::warn!(delivery_id = row.id, outbox_id = row.outbox_id, room_id = %identifier_token(&row.room_id), dedupe_key.count = dedupe_keys, error = %failure, "Per-room delivery send outcome unknown, holding row for stale sending quarantine");
             }
             Mode::Grouped => {
-                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Grouped delivery send outcome unknown, holding rows for stale sending quarantine");
+                rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = started.claimed.len(), dedupe_key.count = dedupe_keys, error = %failure, "Grouped delivery send outcome unknown, holding rows for stale sending quarantine");
             }
         }
     }
 
     fn log_fallback(&self, started: &Started, failure: &SendFailure) {
-        rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.label(), count = started.claimed.len(), dedupe_key.count = started.request.dedupe_keys.len(), error = %failure, "Grouped delivery send failed, falling back to version-fenced individual deliveries");
+        rows_event!(warn, self.meta, started.rows(); channel_id = %self.meta.channel_id, kind = self.meta.kind.into_str(), count = started.claimed.len(), dedupe_key.count = started.request.dedupe_keys.len(), error = %failure, "Grouped delivery send failed, falling back to version-fenced individual deliveries");
     }
 
     async fn fallback_requests(

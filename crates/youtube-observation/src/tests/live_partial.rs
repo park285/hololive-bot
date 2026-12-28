@@ -306,7 +306,12 @@ async fn consumed_partial_matches_fully_loaded_decision() {
         let stored = holodex
             .stored_decision(evidence.observation_id, &application.key)
             .await;
-        assert_eq!(stored, application.outcome.label(), "{}", application.key);
+        assert_eq!(
+            stored,
+            application.outcome.into_str(),
+            "{}",
+            application.key
+        );
     }
 }
 

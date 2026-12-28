@@ -205,12 +205,12 @@ fn prefix_defaults_and_trims() {
 
 #[test]
 fn error_keys_are_unique_snake_case() {
-    let mut keys: Vec<&str> = ErrorKey::ALL.iter().map(|key| key.as_str()).collect();
+    let mut keys: Vec<&str> = ErrorKey::ALL.iter().map(ErrorKey::into_str).collect();
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), ErrorKey::ALL.len());
     assert_eq!(
-        ErrorKey::CommandProcessingFailed.as_str(),
+        ErrorKey::CommandProcessingFailed.into_str(),
         "command_processing_failed"
     );
 }

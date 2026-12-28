@@ -109,7 +109,7 @@ async fn insert_group(
     group: &[&Notification],
     now: SystemTime,
 ) -> Result<(), WriteError> {
-    let kinds: Vec<&str> = group.iter().map(|row| row.kind().label()).collect();
+    let kinds: Vec<&str> = group.iter().map(|row| row.kind().into_str()).collect();
     let bodies: Vec<Body<'_>> = group.iter().map(|row| Body::of(&row.payload)).collect();
     let mut params: Vec<&(dyn ToSql + Sync)> = Vec::with_capacity(group.len() * COLUMNS);
     for ((row, kind), body) in group.iter().zip(&kinds).zip(&bodies) {

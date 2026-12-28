@@ -34,7 +34,7 @@ pub(super) fn covers(coverage: &GlobalChannelCoverageV1, session: &SessionState)
         && (statuses.is_empty()
             || statuses
                 .iter()
-                .any(|status| status == session.status.label()))
+                .any(|status| status == session.status.into_str()))
 }
 
 pub fn ignored_history_required(state: &State, evidence: &Evidence) -> Vec<String> {

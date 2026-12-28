@@ -81,7 +81,8 @@ pub enum Verdict {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum SendState {
     Accepted,
     NotSent,
@@ -93,14 +94,6 @@ impl SendState {
         match kakaobot::Receipt::parse(request_id) {
             Some(kakaobot::Receipt::BotNotInRoom) => Self::NotSent,
             Some(kakaobot::Receipt::Delivered) | None => Self::Accepted,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Accepted => "accepted",
-            Self::NotSent => "not_sent",
-            Self::Uncertain => "uncertain",
         }
     }
 }

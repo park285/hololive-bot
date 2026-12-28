@@ -51,18 +51,18 @@ impl<'a> From<&'a Poster> for PosterView<'a> {
             image_url: &candidate.image_url,
             posted_at: timestamp(candidate.posted_at),
             text_excerpt: &candidate.text_excerpt,
-            review_status: poster.review_status.as_str(),
+            review_status: poster.review_status.into_str(),
             week_start: poster.week.map(|week| day(week.start())),
             week_end: poster.week.map(|week| day(week.end())),
             reviewed_at: poster.reviewed_at.map(timestamp),
-            reviewed_by: poster.reviewed_by.map_or("", |by| by.as_str()),
+            reviewed_by: poster.reviewed_by.map_or("", |by| by.into_str()),
             review_request_reason: poster
                 .review_request_reason
-                .map_or("", |reason| reason.as_str()),
+                .map_or("", |reason| reason.into_str()),
             revision: poster.revision.to_string(),
             created_at: timestamp(poster.created_at),
             updated_at: timestamp(poster.updated_at),
-            rows_status: poster.rows_status.as_str(),
+            rows_status: poster.rows_status.into_str(),
             rows_error: &poster.rows_error,
             rows_extracted_at: poster.rows_extracted_at.map(timestamp),
             rows_count: poster.rows_count,
@@ -88,12 +88,12 @@ impl<'a> From<&'a Change> for ChangeView<'a> {
     fn from(change: &'a Change) -> Self {
         Self {
             item: change.item,
-            kind: change.kind.as_str(),
+            kind: change.kind.into_str(),
             reason: &change.reason,
             slot: (change.slot > 0).then_some(change.slot),
             day: change.day.map(day),
             start: change.start.as_deref(),
-            status: change.status.map_or("", |status| status.as_str()),
+            status: change.status.map_or("", |status| status.into_str()),
             text: &change.text,
             title_ko: &change.title_ko,
         }
@@ -124,7 +124,7 @@ impl<'a> From<&'a PosterPost> for PostView<'a> {
             post_url: scheduleposter::post_url(post.id, &post.text_excerpt),
             posted_at: timestamp(post.posted_at),
             text_excerpt: &post.text_excerpt,
-            status: post.status.as_str(),
+            status: post.status.into_str(),
             reason: &post.reason,
             current: post.current,
             revocable: post.revocable,
@@ -147,7 +147,7 @@ impl<'a> From<&'a Step> for StepView<'a> {
         Self {
             post_id: step.change.post_id.to_string(),
             item: step.change.item,
-            kind: step.change.kind.as_str(),
+            kind: step.change.kind.into_str(),
         }
     }
 }
@@ -194,7 +194,7 @@ impl<'a> From<&'a Slot> for SlotView<'a> {
             day: day(row.day),
             start: &row.start,
             end: &row.end,
-            status: row.status.as_str(),
+            status: row.status.into_str(),
             source_zone: &row.source_zone,
             source_text: &row.source_text,
             badges: &row.badges,

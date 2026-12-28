@@ -10,7 +10,7 @@ use super::schedule::until;
 use super::support::{PhotoServer, Reply, always, photos, resolving_photos, uncompressed_png};
 use crate::render::draw::tests::{block, pending};
 use crate::render::draw::{Demand, Priority, RenderExecutor, RenderFlights};
-use crate::render::metrics::{CacheName, Lookup, Metrics, Path, Tier};
+use crate::render::metrics::{CacheName, Lookup, Metrics, Path};
 use crate::render::photos::{CachePolicy, FetchError, MAX_FETCHES, PhotoLoader, Photos};
 
 const AVATAR: &str = "/avatar=s88-c";
@@ -57,7 +57,7 @@ async fn a_loaded_photo_is_reused_without_another_request() {
         assert!(photo.is_ok());
     }
     assert_eq!(server.traffic.requests(), 1);
-    let count = |result| metrics.lookups((CacheName::Photo, Tier::Memory, Path::Request, result));
+    let count = |result| metrics.lookups((CacheName::Photo, Path::Request, result));
     assert_eq!((count(Lookup::Miss), count(Lookup::Hit)), (1, 1));
 }
 
@@ -161,12 +161,12 @@ async fn an_expired_batch_does_not_cancel_a_later_batches_photo() {
     tokio::time::advance(short).await;
     tokio::time::resume();
     let expired = early.await.expect("early batch");
-    assert_eq!(expired.policy, CachePolicy::UNCACHEABLE);
+    assert_eq!(expired.policy, CachePolicy::Uncacheable);
     assert!(expired.photos.is_empty());
     held.release.send(()).expect("release");
     held.thread.await.expect("blocker").expect("run");
     let fetched = late.await.expect("later batch");
-    assert_eq!(fetched.policy, CachePolicy::CACHEABLE);
+    assert_eq!(fetched.policy, CachePolicy::Complete);
     assert!(fetched.photos.contains_key(&server.url(AVATAR)));
     assert_eq!(server.traffic.requests(), 1);
 }
@@ -293,7 +293,7 @@ async fn photos_download_concurrently_within_the_worker_limit() {
     let fetched = loader(&server.photos()).fetch(&urls, false).await;
     assert_eq!(fetched.photos.len(), MAX_FETCHES);
     assert_eq!(server.traffic.max_in_flight.load(Ordering::SeqCst), 4);
-    assert_eq!(fetched.policy, CachePolicy::CACHEABLE);
+    assert_eq!(fetched.policy, CachePolicy::Complete);
 }
 
 #[tokio::test]
@@ -303,11 +303,11 @@ async fn a_truncated_photo_set_is_not_cacheable() {
         .fetch(&[server.url(AVATAR)], true)
         .await;
     assert_eq!(fetched.photos.len(), 1);
-    assert_eq!(fetched.policy, CachePolicy::UNCACHEABLE);
+    assert_eq!(fetched.policy, CachePolicy::Uncacheable);
 }
 
 #[tokio::test]
-async fn an_ordinary_failure_keeps_the_result_out_of_the_shared_cache_only() {
+async fn an_ordinary_failure_marks_the_result_as_missing_a_photo() {
     let route = Arc::new(|path: &str| {
         if path.starts_with("/bad") {
             Reply::Body("text/html", b"<html>".to_vec())
@@ -319,7 +319,7 @@ async fn an_ordinary_failure_keeps_the_result_out_of_the_shared_cache_only() {
     let urls = [server.url(AVATAR), server.url("/bad=s88")];
     let fetched = loader(&server.photos()).fetch(&urls, false).await;
     assert_eq!(fetched.photos.len(), 1);
-    assert_eq!(fetched.policy, CachePolicy::CACHEABLE.without_disk());
+    assert_eq!(fetched.policy, CachePolicy::MissingPhoto);
 }
 
 #[tokio::test]
@@ -339,7 +339,7 @@ async fn budget_expiry_keeps_finished_photos_but_makes_the_result_uncacheable() 
         .await;
     assert!(fetched.photos.contains_key(&first));
     assert!(!fetched.photos.contains_key(&second));
-    assert_eq!(fetched.policy, CachePolicy::UNCACHEABLE);
+    assert_eq!(fetched.policy, CachePolicy::Uncacheable);
 }
 
 #[tokio::test]
@@ -348,7 +348,7 @@ async fn an_unreachable_host_is_an_ordinary_failure() {
         .fetch(&["http://photo.test:9/a=s88".to_owned()], false)
         .await;
     assert!(fetched.photos.is_empty());
-    assert_eq!(fetched.policy, CachePolicy::CACHEABLE.without_disk());
+    assert_eq!(fetched.policy, CachePolicy::MissingPhoto);
 }
 
 type Location = fn(u16) -> String;

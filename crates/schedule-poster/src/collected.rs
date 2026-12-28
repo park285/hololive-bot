@@ -662,7 +662,7 @@ fn to_extracted(row: &Row) -> ExtractedRow {
         start: (!row.start.is_empty()).then(|| row.start.clone()),
         end: (!row.end.is_empty()).then(|| row.end.clone()),
         tz: (!row.tz.is_empty()).then(|| row.tz.clone()),
-        status: row.status.as_str().to_owned(),
+        status: row.status.into_str().to_owned(),
         text: row.source_text.clone(),
         badges: row.badges.clone(),
         updates: Vec::new(),

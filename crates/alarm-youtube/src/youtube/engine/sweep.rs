@@ -275,7 +275,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         if report.result.outcome != ApplyOutcome::Applied {
             return Err(format!(
                 "revive failed lifecycle groups: outcome {}",
-                report.result.outcome.label()
+                report.result.outcome.into_str()
             ));
         }
         let fanout = inner

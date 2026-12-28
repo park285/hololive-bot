@@ -38,7 +38,7 @@ pub const RENDER_FAILURE: Key = Key {
 const fn alarm_type(kind: AlarmKind) -> Key {
     Key {
         namespace: messagestrings::NAMESPACE_ALARM_TYPE,
-        name: kind.label(),
+        name: kind.into_str(),
         args: 0,
     }
 }
@@ -121,7 +121,7 @@ impl Formatter {
 
     pub fn resolve_error(&self, key: ErrorKey) -> &str {
         self.strings
-            .lookup(messagestrings::NAMESPACE_ERROR, key.as_str())
+            .lookup(messagestrings::NAMESPACE_ERROR, key.into_str())
             .unwrap_or_default()
     }
 
@@ -190,7 +190,7 @@ impl<'a> Reply<'a> {
                 Ok(text)
             }
             Err(error) => {
-                tracing::error!(template_key = key.as_str(), error = %error, "template render failed");
+                tracing::error!(template_key = key.into_str(), error = %error, "template render failed");
                 Err(error)
             }
         }

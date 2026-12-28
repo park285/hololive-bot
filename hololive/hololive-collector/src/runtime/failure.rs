@@ -10,21 +10,12 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum LeasePhase {
     Renew,
     Collect,
     Publish,
-}
-
-impl LeasePhase {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Renew => "renew",
-            Self::Collect => "collect",
-            Self::Publish => "publish",
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -148,7 +139,8 @@ pub enum FailureAction {
     ReleaseSuperseded,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum FatalPhase {
     ResultValidation,
     Collection,
@@ -156,19 +148,8 @@ pub enum FatalPhase {
     Scheduler,
 }
 
-impl FatalPhase {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ResultValidation => "result_validation",
-            Self::Collection => "collection",
-            Self::LeaseSupervision => "lease_supervision",
-            Self::Scheduler => "scheduler",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("collector scheduler fatal in {}: {}", .phase.as_str(), .detail)]
+#[error("collector scheduler fatal in {}: {}", .phase.into_str(), .detail)]
 pub struct Fatal {
     pub phase: FatalPhase,
     pub detail: String,
@@ -233,19 +214,11 @@ fn failure_action(error: &RunError) -> FailureAction {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Supervision {
     Renew,
     Cleanup,
-}
-
-impl Supervision {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Renew => "renew",
-            Self::Cleanup => "cleanup",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -315,7 +288,8 @@ pub fn run_cause(result: &RunResult<RunError>) -> Option<CollectError> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Attempt {
     Success,
     Superseded,
@@ -323,19 +297,6 @@ pub enum Attempt {
     Canceled,
     ParserDrift,
     Failed,
-}
-
-impl Attempt {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Superseded => "superseded",
-            Self::Timeout => "timeout",
-            Self::Canceled => "canceled",
-            Self::ParserDrift => "parser_drift",
-            Self::Failed => "failed",
-        }
-    }
 }
 
 pub fn attempt(result: &RunResult<RunError>) -> Attempt {

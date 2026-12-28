@@ -55,7 +55,7 @@ pub enum Invalid {
     ChannelId,
     #[error("host_id is not a subscription host of channel_id")]
     HostId,
-    #[error("alarm type {} cannot be subscribed", .0.label())]
+    #[error("alarm type {} cannot be subscribed", .0.into_str())]
     Kind(AlarmKind),
     #[error("user_id must be at most {USER_ID_CHARS} characters")]
     UserId,
@@ -111,7 +111,7 @@ fn kinds(requested: &[AlarmKind]) -> Result<Vec<&'static str>, Invalid> {
     };
     kinds.sort_unstable();
     kinds.dedup();
-    Ok(kinds.into_iter().map(AlarmKind::label).collect())
+    Ok(kinds.into_iter().map(|value| value.into_str()).collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

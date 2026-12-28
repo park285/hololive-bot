@@ -1,8 +1,7 @@
-use std::fmt;
-
 use hololive_model::contracts::alarm::{AlarmKind, GradeRegion};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::Display, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CommandType {
     Live,
     Upcoming,
@@ -21,36 +20,6 @@ pub enum CommandType {
     BroadcastThumbnail,
     BroadcastTime,
     Unknown,
-}
-
-impl CommandType {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Live => "live",
-            Self::Upcoming => "upcoming",
-            Self::Schedule => "schedule",
-            Self::SchedulePoster => "schedule_poster",
-            Self::EventGrade => "event_grade",
-            Self::Help => "help",
-            Self::AlarmAdd => "alarm_add",
-            Self::AlarmRemove => "alarm_remove",
-            Self::AlarmList => "alarm_list",
-            Self::AlarmClear => "alarm_clear",
-            Self::AlarmInvalid => "alarm_invalid",
-            Self::MemberInfo => "member_info",
-            Self::Calendar => "calendar",
-            Self::BroadcastHistory => "broadcast_history",
-            Self::BroadcastThumbnail => "broadcast_thumbnail",
-            Self::BroadcastTime => "broadcast_time",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
-impl fmt::Display for CommandType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

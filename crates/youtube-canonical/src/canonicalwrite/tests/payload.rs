@@ -166,7 +166,7 @@ async fn rows_written_by_the_canonical_writer_round_trip_with_the_shared_contrac
     for notification in videos.notifications.iter().chain(&community.notifications) {
         let name = format!(
             "{}:{}",
-            notification.kind().label(),
+            notification.kind().into_str(),
             notification.content_id
         );
         assert_eq!(

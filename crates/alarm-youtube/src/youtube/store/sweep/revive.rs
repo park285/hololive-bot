@@ -178,7 +178,7 @@ impl Store {
             .query(
                 &REVIVE_CANDIDATES,
                 &[
-                    &DeliveryStatus::Failed.label(),
+                    &DeliveryStatus::Failed.into_str(),
                     &millis(self.config.lock_timeout),
                     &millis(batch.policy.freshness()),
                     &limit_param(batch.limit),

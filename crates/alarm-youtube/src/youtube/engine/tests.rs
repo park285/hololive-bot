@@ -170,8 +170,11 @@ impl Fixture {
     }
 
     async fn outbox(&self, kind: OutboxKind, content_id: &str, payload: &str) -> i64 {
-        self.scalar(&OUTBOX, &[&kind.label(), &CHANNEL, &content_id, &payload])
-            .await
+        self.scalar(
+            &OUTBOX,
+            &[&kind.into_str(), &CHANNEL, &content_id, &payload],
+        )
+        .await
     }
 
     async fn video(&self, kind: OutboxKind, video_id: &str, title: &str) -> i64 {
@@ -189,7 +192,10 @@ impl Fixture {
     }
 
     async fn subscribe_all(&self, room: &str, kinds: &[OutboxKind]) {
-        let types: Vec<&str> = kinds.iter().map(|kind| kind.alarm_kind().label()).collect();
+        let types: Vec<&str> = kinds
+            .iter()
+            .map(|kind| kind.alarm_kind().into_str())
+            .collect();
         self.run(&SUBSCRIBE, &[&room, &CHANNEL, &types, &""]).await;
     }
 

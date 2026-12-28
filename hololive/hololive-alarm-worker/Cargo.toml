@@ -27,7 +27,6 @@ hololive-shared.workspace = true
 http.workspace = true
 iris-client.workspace = true
 thiserror.workspace = true
-time.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal"] }
 tokio-util.workspace = true
 tracing.workspace = true

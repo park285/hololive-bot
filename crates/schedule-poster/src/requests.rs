@@ -28,7 +28,7 @@ fn statuses() -> Vec<&'static str> {
         RowStatus::Cancelled,
         RowStatus::Off,
     ]
-    .map(RowStatus::as_str)
+    .map(|value| value.into_str())
     .to_vec()
 }
 
@@ -275,7 +275,7 @@ fn rows_config(stage: &RowStageConfig, system: &str, schema: Schema) -> Generati
         response_schema: schema,
         temperature: stage.temperature,
         thinking_config: ThinkingConfig {
-            level: stage.thinking_level.as_str(),
+            level: stage.thinking_level.into_str(),
         },
         system_instruction: system.to_owned(),
     }
@@ -283,7 +283,7 @@ fn rows_config(stage: &RowStageConfig, system: &str, schema: Schema) -> Generati
 
 pub fn poster_contents(image: &Image, prompt: &str) -> Vec<Content> {
     vec![Content::user(vec![
-        Part::bytes(&image.data, image.mime.as_str()),
+        Part::bytes(&image.data, image.mime.into_str()),
         Part::text(prompt),
     ])]
 }

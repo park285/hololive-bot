@@ -210,7 +210,7 @@ impl Shared {
             {
                 self.metrics.timeline_event(task, TimelineEvent::Slowdown);
                 tracing::warn!(
-                    task = task.label(),
+                    task = task.into_str(),
                     channel_id = target.channel_id,
                     "Schedule poster timeline requests slowed after cross-account HTTP 500s"
                 );
@@ -222,7 +222,7 @@ impl Shared {
             page_retries += 1;
             self.metrics.timeline_event(task, TimelineEvent::Eligible);
             tracing::warn!(
-                task = task.label(),
+                task = task.into_str(),
                 channel_id = target.channel_id,
                 page = number,
                 attempt = page_retries,
@@ -249,7 +249,7 @@ impl Shared {
         if page_retries > 0 {
             self.metrics.timeline_event(task, TimelineEvent::Recovered);
             tracing::info!(
-                task = task.label(),
+                task = task.into_str(),
                 channel_id,
                 page,
                 page_retries,

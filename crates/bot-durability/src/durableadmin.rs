@@ -131,7 +131,7 @@ async fn run_decision(
     .await;
     let mut failure = attached.failure;
     if let Some(outcome) = attached.value
-        && let Err(error) = writeln!(console.stdout, "outcome={}", outcome.as_str())
+        && let Err(error) = writeln!(console.stdout, "outcome={}", outcome.into_str())
     {
         failure.get_or_insert(AdminError::Output(error));
     }

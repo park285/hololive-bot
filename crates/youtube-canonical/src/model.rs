@@ -14,53 +14,31 @@ pub fn timestamp(at: SystemTime) -> Option<Timestamp> {
     Timestamp::new(OffsetDateTime::from(at))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum LiveStatus {
     Upcoming,
     Live,
     Ended,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown live status")]
-pub struct ParseLiveStatusError;
-
-impl LiveStatus {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Upcoming => "UPCOMING",
-            Self::Live => "LIVE",
-            Self::Ended => "ENDED",
-        }
-    }
-}
-
-impl std::str::FromStr for LiveStatus {
-    type Err = ParseLiveStatusError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        [Self::Upcoming, Self::Live, Self::Ended]
-            .into_iter()
-            .find(|status| status.label() == label)
-            .ok_or(ParseLiveStatusError)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum WatermarkType {
     Video,
     Short,
     CommunityPost,
-}
-
-impl WatermarkType {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Video => "VIDEO",
-            Self::Short => "SHORT",
-            Self::CommunityPost => "COMMUNITY_POST",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -135,7 +135,7 @@ pub(super) fn export(families: &mut Families) {
             let labels = [
                 ("operation", PAGE),
                 ("outcome", outcome),
-                ("reason", reason.label()),
+                ("reason", reason.into_str()),
             ];
             families.add_count(FALLBACK, &labels, *count);
         }
@@ -143,7 +143,7 @@ pub(super) fn export(families: &mut Families) {
             let labels = [
                 ("source", SOURCE),
                 ("outcome", outcome),
-                ("reason", reason.label()),
+                ("reason", reason.into_str()),
             ];
             families.add_count(REQUESTS, &labels, *count);
         }

@@ -87,7 +87,7 @@ impl LogicalKey {
 
     pub fn hash(&self) -> String {
         let mut hasher = Sha256::new();
-        hasher.update(self.kind.label().as_bytes());
+        hasher.update(self.kind.into_str().as_bytes());
         hasher.update(&[0]);
         hasher.update(self.logical_id.as_bytes());
         hasher.update(&[0]);

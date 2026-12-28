@@ -1,11 +1,9 @@
 use std::collections::{HashMap, HashSet};
-use std::str::FromStr;
 use std::time::{Instant, SystemTime};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
-use thiserror::Error;
 
 use super::apply::apply_rows;
 use super::claim::StartedOperation;
@@ -38,34 +36,11 @@ const _: () = assert!(
 );
 const ADVANCE_REASON: &str = "provider_transport";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "lowercase")]
 pub enum Route {
     Text,
     RichText,
-}
-
-impl Route {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::RichText => "richtext",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown send request route")]
-pub struct ParseRouteError;
-
-impl FromStr for Route {
-    type Err = ParseRouteError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        [Self::Text, Self::RichText]
-            .into_iter()
-            .find(|route| route.label() == label)
-            .ok_or(ParseRouteError)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,7 +141,7 @@ impl LockedMember {
     }
 
     fn matches(&self, before: &Delivery) -> bool {
-        self.status == DeliveryStatus::Pending.label()
+        self.status == DeliveryStatus::Pending.into_str()
             && self.row_version == before.row_version
             && self.locked_by == before.locked_by
             && self.room_id == before.room_id
@@ -221,7 +196,7 @@ async fn insert_request(
                 &hash,
                 &request.dedupe_keys,
                 &request.member_ids,
-                &request.route.label(),
+                &request.route.into_str(),
             ],
         )
         .await?;

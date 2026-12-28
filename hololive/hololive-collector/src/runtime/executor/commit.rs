@@ -51,7 +51,7 @@ impl Executor {
         let observers = &self.observers;
         observers
             .metrics
-            .publish(job.provider(), job.as_str(), PublishOutcome::Empty);
+            .publish(job.provider(), job.into_str(), PublishOutcome::Empty);
         observers.readiness.observe_success();
         observers.metrics.success(job, OffsetDateTime::now_utc());
         Ok(())
