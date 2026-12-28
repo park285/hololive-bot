@@ -100,6 +100,8 @@ run_content_gates() {
 
   source "${SCRIPT_DIR}/local-ci.sh"
   run_local_ci true false
+  echo "[pre-push] migration lineages (fresh install, epoch-3 and epoch-4 ledgers)"
+  bash scripts/ci/verify-epoch5-lineage.sh
 }
 
 run_dependency_hygiene() {
