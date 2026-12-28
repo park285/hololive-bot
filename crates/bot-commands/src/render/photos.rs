@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::flight::{FlightError, FlightOptions};
 use cache::sieve::{InsertOptions, Limits};
@@ -67,7 +66,7 @@ pub(super) enum FetchError {
 
 #[derive(Clone)]
 struct Source {
-    data: Bytes,
+    data: Arc<[u8]>,
     format: Format,
 }
 
@@ -261,7 +260,10 @@ impl PhotoLoader {
                 httputil::ReadError::TooLarge { .. } => FetchError::TooLarge,
                 httputil::ReadError::Body(error) => FetchError::Request(error),
             })?;
-        Ok(Source { data, format })
+        Ok(Source {
+            data: Arc::from(&*data),
+            format,
+        })
     }
 
     fn lookup(&self, result: Lookup) {
