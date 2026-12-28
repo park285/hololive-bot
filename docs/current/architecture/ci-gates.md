@@ -30,7 +30,7 @@ SQL 안전 정책과 topology 설정 일치를 검사합니다.
 `pre-push-gate.sh`의 전체 모드는 운영 이미지 목록 검사와 Python 스크립트 시험 두 건을 항상 실행합니다. release version 검사는 전체 모드에서는 항상 실행하고, 기본 모드에서는 변경 경로에 따라 선택합니다.
 함수 길이·복잡도·중첩은 `clippy.toml`의 한도가 검사하며 별도 구조 예산 검사는 없습니다.
 
-로컬 전체 Rust 게이트의 `cargo fmt --all`과 기본·전체 기능 Clippy는 `hololive-scripttest`도 검사하므로 `local-ci.sh`는 이를 반복하지 않습니다. `RUST_GATE_PACKAGES`로 범위를 좁히면 스크립트 시험 크레이트의 Clippy를 별도로 실행하며, 스크립트 동작 시험은 그대로 전부 실행합니다. full pre-push는 상속된 패키지 선택과 관계없이 전체 Rust 게이트를 실행한 뒤 로컬 빌드·헬퍼·스크립트 동작 시험을 이어갑니다.
+로컬 전체 Rust 게이트의 `cargo fmt --all`과 기본·전체 기능 Clippy는 `hololive-scripttest`도 검사하므로 `local-ci.sh`는 이를 반복하지 않습니다. `RUST_GATE_PACKAGES`로 범위를 좁히면 스크립트 시험 크레이트의 Clippy를 별도로 실행하며, 스크립트 동작 시험은 그대로 전부 실행합니다. full pre-push는 상속된 패키지 선택과 관계없이 전체 Rust 게이트를 실행한 뒤 로컬 빌드·헬퍼·스크립트 동작 시험을 이어가고, 마지막에 `verify-epoch5-lineage.sh`로 신규 설치와 기존 두 계보의 마이그레이션을 검사합니다. Rust 시험은 신규 설치 원장만 다루며 원격 CI는 이 계보 검사를 실행하지 않습니다.
 
 Rust 작업공간(`hololive/`와 `crates/`)은 `scripts/ci/rust-gate.sh`가 검사합니다. 이미지 빌드는 digest로 고정한 빌더의 rustup으로 `rust-toolchain.toml`에 지정한 컴파일러와 대상 표준 라이브러리를 설치합니다.
 

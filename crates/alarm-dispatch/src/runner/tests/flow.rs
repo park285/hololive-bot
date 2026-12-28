@@ -18,7 +18,7 @@ async fn dispatched(fixture: &Fixture) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_admitted_send_marks_the_rows_sent() {
-    let fixture = Fixture::new([Reply::Json(200, ACCEPTED)]).await;
+    let fixture = Fixture::new([Reply::Json(202, ACCEPTED)]).await;
     fixture.publish(delivery("vecHappy001", &[])).await;
     dispatched(&fixture).await;
     assert_eq!(fixture.row().await.0, "sent");
@@ -32,12 +32,46 @@ async fn an_admitted_send_marks_the_rows_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_not_admitted_send_is_scheduled_for_retry() {
-    let fixture = Fixture::new([Reply::Json(503, BUSY)]).await;
-    fixture.publish(delivery("vecRetry001", &[])).await;
-    dispatched(&fixture).await;
-    assert_eq!(fixture.row().await, row("retry", 1, "http_5xx"));
-    assert_eq!(fixture.runner.metrics.retry_scheduled.get(), 1);
+async fn gateway_errors_retry_only_the_same_pinned_request() {
+    for status in [502, 503] {
+        let fixture = Fixture::new([Reply::Json(status, BUSY), Reply::Json(202, ACCEPTED)]).await;
+        fixture.publish(delivery("vecRetry001", &[])).await;
+        dispatched(&fixture).await;
+        assert_eq!(fixture.row().await, row("retry", 1, "http_5xx"));
+        assert_eq!(fixture.runner.metrics.retry_scheduled.get(), 1);
+        fixture.exec("UPDATE alarm_dispatch_deliveries SET next_attempt_at = now() - interval '1 second'", &[]).await;
+        dispatched(&fixture).await;
+        assert_eq!(fixture.row().await.0, "sent");
+        let sent = fixture.iris.requests();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0], sent[1]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_admission_with_room_failure_cancels_the_unit_and_pauses_the_room() {
+    for (failure, handoff) in [
+        (
+            r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined","requestId":"reply-123"}"#,
+            "SELECT request_generation = 0 AND handoff_request_id = 'reply-123' AND handoff_next_check_at IS NULL AND handoff_checked_at IS NOT NULL FROM alarm_dispatch_send_units",
+        ),
+        (
+            r#"{"code":"CLIENT_REQUEST_ID_FAILED","reason":"room_not_joined"}"#,
+            "SELECT request_generation = 0 AND handoff_request_id IS NULL AND handoff_next_check_at IS NULL AND handoff_checked_at IS NULL FROM alarm_dispatch_send_units",
+        ),
+    ] {
+        let fixture = Fixture::new([Reply::Json(409, failure)]).await;
+        fixture.publish(delivery("vecAbsent01", &[])).await;
+        dispatched(&fixture).await;
+        assert_eq!(
+            fixture.row().await,
+            row("cancelled", 1, "handoff_room_not_joined")
+        );
+        assert!(fixture.flag(handoff).await);
+        assert!(fixture.flag("SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id='room-a' AND reason='room_not_joined')").await);
+        assert_eq!(fixture.iris.requests().len(), 1);
+        assert_eq!(fixture.runner.metrics.room_not_joined.get(), 1);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -55,30 +89,39 @@ async fn a_long_retry_after_hint_is_clamped_to_five_minutes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_exhausted_retry_budget_moves_to_dlq_and_releases_the_claim_key() {
-    let fixture = Fixture::new([Reply::Json(503, BUSY)]).await;
-    fixture
-        .kv
-        .set(CLAIM_KEY, "1", Duration::from_hours(1))
-        .await
-        .expect("claim key");
-    fixture.publish(delivery("vecDlq00001", &[CLAIM_KEY])).await;
-    fixture
-        .exec(
-            "UPDATE alarm_dispatch_deliveries SET attempt_count = 5",
-            &[],
-        )
-        .await;
-    dispatched(&fixture).await;
-    assert_eq!(fixture.row().await, row("dlq", 6, "http_5xx"));
-    assert_eq!(fixture.kv.value(CLAIM_KEY), None);
-    assert_eq!(fixture.runner.metrics.claim_released.get(), 1);
-    assert_eq!(fixture.runner.metrics.dlq.get(), 1);
+async fn an_exhausted_retry_budget_releases_the_claim_key_only_after_a_definite_rejection() {
+    for status in [429, 502, 503] {
+        let fixture = Fixture::new([Reply::Json(status, BUSY)]).await;
+        fixture
+            .kv
+            .set(CLAIM_KEY, "1", Duration::from_hours(1))
+            .await
+            .expect("claim key");
+        fixture.publish(delivery("vecDlq00001", &[CLAIM_KEY])).await;
+        fixture
+            .exec(
+                "UPDATE alarm_dispatch_deliveries SET attempt_count = 5",
+                &[],
+            )
+            .await;
+        dispatched(&fixture).await;
+        if status == 429 {
+            assert_eq!(fixture.row().await, row("dlq", 6, "http_4xx"));
+            assert_eq!(fixture.kv.value(CLAIM_KEY), None);
+            assert_eq!(fixture.runner.metrics.claim_released.get(), 1);
+            assert_eq!(fixture.runner.metrics.dlq.get(), 1);
+        } else {
+            assert_eq!(fixture.row().await, row("quarantined", 5, "http_5xx"));
+            assert_eq!(fixture.kv.value(CLAIM_KEY).as_deref(), Some("1"));
+            assert_eq!(fixture.runner.metrics.post_send_quarantined.get(), 1);
+            assert_eq!(fixture.runner.metrics.dlq.get(), 0);
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_render_failure_is_routed_before_anything_is_sent() {
-    let fixture = Fixture::new([Reply::Json(200, ACCEPTED)]).await;
+    let fixture = Fixture::new([Reply::Json(202, ACCEPTED)]).await;
     let mut oversized = delivery("vecRender01", &[]);
     let Event::Broadcast(broadcast) = &mut oversized.event else {
         panic!("expected broadcast");
@@ -92,7 +135,7 @@ async fn a_render_failure_is_routed_before_anything_is_sent() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_transport_ambiguous_send_is_retried_on_the_same_request() {
-    let fixture = Fixture::new([Reply::Abort, Reply::Json(200, ACCEPTED)]).await;
+    let fixture = Fixture::new([Reply::Abort, Reply::Json(202, ACCEPTED)]).await;
     fixture.publish(delivery("vecAbort001", &[])).await;
     dispatched(&fixture).await;
     assert_eq!(fixture.row().await, row("retry", 1, "network"));

@@ -55,6 +55,7 @@ deployment-only = []
 
 [dev-dependencies]
 base64.workspace = true
+iris-client = { workspace = true, features = ["test-support"] }
 hololive-valkey = { workspace = true, features = ["test-support"] }
 hololive-api-shared = { workspace = true, features = ["test-support"] }
 hololive-bot-commands = { workspace = true, features = ["test-support"] }

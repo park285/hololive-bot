@@ -81,6 +81,16 @@ fn snapshots_decide_the_next_ledger_transition() {
             true,
             Decision::RoomNotJoined,
         ),
+        (
+            "failed",
+            Some("future_failure"),
+            0,
+            true,
+            quarantine(
+                Code::OutcomeUnknown,
+                "iris reply failure reason is not recognized",
+            ),
+        ),
         ("failed", None, 0, true, Decision::Reissue),
         ("failed", None, 1, true, Decision::Reissue),
         ("failed", None, 2, true, Decision::Exhausted),

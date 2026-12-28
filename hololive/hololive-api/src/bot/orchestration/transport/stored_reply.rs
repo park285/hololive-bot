@@ -1,10 +1,8 @@
-use std::future::Future;
-
 use bytes::Bytes;
-use hololive_store::iris::admitted_request_id;
+use hololive_store::iris::Outcome;
 use iris_client::{
-    Client, Error as IrisError, FileOptions, ImageOptions, MediaContentType, ReissueFailure,
-    ReplyAcceptedResponse, ReplyFile, ReplyMeta, TextOptions, send_with_reissue,
+    Client, ClientRequestId, Error as IrisError, MediaContentType, ReissueFailure, ReplyFile,
+    ReplyMeta, ReplyPayload, ReplyReceipt, send_with_reissue,
 };
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -68,86 +66,22 @@ pub struct StoredReply {
 }
 
 pub trait ReplyClient: Send + Sync {
-    fn send_message(
+    fn send_reply(
         &self,
         room: &str,
-        message: &str,
-        options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send;
-
-    fn send_rich_text(
-        &self,
-        room: &str,
-        markdown: &str,
-        options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send;
-
-    fn send_image(
-        &self,
-        room: &str,
-        image: Bytes,
-        options: &ImageOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send;
-
-    fn send_multiple_images(
-        &self,
-        room: &str,
-        images: &[Bytes],
+        payload: ReplyPayload<'_>,
         meta: &ReplyMeta,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send;
-
-    fn send_file(
-        &self,
-        room: &str,
-        file: &ReplyFile,
-        options: &FileOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send;
+    ) -> impl Future<Output = Result<ReplyReceipt, IrisError>> + Send;
 }
 
 impl ReplyClient for Client {
-    fn send_message(
+    fn send_reply(
         &self,
         room: &str,
-        message: &str,
-        options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        Self::send_message(self, room, message, options)
-    }
-
-    fn send_rich_text(
-        &self,
-        room: &str,
-        markdown: &str,
-        options: &TextOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        Self::send_rich_text(self, room, markdown, options)
-    }
-
-    fn send_image(
-        &self,
-        room: &str,
-        image: Bytes,
-        options: &ImageOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        Self::send_image(self, room, image, options)
-    }
-
-    fn send_multiple_images(
-        &self,
-        room: &str,
-        images: &[Bytes],
+        payload: ReplyPayload<'_>,
         meta: &ReplyMeta,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        Self::send_multiple_images(self, room, images, meta)
-    }
-
-    fn send_file(
-        &self,
-        room: &str,
-        file: &ReplyFile,
-        options: &FileOptions,
-    ) -> impl Future<Output = Result<ReplyAcceptedResponse, IrisError>> + Send {
-        Self::send_file(self, room, file, options)
+    ) -> impl Future<Output = Result<ReplyReceipt, IrisError>> + Send {
+        Self::send_reply(self, room, payload, meta)
     }
 }
 
@@ -160,7 +94,7 @@ pub enum TransportError {
     #[error("iris delivery failed: {0}")]
     Iris(IrisError),
     #[error("iris reply outcome unknown: {0}")]
-    OutcomeUnknown(String),
+    OutcomeUnknown(IrisError),
 }
 
 pub async fn dispatch_stored_reply<C: ReplyClient>(
@@ -170,23 +104,25 @@ pub async fn dispatch_stored_reply<C: ReplyClient>(
     client_request_id: &str,
 ) -> Result<String, TransportError> {
     let reply: StoredReply = serde_json::from_slice(payload)?;
-    let base_meta = reply_meta(&reply);
     let prepared = PreparedPayload::prepare(&reply, images)?;
 
     let accepted = send_with_reissue(
         client_request_id,
         reissued_reply_client_request_id,
-        IrisError::is_pre_handoff_client_request_id_conflict,
+        IrisError::is_reissuable_reply,
         |generation_id, _| {
-            let meta = base_meta.clone().with_client_request_id(generation_id);
-            post_stored_reply(client, room, &prepared, meta)
+            let payload = prepared.payload();
+            let meta = reply_meta(&reply);
+            async move {
+                let meta = meta.with_client_request_id(ClientRequestId::new(generation_id)?);
+                client.send_reply(room, payload, &meta).await
+            }
         },
     )
     .await
     .map_err(classify_reissue_failure)?;
 
-    admitted_request_id(&accepted)
-        .map_err(|error| TransportError::OutcomeUnknown(error.to_string()))
+    Ok(accepted.into_request_id().into_string())
 }
 
 fn reply_meta(reply: &StoredReply) -> ReplyMeta {
@@ -242,35 +178,16 @@ impl<'a> PreparedPayload<'a> {
             }
         })
     }
-}
 
-async fn post_stored_reply<C: ReplyClient>(
-    client: &C,
-    room: &str,
-    payload: &PreparedPayload<'_>,
-    meta: ReplyMeta,
-) -> Result<ReplyAcceptedResponse, IrisError> {
-    match payload {
-        PreparedPayload::Text(message) => {
-            client
-                .send_message(room, message, &TextOptions::new().with_meta(meta))
-                .await
-        }
-        PreparedPayload::RichText(markdown) => {
-            client
-                .send_rich_text(room, markdown, &TextOptions::new().with_meta(meta))
-                .await
-        }
-        PreparedPayload::Image { data, content_type } => {
-            let mut options = ImageOptions::new().with_meta(meta);
-            if let Some(mime) = content_type {
-                options = options.with_content_type(mime.clone());
+    fn payload(&self) -> ReplyPayload<'_> {
+        match self {
+            Self::Text(text) => ReplyPayload::text(text, &[]),
+            Self::RichText(markdown) => ReplyPayload::rich_text(markdown, &[]),
+            Self::Image { data, content_type } => {
+                ReplyPayload::image(data.clone(), content_type.clone())
             }
-            client.send_image(room, data.clone(), &options).await
-        }
-        PreparedPayload::Images(batch) => client.send_multiple_images(room, batch, &meta).await,
-        PreparedPayload::TextFile(file) => {
-            client.send_file(room, file, &FileOptions::from(meta)).await
+            Self::Images(batch) => ReplyPayload::multiple_images(batch),
+            Self::TextFile(file) => ReplyPayload::file(file),
         }
     }
 }
@@ -292,15 +209,10 @@ fn classify_reissue_failure<D: std::fmt::Display>(
 }
 
 fn classify_iris_error(error: IrisError) -> TransportError {
-    if !error.is_not_sent() && error.is_transport() {
-        return TransportError::OutcomeUnknown(format!(
-            "reply admission response was not received: {error}"
-        ));
+    match Outcome::from(&error) {
+        Outcome::Failed => TransportError::Iris(error),
+        Outcome::OutcomeUnknown | Outcome::TransportAmbiguous => {
+            TransportError::OutcomeUnknown(error)
+        }
     }
-    if error.http_error_code()
-        == Some(iris_client::HTTP_ERROR_CODE_CLIENT_REQUEST_ID_OUTCOME_UNKNOWN)
-    {
-        return TransportError::OutcomeUnknown(error.to_string());
-    }
-    TransportError::Iris(error)
 }

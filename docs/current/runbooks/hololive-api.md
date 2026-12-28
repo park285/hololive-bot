@@ -92,12 +92,25 @@ PostgreSQL에서 옮기던 `bot-durable-admin import-postgres` 명령도 없앴�
 ### 이전 형식의 백업 복원과 남은 호환 처리
 
 이미지를 JSON 본문에 넣던 답장(`0002_reply_media.sql` 적용 전, r1.2.91 이하)을 변환하는 코드는 없습니다.
-2026-12-28(KST)에 읽기 전용으로 확인한 운영 저장소에는 이 형식의 답장이 0건이므로 일반 배포에서는 할 일이 없습니다.
-이 형식의 답장이 들어 있는 백업을 복원할 때는 다음 순서를 지킵니다.
+2026-12-28(KST)에 읽기 전용으로 확인한 운영 저장소에는 이 형식의 답장이 0건입니다.
+새 버전은 다음 두 종류의 미발송 답장도 발송하지 않고 보류합니다.
+
+- `0002_reply_media.sql` 적용 전에 저장한 텍스트 답장(`media_count`가 NULL)
+- r1.2.92~r1.2.101이 이미 변환한 이미지 답장(`migrated_media_hash`가 NULL이 아님)
+
+배포 전에 `bot-durable.db`에서 남은 건수를 읽기 전용으로 확인합니다. 결과가 있으면 r1.2.101에서 발송이나 만료 정산이 끝난 뒤 배포합니다.
+
+```sql
+SELECT status, count(*) FROM bot_reply_outbox
+WHERE payload IS NOT NULL AND (media_count IS NULL OR migrated_media_hash IS NOT NULL)
+GROUP BY status;
+```
+
+이런 답장이 들어 있는 백업을 복원할 때는 다음 순서를 지킵니다.
 
 1. `bot-durable.db`와 남아 있는 `-wal`, `-shm` 파일을 함께 비공개 경로에 보존합니다.
-2. 복원한 저장소를 `r1.2.101` API로 먼저 기동합니다. 시작할 때 답장을 변환합니다.
-3. 변환한 답장의 발송이 모두 끝난 것을 확인한 뒤 새 버전으로 올립니다.
+2. 복원한 저장소를 `r1.2.101` API로 먼저 기동합니다. 시작할 때 이미지 답장을 변환합니다.
+3. 위 조회 결과가 0건이 될 때까지 발송과 만료 정산을 마친 뒤 새 버전으로 올립니다.
 
 이 순서를 건너뛰면 새 버전은 해당 답장을 발송하지 않습니다.
 본문을 그대로 둔 채 `manual_review`와 `invalid_reply_media`로 표시하므로, 보존한 백업으로 1번부터 다시 진행하십시오.
@@ -133,7 +146,7 @@ PostgreSQL에서 옮기던 `bot-durable-admin import-postgres` 명령도 없앴�
 | `YOUTUBE_PLANE_RETENTION_CONTENT_ABSENCE_SLOTS_DAYS` | `youtube_content_absence_slots` 보존 기간; 소스 기본 14일, production에서는 양수 | production YouTube plane |
 
 RichText 활성화는 코드·DB 배포와 별도입니다.
-기본 템플릿은 방 유형별 `plain`·`richtext` 변형으로 나뉘어 있고(epoch-5 baseline 포함), bot plane은 요청마다 방 유형을 한 번 판정해 같은 값으로 변형과 발송 경로를 고릅니다.
+기본 템플릿은 방 유형별 `plain`·`richtext` 변형으로 나뉘어 있고(원본은 `crates/store/src/template/defaults.json`), bot plane은 요청마다 방 유형을 한 번 판정해 같은 값으로 변형과 발송 경로를 고릅니다.
 변형별 본문은 표준 기본 템플릿만 다르고, 사용자 지정 기본값·채널 override는 같은 본문을 두 변형에 두며 저장된 답변은 그대로입니다.
 API와 알람 워커는 같은 창에서 함께 교체합니다.
 API와 워커를 검증된 이미지·프로필 쌍으로 재생성한 뒤 양쪽 플래그, 신규 `richtext` 요청과 handoff를 확인합니다.
@@ -432,23 +445,19 @@ Iris 발송 후보가 생기면 `/ready`를 확인합니다. 확인 기한은 3�
 재시도 시각은 SQLite의 `available_at`에 저장합니다. 발송과 인계 확인을 깨우는 보조 타이머는 런타임당 합계 1,024개까지 허용합니다. 한도에 닿거나 재시작으로 타이머가 사라져도 주기 조회는 계속됩니다. 종료하면 남은 타이머를 취소합니다.
 
 `0002_reply_media.sql`을 적용하기 전에 같은 SQLite 파일을 쓰는 프로세스를 모두 중지하고 일관된 복구본과 이관에 필요한 여유 공간을 확보합니다.
-최초 기동 시 미정산 이미지와 앨범을 `bot_reply_outbox_media`로 옮깁니다.
-원본 검증이 실패하면 데이터 변환을 롤백하고 기동을 중단합니다.
-스키마 이관과 본문 변환은 별개이므로 원인을 해결한 뒤 새 버전으로 다시 시작합니다.
+이 이관은 이미지를 저장할 표만 만들고 기존 답장의 본문은 변환하지 않습니다. 기존 답장은 [이전 형식의 백업 복원](#이전-형식의-백업-복원과-남은-호환-처리) 절차로 처리합니다.
 구버전은 이관 전 복구본과 함께만 사용하며 그 이후의 발송 여부가 불확실한 건은 임의로 재발송하지 않습니다.
 `accepted`와 `manual_review`에서는 원본을 유지하고 본문이 제거되면 이미지도 함께 제거합니다.
 
-4번 이관부터는 저장된 종류만 보고 구 이미지 본문을 건너뛰지 않습니다.
-`image` 또는 `images`가 남았는데 종류나 해시가 맞지 않거나 원본이 하나라도 비어 있으면 백업과 대조해 격리 사본에서 원문을 복구하십시오.
-발송 시도 횟수나 재발송 허가를 바꾸지 마십시오.
-기동 후 선점 단계에서 발견한 불일치는 원본을 보존해 `invalid_reply_media`로 분리합니다.
+선점할 때 이미지 수나 해시가 맞지 않거나 원본이 비어 있으면 발송하지 않고 본문을 보존한 채 `manual_review`와 `invalid_reply_media`로 분리합니다.
+백업과 대조해 격리 사본에서 원문을 복구하고, 발송 시도 횟수나 재발송 허가는 바꾸지 마십시오.
 
-`bot_webhook_inbox`의 `pending`/`retry`와 `bot_reply_outbox`의 `pending`/`retryable_pre_dispatch`가 지속 증가하면 SQLite 저장소, command handler, Iris 상태를 함께 확인합니다.
-`dead`는 poison payload 또는 bounded retry 소진, `outcome_unknown`은 부수 효과 결과를 확정할 수 없어 자동 재실행하지 않은 상태입니다.
+`bot_webhook_inbox`의 `pending`/`retry`와 `bot_reply_outbox`의 `pending`/`retryable_pre_dispatch`/`outcome_unknown`이 지속 증가하면 SQLite 저장소, command handler, Iris 상태를 함께 확인합니다.
+`dead`는 재시도 한도 소진이나 방 미참여 등으로 종료한 상태입니다. `outcome_unknown`은 부수 효과를 확인할 수 없는 상태입니다. Iris 답장의 경우 아래 한도 안에서만 같은 ID로 재확인합니다.
 `accepted`는 Iris `202` admission과 `requestId` 저장을 마치고 lease 없이 handoff 확인을 기다리는 상태입니다.
 lease heartbeat가 살아 있는 command는 reclaim 대상이 아닙니다.
 
-Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하지 않습니다.
+발송은 SDK가 요청 방·종류와 유효한 ID까지 확인한 `202 queued` 영수증을 받으면 끝납니다. 잘못된 성공 응답, 미인식 충돌과 5xx는 결과 불명입니다. 접수 응답 유실 후 같은 요청에 `409 CLIENT_REQUEST_ID_FAILED`와 `reason: room_not_joined`가 오면 재발급하지 않고 `handoff_room_not_joined`로 종료합니다.
 같은 API process의 `durable-reply-handoff-reconciler`가 `accepted` 행을 단일 writer 트랜잭션에서 batch로 골라 저장된 `iris_request_id`의 `/reply-status`를 조회합니다.
 확인 간격은 봇 전용 250ms→500ms→1s→2s→5s→15s→60s이며 지평은 `bot_reply_outbox` executor `attempt_timeout`입니다(새 설정 key 없음).
 알림 워커의 5s→15s→60s→5min과 다른 이유는 같은 방 순서(`accepted` 선행 행이 후속 응답을 막는 권고안 A)를 유지하기 때문입니다.
@@ -459,8 +468,9 @@ Reply 발송은 admission(`202`)에서 끝나고 `/reply-status`를 polling하�
 |---|---|---|
 | `handoff_completed` | `handoff_completed`(payload 제거) | 빈 값 |
 | `failed`, `reason: room_not_joined` | 예산과 관계없이 `dead`(payload 제거). 봇 계정이 없는 방이라 재발송하지 않음 | `handoff_room_not_joined` |
-| `failed`, attempt·144시간 예산 남음 | `retryable_pre_dispatch`. 다음 발송의 SDK ladder가 409 `CLIENT_REQUEST_ID_FAILED`를 지나 `:r1`/`:r2`로 보내며 세대 상한 2를 넘지 않음. 세 세대 모두 409이면 `permanent_conflict` | `handoff_failed` |
-| `failed`, 예산 소진 | `dead`(payload 제거) | `handoff_failed` |
+| `failed`, 알 수 없는 사유 | `manual_review`(payload 보존) | `handoff_outcome_unknown` |
+| 사유 없는 `failed`, attempt·144시간 예산 남음 | `retryable_pre_dispatch`. 다음 발송에서 사유 없는 409 `CLIENT_REQUEST_ID_FAILED`에만 `:r1`/`:r2`로 재발급. 세 세대가 모두 같은 이유로 실패하면 `permanent_conflict` | `handoff_failed` |
+| 사유 없는 `failed`, 예산 소진 | `dead`(payload 제거) | `handoff_failed` |
 | `outcome_unknown`, 알 수 없는 상태, 빈 응답, 다른 `requestId` | `manual_review`(payload 보존) | `handoff_outcome_unknown` |
 | `404` | `manual_review`(payload 보존) | `handoff_status_missing` |
 | 진행 중 상태, 지평 전 | 전이 없이 다음 확인 예약 | 변경 없음 |

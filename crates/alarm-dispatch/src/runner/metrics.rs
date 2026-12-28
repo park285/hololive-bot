@@ -32,6 +32,10 @@ const POST_SEND_QUARANTINED: Metric<'static> = Metric::counter(
     "alarm_dispatch_runner_post_send_quarantined_total",
     "Alarm dispatch rows quarantined after ambiguous post-send failures.",
 );
+const ROOM_NOT_JOINED: Metric<'static> = Metric::counter(
+    "alarm_dispatch_runner_room_not_joined_total",
+    "Alarm dispatch rows cancelled because Iris reported during the send that the bot account is not in the target room.",
+);
 const RETRY_AFTER_CLAMPED: Metric<'static> = Metric::counter(
     "alarm_dispatch_retry_after_clamped_total",
     "Alarm dispatch HTTP Retry-After hints clamped to the maximum bound.",
@@ -110,6 +114,7 @@ pub(super) struct Metrics {
     pub(super) wakeup_consumed: Counter,
     pub(super) wakeup_timeout: Counter,
     pub(super) post_send_quarantined: Counter,
+    pub(super) room_not_joined: Counter,
     pub(super) retry_after_clamped: Counter,
     pub(super) claimed: Counter,
     pub(super) mark_sending_failed: Counter,
@@ -161,6 +166,7 @@ impl Metrics {
             (WAKEUP_CONSUMED, &self.wakeup_consumed),
             (WAKEUP_TIMEOUT, &self.wakeup_timeout),
             (POST_SEND_QUARANTINED, &self.post_send_quarantined),
+            (ROOM_NOT_JOINED, &self.room_not_joined),
             (RETRY_AFTER_CLAMPED, &self.retry_after_clamped),
             (CLAIMED, &self.claimed),
             (MARK_SENDING_FAILED, &self.mark_sending_failed),

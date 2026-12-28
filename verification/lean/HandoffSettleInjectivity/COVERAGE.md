@@ -17,6 +17,8 @@
 
 ## 가정과 제외 범위
 
+- `handoff_room_pause.sql`은 인계 정산과 접수 응답 유실 후의 409 방 미참여 처리가 공유한다. 전자의 정산 액션·세대·XID 기록은 그대로다. 후자는 인계 선점 없이 `SENDING` 소유권을 검사하는 별도 실패 트랜잭션이므로 이 증명의 대상이 아니다. `a_room_failure_after_lost_admission_never_splits_or_revives_the_group`이 방 중지와 재개 후 재전송 금지를 검사한다.
+
 - `settle_body`는 요청을 잠그고 발송 구성원과 원장을 확인한다. `handoff_request_close.sql`은 완료에 `complete`, 소유권 불일치에 `closed`, 실패에는 해당 동작을 쓴다. `handoff_request_reissue.sql`은 `reissue`를 쓴다. 모두 같은 트랜잭션에서 선점 XID를 기록한다. `handoff_admit.sql`과 정상 `handoff_reschedule.sql`은 두 표식을 지운다.
 - `closed`는 전이 없이 확인을 끝냈다는 증거다. 같은 선점으로 어떤 호출이 닫았는지는 증명하지 않는다. `check_closed_proof`와 `settle_unknown_requires_matching_action_and_claim_xid`가 실제 PostgreSQL에서 `closed`와 실패 적용을 구별한다. 행 잠금 순서와 발송 소유권 판정은 Lean의 증명 대상이 아니다.
 - `handoff_request_state.sql`은 먼저 쓰던 트랜잭션이 끝나야 요청의 현재 상태를 읽는다. 접수 증거가 필요한 `read_sent`는 원장까지 확인할 때 같은 요청 잠금을 유지한다. `unknown_commit_waits_for_the_original_request_writer_before_reporting_pre_state`와 `sent_confirmation_holds_the_request_until_ledger_readback_finishes`에서 이 전제를 검사한다. 통신 단절 자체를 재현한 시험은 아니다.

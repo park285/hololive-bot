@@ -35,7 +35,8 @@ alarm-worker는 발송 시도마다 DB 행을 쓰지 않습니다.
   per_room 발송은 `Per-room delivery send outcome unknown, holding row for stale sending quarantine`의 `delivery_id`로 찾습니다.
   grouped 발송은 `Grouped delivery send outcome unknown, holding rows for stale sending quarantine`의 `delivery_ids`로 찾습니다.
   같은 게시물·room의 별칭 delivery는 `follower_delivery_ids`에 있으며, `SENDING`으로 바뀌지 않고 있다가 격리할 때 함께 `QUARANTINED`가 됩니다.
-  두 Warning의 `error`에 `save generation`이 있으면 Iris가 방에 보내기 전에 거절한 요청(`CLIENT_REQUEST_ID_FAILED`)의 재발급을 기록하지 못한 것이므로, 그 시도에서는 방에 보내지 않았습니다.
+  두 Warning의 `error`에 `save generation`이 있으면 사유 없는 `CLIENT_REQUEST_ID_FAILED`의 재발급을 기록하지 못한 것이므로, 그 시도에서는 방에 보내지 않았습니다.
+  `handoff_room_not_joined:`로 실패한 묶음은 방 미참여로 중지했습니다. 개별 발송으로 나누지 않으며 방을 재개해도 이 묶음은 다시 보내지 않습니다.
   grouped 발송이 거절된 뒤 개별 발송으로 바꾸지 못해 남은 행에는 `Grouped delivery send failed, falling back to version-fenced individual deliveries` Warning에 이어 `Failed to prepare grouped fallback` Warning이나 `Failed to freeze grouped fallback` Error가 남습니다.
   세 로그 모두 `delivery_ids`로 남은 행을 찾습니다.
 - attempt started 줄과 delivery result 줄을 잇는 공통 식별자는 없습니다.

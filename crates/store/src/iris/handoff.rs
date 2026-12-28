@@ -144,6 +144,10 @@ pub fn decide(check: &Check<'_>) -> Decision {
         ReplyStatusClass::Failed if reply_status_room_not_joined(snapshot) => {
             Decision::RoomNotJoined
         }
+        ReplyStatusClass::Failed if !snapshot.is_reissuable() => Decision::quarantine(
+            Code::OutcomeUnknown,
+            "iris reply failure reason is not recognized",
+        ),
         ReplyStatusClass::Failed
             if check.generation < REPLY_REISSUE_MAX_GENERATIONS && check.retry_budget_left =>
         {
@@ -153,12 +157,10 @@ pub fn decide(check: &Check<'_>) -> Decision {
         ReplyStatusClass::Pending => {
             pending(check, &format!("iris reply status {}", snapshot.state))
         }
-        ReplyStatusClass::Unknown | _ if snapshot.state.as_str() == "outcome_unknown" => {
+        ReplyStatusClass::OutcomeUnknown => {
             Decision::quarantine(Code::OutcomeUnknown, "iris reply status outcome_unknown")
         }
-        ReplyStatusClass::Unknown | _ => {
-            Decision::quarantine(Code::OutcomeUnknown, "iris reply status is not recognized")
-        }
+        _ => Decision::quarantine(Code::OutcomeUnknown, "iris reply status is not recognized"),
     }
 }
 

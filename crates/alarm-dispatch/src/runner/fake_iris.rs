@@ -43,7 +43,7 @@ impl Script {
         if let Some(reply) = self.replies.pop_front() {
             self.last = Some(reply);
         }
-        self.last.unwrap_or(Reply::Json(200, ACCEPTED))
+        self.last.unwrap_or(Reply::Json(202, ACCEPTED))
     }
 }
 

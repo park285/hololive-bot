@@ -4,8 +4,7 @@ use std::sync::Arc;
 use hololive_shared::failure::render;
 use hololive_shared::kakaobot;
 use iris_client::{
-    Client, Error, HTTP_ERROR_CODE_CLIENT_REQUEST_ID_OUTCOME_UNKNOWN, ReplyAcceptedResponse,
-    ReplyStatusSnapshot, TextOptions,
+    Client, ClientRequestId, Error, ReplyConflict, ReplyStatusSnapshot, TextOptions,
 };
 
 use crate::kakaoroom::{Catalog, RoomLister};
@@ -74,14 +73,31 @@ pub enum Outcome {
     TransportAmbiguous,
 }
 
+impl From<&Error> for Outcome {
+    fn from(error: &Error) -> Self {
+        if error.is_not_sent() {
+            return Self::Failed;
+        }
+        if error.is_invalid_reply_receipt()
+            || matches!(
+                error.reply_conflict(),
+                Some(ReplyConflict::OutcomeUnknown | ReplyConflict::Unknown)
+            )
+            || error.http_error().is_some_and(|http| http.status() >= 500)
+        {
+            Self::OutcomeUnknown
+        } else if error.is_transport() {
+            Self::TransportAmbiguous
+        } else {
+            Self::Failed
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SendError {
     #[error("iris send message: {}", render(.0))]
     Iris(#[from] Error),
-    #[error("iris reply admission outcome unknown: admission response is not queued")]
-    NotQueued,
-    #[error("iris reply admission outcome unknown: admission response has no request id")]
-    NoRequestId,
     #[error(transparent)]
     Kakao(#[from] kakaosender::SendError),
 }
@@ -89,34 +105,18 @@ pub enum SendError {
 impl SendError {
     pub fn outcome(&self) -> Outcome {
         match self {
-            Self::NotQueued | Self::NoRequestId => Outcome::OutcomeUnknown,
+            Self::Iris(error) => Outcome::from(error),
             Self::Kakao(error) if error.outcome_unknown() => Outcome::OutcomeUnknown,
-            Self::Iris(error)
-                if error.http_error_code()
-                    == Some(HTTP_ERROR_CODE_CLIENT_REQUEST_ID_OUTCOME_UNKNOWN) =>
-            {
-                Outcome::OutcomeUnknown
-            }
-            Self::Iris(error) if !error.is_not_sent() && error.is_transport() => {
-                Outcome::TransportAmbiguous
-            }
-            Self::Iris(_) | Self::Kakao(_) => Outcome::Failed,
+            Self::Kakao(_) => Outcome::Failed,
         }
     }
 
     pub fn reissuable(&self) -> bool {
-        self.outcome() == Outcome::Failed
-            && matches!(self, Self::Iris(error) if error.is_pre_handoff_client_request_id_conflict())
+        matches!(self, Self::Iris(error) if error.is_reissuable_reply())
     }
-}
 
-pub fn admitted_request_id(accepted: &ReplyAcceptedResponse) -> Result<String, SendError> {
-    if !accepted.success || !accepted.delivery.trim().eq_ignore_ascii_case("queued") {
-        return Err(SendError::NotQueued);
-    }
-    match accepted.request_id.trim() {
-        "" => Err(SendError::NoRequestId),
-        request_id => Ok(request_id.to_owned()),
+    pub fn room_not_joined(&self) -> bool {
+        matches!(self, Self::Iris(error) if error.reply_conflict() == Some(ReplyConflict::RoomNotJoined))
     }
 }
 
@@ -161,13 +161,14 @@ impl<L: RoomLister> Sender<L> {
                 .send(room_id, &prepared.body, client_request_id)
                 .await?);
         }
-        let options = TextOptions::new().with_client_request_id(client_request_id);
+        let options =
+            TextOptions::new().with_client_request_id(ClientRequestId::new(client_request_id)?);
         let body = prepared.body.as_str();
         let accepted = match prepared.route {
             Route::Text => self.client.send_message(room_id, body, &options).await?,
             Route::RichText => self.client.send_rich_text(room_id, body, &options).await?,
         };
-        admitted_request_id(&accepted)
+        Ok(accepted.into_request_id().into_string())
     }
 
     pub async fn send_kakao_card(

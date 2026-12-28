@@ -161,6 +161,14 @@ impl Store {
         };
         let operation = loaded.as_ref().unwrap_or(call.operation);
         let (plan, applied) = self.failure_once(&tx, operation, call).await;
+        if applied.is_ok() && call.failure == Failure::RoomNotJoined {
+            let rooms: Vec<_> = operation
+                .groups()
+                .iter()
+                .map(|group| group.key.room_id.as_str())
+                .collect();
+            tx.execute(&super::ROOM_PAUSE, &[&rooms]).await?;
+        }
         let outcome = match applied {
             Ok(touched) => tx
                 .commit()

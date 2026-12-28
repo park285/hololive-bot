@@ -99,10 +99,9 @@ Iris를 호출하지 않고 지원하지 않는 route로 거절합니다. 아래
 
 공유 sender는 Markdown·텍스트 모두 Iris `202`가 durable admission을 증명하면 바로 반환하며 `/reply-status`를 조회하지
 않습니다. 따라서 sender 성공(`Sender`가 돌려주는 `Ok`)은 durable admission만 뜻하고, 돌려준 Iris request ID가 이후
-handoff 확인 대상입니다. `text`·`richtext` `202` 모두 `success`, `delivery=queued`, 비어 있지 않은 request ID를 갖춰야 하며,
-이 조건은 `crates/store/src/iris/sender.rs`의 `admitted_request_id`가 검사합니다. admission을 증명하지 못한 `202`는
-`SendError::NotQueued`/`SendError::NoRequestId`(`Outcome::OutcomeUnknown`)이며 구조화된 `409 CLIENT_REQUEST_ID_OUTCOME_UNKNOWN`과 같은
-`OutcomeUnknown`입니다. alarm dispatch는 격리하고, YouTube는 결과 불명으로 행을 `SENDING`에 둡니다.
+handoff 확인 대상입니다. SDK는 정확한 `202`, `success=true`, `delivery=queued`, 요청과 같은 방·종류, 상태 조회에 쓸 수 있는 request ID를 확인한 뒤 `ReplyReceipt`를 반환합니다.
+이 조건을 하나라도 만족하지 못한 성공 응답이나 미인식 409는 `409 CLIENT_REQUEST_ID_OUTCOME_UNKNOWN`과 같이 결과 불명입니다.
+alarm dispatch는 격리하고, YouTube는 결과 불명으로 행을 `SENDING`에 둡니다.
 handoff 결과(`handoff_completed`, `failed`, `outcome_unknown`, 진행 중)는 아래 두 handoff
 reconciler만 각자의 원장(alarm dispatch send unit, YouTube 고정 요청)에서 관측하며, 발송
 경로는 handoff 결과를 갖지 않습니다.
@@ -110,8 +109,8 @@ reconciler만 각자의 원장(alarm dispatch send unit, YouTube 고정 요청)�
 Iris의 `502`·`503`은 받지 않았다는 증거가 아닙니다. Iris는 답장을 저장하는 commit이 실패하면 `503`을 돌려주지만, 그때도
 요청이 이미 대기열에 들어 있을 수 있습니다. 두 발송 경로는 이 응답을 다르게 처리합니다.
 
-- alarm dispatch는 고정 요청을 같은 `client_request_id`로 다시 보냅니다(`crates/alarm-dispatch/src/runner/cause.rs`의
-  `not_admitted_retryable`). 첫 요청이 저장됐더라도 Iris가 같은 ID로 중복을 막습니다.
+- alarm dispatch는 고정 요청을 같은 `client_request_id`로만 다시 보냅니다. 첫 요청이 저장됐더라도 Iris가 같은 ID로 중복을 막습니다.
+  재시도 한도를 소진하면 중복 방지 키를 유지하고 격리합니다. 접수를 거절한 `429`로 한도를 소진하면 DLQ로 옮기고 키를 해제합니다.
 - YouTube는 결과 불명으로 두고 다시 보내지 않습니다(`crates/alarm-youtube/src/youtube/engine/classify.rs`의 `provider`).
   `PENDING`으로 되돌리면 [묶음 멤버를 떼어 새 ID로 보내는 경로](../services/alarm-worker.md#발행복구-계약)가 같은 알림을 한 번 더 보낼 수
   있기 때문입니다. Iris가 정말 받지 않은 `503`도 격리되므로 그 알림은 자동으로 다시 나가지 않습니다.
@@ -124,19 +123,22 @@ Alarm dispatch는 `begin_request`(`crates/alarm-core/src/ledger/request.rs`) 전
 In Iris rooms, alarm dispatch may retry transport ambiguity, including an attempt timeout, with the stored ID and
 identical request for every source kind. In official Kakao rooms, an ambiguous send is quarantined without a resend.
 A send that shutdown cancels in flight, structured `OUTCOME_UNKNOWN` and unknown handoff are quarantined in every room.
-Only confirmed pre-handoff `CLIENT_REQUEST_ID_FAILED` or a reconciled `failed` reply status (see below) permits
+Only `409 CLIENT_REQUEST_ID_FAILED` or a reconciled `failed` reply status **without a reason** permits
 atomic generation/retry advance to SDK r1/r2 within the existing retry budget. Past Karing `SENDING`/`outcome_unknown`
 rows keep the existing quarantine and stale-sweeper contract (T18 2026-09-26: 0 non-terminal rows).
 
 ### Iris handoff reconciliation
 
-Text and Markdown admission both retain the 202 Iris request ID. Every 202 needs `success`, `delivery=queued` and a
-non-empty request ID, whichever route it used; alarm dispatch, YouTube and the bot plane share this check
-(`admitted_request_id`). Anything less is `SendError::NotQueued`/`SendError::NoRequestId` (`Outcome::OutcomeUnknown`). `mark_sent` stores
+Text and Markdown admission both retain the request ID verified by the SDK. `mark_sent` stores
 the ID on the send unit (`handoff_request_id`) in the same
 statement that moves every member to `sent`, and schedules the first check (`handoff_next_check_at`) min(5s, horizon)
 after admission on that statement's database clock, so even a horizon shorter than 5s is never passed by the first
 check. When `mark_sent` does not apply to every member, the unit records no check.
+
+If the 202 was lost, a matching replay can return `409 CLIENT_REQUEST_ID_FAILED` with `reason: room_not_joined`.
+Alarm dispatch cancels the entire sending unit and pauses the room in one fenced statement. YouTube fails the
+group and pauses the room in one transaction. Neither reissues the request or falls back to individual messages.
+The command outbox ends the reply as `dead`. An unrecognized reason is not permission to reissue.
 
 The status receipt's request ID must exactly match the admitted ID, including whitespace. A contradictory
 receipt quarantines worker delivery or moves a bot reply to `manual_review` with `handoff_outcome_unknown`,
@@ -157,8 +159,9 @@ so the horizon must cover that queue drain plus the bridge's terminal wait. Prod
 | `handoff_completed` | close the check (`handoff_checked_at`); members stay `sent` |
 | pending state, or a query error other than 404 | next check 15s, then 60s, then every 5 min, never after admission + horizon |
 | `failed` with `reason: room_not_joined` | members `cancelled` (attempt + 1, `handoff_room_not_joined`) and the send unit's room inserted into `kakao_room_delivery_pauses`, in one statement, whatever budget remains; dedup claim keys stay held |
-| `failed`, generation < 2 and retry budget left | members `retry` (attempt + 1, `sent_at` cleared, `handoff_failed`); unit advances to the next SDK request ID (`:r1`/`:r2`) with cleared handoff columns, in one statement |
-| `failed`, otherwise | members `dlq` (attempt + 1, `handoff_failed`); dedup claim keys released after commit under a separate 5s budget, not the settlement budget |
+| `failed` with an unrecognized reason | members `quarantined` (`handoff_outcome_unknown`) |
+| `failed` without a reason, generation < 2 and retry budget left | members `retry` (attempt + 1, `sent_at` cleared, `handoff_failed`); unit advances to the next SDK request ID (`:r1`/`:r2`) with cleared handoff columns, in one statement |
+| `failed` without a reason, otherwise | members `dlq` (attempt + 1, `handoff_failed`); dedup claim keys released after commit under a separate 5s budget, not the settlement budget |
 | `outcome_unknown`, unrecognized state, empty or mismatched response | members `quarantined` (`handoff_outcome_unknown`) |
 | 404 | members `quarantined` (`handoff_status_missing`) |
 | still pending at the horizon | members `quarantined` (`handoff_unconfirmed`) |
@@ -214,9 +217,10 @@ The aggregate never clears an outbox `sent_at`, so a parent that was `SENT` keep
 |---|---|
 | `handoff_completed` | close the check (`handoff_checked_at`); rows and ledger stay `SENT` |
 | pending state, or a query error other than 404, before the horizon | next check on the ladder, never after the earliest member `sent_at` + horizon |
-| `failed` with generation < 2 and `youtube_delivery.max_retries` attempt budget left | every `SENT` row of each member's logical group, including duplicate rows outside the pinned members, `PENDING` (owner attempt + 1, `next_attempt_at` = clock + `retry_backoff_ms`, `sent_at` cleared); the `SENT` ledger row sourced by that owner is deleted; request generation + 1 with cleared handoff columns, so the next claim resends the pinned body with `:r1`/`:r2` |
-| `failed` otherwise | the same rows `FAILED` (owner attempt + 1); the owner-sourced `SENT` ledger row is deleted (`FAILED` keeps no ledger) |
-| outcome unknown, unrecognized, empty or mismatched state, 404, pending at the horizon | the same rows `QUARANTINED`; the owner-sourced `SENT` ledger row becomes `QUARANTINED` with the same source |
+| `failed` with `room_not_joined` | fail the group, delete its sent ledger entries and pause the room in one transaction; these rows are not revived after resume |
+| `failed` without a reason, generation < 2 and `youtube_delivery.max_retries` attempt budget left | every `SENT` row of each member's logical group, including duplicate rows outside the pinned members, `PENDING` (owner attempt + 1, `next_attempt_at` = clock + `retry_backoff_ms`, `sent_at` cleared); the `SENT` ledger row sourced by that owner is deleted; request generation + 1 with cleared handoff columns, so the next claim resends the pinned body with `:r1`/`:r2` |
+| `failed` without a reason, otherwise | the same rows `FAILED` (owner attempt + 1); the owner-sourced `SENT` ledger row is deleted (`FAILED` keeps no ledger) |
+| outcome unknown, unrecognized failure reason, unrecognized, empty or mismatched state, 404, pending at the horizon | the same rows `QUARANTINED`; the owner-sourced `SENT` ledger row becomes `QUARANTINED` with the same source |
 
 `error` starts with the handoff code followed by `: ` and the detail. A replaced token or request applies nothing
 (`version_changed`/`request_changed`). If the claim still holds but a member is no longer the same `SENT` row, the

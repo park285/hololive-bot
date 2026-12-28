@@ -1,5 +1,5 @@
 WITH unit AS MATERIALIZED (
-    SELECT u.id, u.request_delivery_ids
+    SELECT u.id, u.request_delivery_ids, u.room_id
     FROM alarm_dispatch_send_units u
     WHERE u.id = $3
     FOR UPDATE
@@ -53,8 +53,12 @@ WITH unit AS MATERIALIZED (
     FROM checked
 ), updated AS (
     UPDATE alarm_dispatch_deliveries d
-    SET status = 'sent',
-        sent_at = clock.now,
+    SET status = CASE WHEN $5::BIGINT IS NULL THEN 'cancelled' ELSE 'sent' END,
+        sent_at = CASE WHEN $5::BIGINT IS NOT NULL THEN clock.now END,
+        cancelled_at = CASE WHEN $5::BIGINT IS NULL THEN clock.now END,
+        attempt_count = d.attempt_count + CASE WHEN $5::BIGINT IS NULL THEN 1 ELSE 0 END,
+        last_error = CASE WHEN $5::BIGINT IS NULL THEN 'iris reply failed: bot account is not in the room' ELSE d.last_error END,
+        last_error_code = CASE WHEN $5::BIGINT IS NULL THEN 'handoff_room_not_joined' ELSE d.last_error_code END,
         locked_by = NULL,
         locked_at = NULL,
         lock_expires_at = NULL,
@@ -63,11 +67,17 @@ WITH unit AS MATERIALIZED (
     WHERE d.id = checked.id
       AND (SELECT all_valid.ok FROM all_valid)
     RETURNING d.id
+), paused AS (
+    INSERT INTO kakao_room_delivery_pauses (room_id, reason, paused_at)
+    SELECT unit.room_id, 'room_not_joined', clock.now
+    FROM unit CROSS JOIN clock CROSS JOIN all_valid
+    WHERE all_valid.ok AND $5::BIGINT IS NULL
+    ON CONFLICT (room_id) DO NOTHING
 ), unit_updated AS (
     UPDATE alarm_dispatch_send_units u
     SET handoff_request_id = $4,
         handoff_next_check_at = clock.now + ($5::BIGINT * INTERVAL '1 millisecond'),
-        handoff_checked_at = NULL
+        handoff_checked_at = CASE WHEN $5::BIGINT IS NULL AND $4::TEXT IS NOT NULL THEN clock.now END
     FROM clock
     WHERE u.id = (SELECT unit.id FROM unit)
       AND (SELECT all_valid.ok FROM all_valid)

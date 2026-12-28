@@ -142,11 +142,12 @@ impl FakeIris {
         if matches!(reply, Reply::Accept) {
             state.accepted += 1;
         }
-        let accepted = format!(
-            r#"{{"success":true,"delivery":"queued","requestId":"reply-{}","room":"{}","type":"text"}}"#,
-            state.accepted,
-            field(&body, "room")
-        );
+        let accepted = serde_json::json!({
+            "success": true, "delivery": "queued",
+            "requestId": format!("reply-{}", state.accepted),
+            "room": body["room"], "type": body["type"],
+        })
+        .to_string();
         (reply, accepted)
     }
 
@@ -154,7 +155,7 @@ impl FakeIris {
         let mut reader = BufReader::new(stream);
         while let Some(request) = read_request(&mut reader).await {
             let (status, body) = match self.reply(&request) {
-                (Reply::Accept, accepted) => (200, accepted),
+                (Reply::Accept, accepted) => (202, accepted),
                 (Reply::Json(status, body), _) => (status, body.to_owned()),
                 (Reply::Stall(pause), _) => {
                     tokio::time::sleep(pause).await;

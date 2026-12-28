@@ -19,7 +19,7 @@ image tag만 바꾸거나 stack-secrets master에 삭제된 settings를 다시 �
 실행 중인 바이너리의 인증된 loaded-profile hash 증거가 필요합니다.
 
 중앙 API·worker의 이전 pair는 배포 helper(`quadlet-redeploy-service.sh`)가 배포마다
-`/opt/hololive-bot/compose/current/artifacts/worker-profile/releases/<SERVICE>-<UTC>-<suffix>/previous`에 보존합니다.
+`/opt/hololive-bot/compose/current/artifacts/worker-profile/releases/<SERVICE>-v2-<UTC>-<suffix>/previous`에 보존합니다.
 `SERVICE`는 `hololive-api` 또는 `hololive-alarm-worker`이고 unit과 container 이름은 서비스 이름과 같습니다.
 배포 중 활성화 뒤 실패(`[OUTCOME] failed_after_activation`)도, 수용한 뒤의 rollback도 helper가 자동으로 되돌리지 않습니다.
 배포 트리의 rollback helper로 먼저 검사하고, 스키마·admission 호환성을 포함한 별도 운영 rollback 승인 뒤에만 적용합니다.
@@ -40,7 +40,7 @@ Quadlet `.volume`은 설치된 선언의 `VolumeName`과 Podman native inspect�
 
 ```bash
 rollback=/opt/hololive-bot/compose/current/scripts/deploy/quadlet-rollback-service.sh
-release=/opt/hololive-bot/compose/current/artifacts/worker-profile/releases/<SERVICE>-<UTC>-<suffix>
+release=/opt/hololive-bot/compose/current/artifacts/worker-profile/releases/<SERVICE>-v2-<UTC>-<suffix>
 # 검사: checksum·image identity 대조와 이전 image의 실제 --check-worker-profile(network none)
 sudo "$rollback" "$release" --check
 # 별도 운영 rollback 승인 후에만 실행합니다.
@@ -118,6 +118,10 @@ API는 발송함 원본을 별도로 저장한 DB를 열 수 있는 `io.hololive
 기존 두 라벨만 있는 API는 `--check`와 `--apply`에서 모두 거부합니다.
 이관 전 복구본은 전환 이후의 접수·발송 내역을 대조하기 전까지 복원하지 마십시오.
 알림 워커는 이 SQLite 파일을 열지 않습니다.
+
+r1.2.101 이하 API로 되돌릴 때는 네 수집기를 r1.2.101의 바이너리·이미지와 프로필 짝으로 먼저 되돌립니다.
+새 수집기는 Holodex 일정 관측에 `description`을 담고, r1.2.101 API는 모르는 필드가 있는 관측을 재시도하지 않고 `DEAD_LETTER`로 보냅니다.
+수집기를 되돌린 뒤에는 새 형식의 대기 관측을 현재 API가 모두 처리했는지 확인하고 API를 되돌립니다.
 
 ### 접속 경로가 다른 복구점
 
