@@ -19,6 +19,7 @@ use crate::tests::server::{Reply, Seen};
 
 mod collect;
 mod detect;
+mod fallback;
 mod official;
 mod weekly;
 

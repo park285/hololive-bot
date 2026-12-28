@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use super::super::ChangesLoop;
 use crate::service::CandidateHistory;
+use crate::source::Route;
 use crate::tests::pipeline::{Pipeline, SOPHIA_USER, interrupted_timeline};
 use crate::tests::server::Reply;
 
@@ -151,7 +152,7 @@ async fn page_limit_preserves_posts_without_advancing_the_completed_range_or_jud
     let pages = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&pages);
     let fx = Pipeline::new(true, move |seen| {
-        if !seen.path().starts_with("/api.fxtwitter.com/") { return Reply::json(503, ""); }
+        if !seen.path().ends_with("/statuses") { return Reply::json(503, ""); }
         let page = count.fetch_add(1, Ordering::SeqCst) + 1;
         Reply::json(200, json!({"results": [status(500 + u64::try_from(page).expect("page index"), 1_794_279_600, "変更")], "cursor": {"bottom": format!("page-{page}")}}).to_string())
     }).await;
@@ -255,7 +256,7 @@ async fn recovery_reads_past_a_page_ending_at_the_last_completed_second() {
     fx.next_poll();
     fx.shared.detect_changes(&mut state).await.expect("next");
     assert_eq!(fx.texts(BODIES).await, ["first", "late", "newer"]);
-    assert!(!state.incomplete);
+    assert!(state.incomplete.is_empty());
 }
 
 #[tokio::test]
@@ -293,92 +294,105 @@ async fn accounts_sharing_a_channel_do_not_advance_each_others_floor() {
     );
 }
 
-async fn shared_poll(fx: &Pipeline, state: &mut ChangesLoop, observed: &tokio::sync::Notify) {
-    let changes = fx.shared.detect_changes(state);
-    tokio::pin!(changes);
-    tokio::select! {
-        biased;
-        () = observed.notified() => {}
-        result = &mut changes => panic!("changes ended before shared page: {result:?}"),
-    }
-    let mut history = CandidateHistory::default();
-    let (collect, changes) = tokio::join!(biased; fx.shared.collect(&mut history), changes);
-    changes.expect("change poll");
-    let error = collect.expect_err("candidate continuation failed");
-    assert!(hololive_shared::failure::render(&error).contains("unexpected status 503"));
-}
-
-async fn shared_timeline(signal: std::sync::Arc<tokio::sync::Notify>) -> Pipeline {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let poll = AtomicUsize::new(0);
-    Pipeline::new(false, move |seen| {
-        if seen.uri.ends_with("&cursor=recover") {
-            let results = [
-                status(602, 1_794_300_000, "missed"),
-                status(600, 1_794_279_599, "before mark"),
-            ];
-            let page = json!({"results": results, "cursor": {"bottom": "beyond"}});
-            return Reply::json(200, page.to_string());
-        }
-        if !seen.uri.ends_with("/statuses?with_replies=1") {
-            return Reply::json(503, "");
-        }
-        signal.notify_one();
-        let (results, bottom) = match poll.fetch_add(1, Ordering::Relaxed) {
-            0 => {
-                let mut poster = status(599, 1_794_100_000, "Weekly schedule");
-                poster["media"] = json!({"photos": [{
-                    "type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"
-                }]});
-                (vec![status(601, 1_794_279_600, "initial"), poster], "older")
-            }
-            1 => (vec![status(604, 1_794_366_000, "recent")], "partial"),
-            _ => (vec![status(603, 1_794_350_000, "middle")], "recover"),
-        };
-        let page = json!({"results": results, "cursor": {"bottom": bottom}});
-        Reply::json(200, page.to_string())
-    })
-    .await
-}
-
 #[tokio::test]
-async fn timeline_shared_page_keeps_independent_cutoffs_prefixes_and_recovery() {
+async fn a_shared_media_page_keeps_independent_cutoffs() {
     use std::sync::Arc;
 
     let observed = Arc::new(tokio::sync::Notify::new());
-    let fx = shared_timeline(Arc::clone(&observed)).await;
+    let signal = Arc::clone(&observed);
+    let mut poster = status(599, 1_794_100_000, "Weekly schedule");
+    poster["media"] = json!({"photos": [{
+        "type": "photo", "url": "https://pbs.twimg.com/media/weekly.jpg"
+    }]});
+    let first = json!({
+        "results": [status(601, 1_794_279_600, "initial"), poster],
+        "cursor": {"bottom": "older"}
+    })
+    .to_string();
+    let fx = Pipeline::new(false, move |seen| {
+        if !seen.uri.ends_with("/media") {
+            return Reply::json(503, "");
+        }
+        signal.notify_one();
+        Reply::json(200, first.as_str())
+    })
+    .await;
     fx.publish_rows().await;
     let mut state = ChangesLoop::default();
-    shared_poll(&fx, &mut state, &observed).await;
-    assert_eq!(fx.server.requests("/statuses").len(), 2);
-    assert_eq!(fx.server.requests("&cursor=older").len(), 1);
+    let mut history = CandidateHistory::default();
+    {
+        let changes = fx.shared.detect_changes(&mut state);
+        tokio::pin!(changes);
+        tokio::select! {
+            biased;
+            () = observed.notified() => {}
+            result = &mut changes => panic!("changes ended before shared page: {result:?}"),
+        }
+        let (collect, changes) = tokio::join!(biased; fx.shared.collect(&mut history), changes);
+        changes.expect("change poll");
+        let error = collect.expect_err("candidate continuation failed");
+        assert!(hololive_shared::failure::render(&error).contains("unexpected status 503"));
+    }
+    assert_eq!(fx.server.requests("/media").len(), 2);
+    assert_eq!(fx.server.requests("cursor=older").len(), 1);
     assert_eq!(fx.texts(BODIES).await, ["initial"]);
     assert_eq!(
         fx.texts("SELECT id::text FROM schedule_posters ORDER BY schedule_posters.id")
             .await,
         ["7", "599"]
     );
-    assert!(!state.incomplete);
+    assert!(!state.incomplete.is_empty());
+    assert!(state.collected.is_empty());
     let metrics = fx.metrics();
     assert!(metrics.contains(r#"x_events_total{event="joined",task="collect"} 1"#));
-    assert!(metrics.contains(r#"x_scans_total{result="completed",task="changes"} 1"#));
+    assert!(metrics.contains(r#"x_scans_total{result="completed",task="changes_media"} 1"#));
     assert!(metrics.contains(r#"x_scans_total{result="source_error",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_events_total{event="partial",task="collect"} 1"#));
     assert!(metrics.contains(r#"x_attempts_total{result="failed",task="collect"} 1"#));
+}
 
+#[tokio::test]
+async fn a_cut_off_walk_recovers_down_to_the_last_completed_mark() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let poll = AtomicUsize::new(0);
+    let fx = Pipeline::new(false, move |seen| {
+        let (results, bottom) = if seen.uri.ends_with("&cursor=recover") {
+            let missed = status(602, 1_794_300_000, "missed");
+            let before = status(600, 1_794_279_599, "before mark");
+            (vec![missed, before], "beyond")
+        } else if seen.uri.ends_with("/statuses?with_replies=1") {
+            match poll.fetch_add(1, Ordering::Relaxed) {
+                0 => {
+                    let poster = status(599, 1_794_100_000, "Weekly schedule");
+                    (vec![status(601, 1_794_279_600, "initial"), poster], "older")
+                }
+                1 => (vec![status(604, 1_794_366_000, "recent")], "partial"),
+                _ => (vec![status(603, 1_794_350_000, "middle")], "recover"),
+            }
+        } else {
+            return Reply::json(503, "");
+        };
+        let page = json!({"results": results, "cursor": {"bottom": bottom}});
+        Reply::json(200, page.to_string())
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("initial");
+    assert!(state.incomplete.is_empty());
+    assert_eq!(fx.texts(BODIES).await, ["initial"]);
     fx.next_poll();
-    shared_poll(&fx, &mut state, &observed).await;
-    assert!(state.incomplete);
+    fx.shared.detect_changes(&mut state).await.expect("cut off");
+    assert!(!state.incomplete.is_empty());
     assert_eq!(fx.texts(BODIES).await, ["initial", "recent"]);
-    assert_eq!(fx.server.requests("/statuses").len(), 4);
     assert_eq!(fx.server.requests("&cursor=partial").len(), 1);
     fx.next_poll();
     fx.shared
         .detect_changes(&mut state)
         .await
         .expect("recovery");
-    assert!(!state.incomplete);
+    assert!(state.incomplete.is_empty());
     assert_eq!(fx.server.requests("&cursor=recover").len(), 1);
     assert!(fx.server.requests("&cursor=beyond").is_empty());
     assert_eq!(
@@ -391,7 +405,7 @@ async fn timeline_shared_page_keeps_independent_cutoffs_prefixes_and_recovery() 
 async fn next_poll_recovers_older_changes_after_a_second_page_500() {
     use std::sync::atomic::Ordering;
     let (fx, recovered) = interrupted_timeline(
-        true,
+        Route::Statuses,
         &status(602, 1_794_366_000, "recent"),
         &status(601, 1_794_300_000, "earlier"),
     )
@@ -416,7 +430,7 @@ async fn next_poll_recovers_older_changes_after_a_second_page_500() {
         .await
         .expect("next poll");
     assert_eq!(fx.texts(BODIES).await, ["earlier", "recent"]);
-    assert!(!state.incomplete);
+    assert!(state.incomplete.is_empty());
     assert_eq!(state.collected.len(), 1);
     assert_eq!(fx.server.requests("/v1beta/decisions").len(), 2);
     assert_eq!(
@@ -454,7 +468,7 @@ fn incomplete_page(
     fail: bool,
 ) -> Reply {
     use std::sync::atomic::Ordering;
-    if !seen.path().starts_with("/api.fxtwitter.com/") {
+    if !seen.path().ends_with("/statuses") {
         return Reply::json(503, "");
     }
     let page = count.fetch_add(1, Ordering::SeqCst) + 1;
@@ -517,9 +531,7 @@ async fn dependency_failure_fixture(
     let pages = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&pages);
     let fx = Pipeline::new(true, move |seen| {
-        if seen.path().starts_with("/api.fxtwitter.com/")
-            && count.fetch_add(1, Ordering::SeqCst) == 0
-        {
+        if seen.path().ends_with("/statuses") && count.fetch_add(1, Ordering::SeqCst) == 0 {
             Reply::json(200, first.as_str())
         } else {
             Reply::json(503, "")

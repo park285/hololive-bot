@@ -486,7 +486,7 @@ async fn a_failed_x_timeline_still_accepts_a_confirmed_poster() {
     let fx = setup(&[bunny()], &[talk()], |_| Reply::json(503, "")).await;
     let mut state = ChangesLoop::default();
     fx.shared.detect_changes(&mut state).await.expect("cycle");
-    assert!(state.incomplete);
+    assert!(!state.incomplete.is_empty());
     assert_eq!(recipient_slots(&fx).await.len(), 2);
 }
 

@@ -23,6 +23,7 @@ const MAX_SOURCE_BYTES: usize = 8 << 20;
 const MAX_REDIRECTS: usize = 2;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub const PAGE_DEADLINE: &str = "page deadline elapsed";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
@@ -34,6 +35,8 @@ pub enum SourceError {
     Send(#[source] reqwest::Error),
     #[error("unexpected status {0}")]
     Status(u16),
+    #[error("unexpected status {0} with Retry-After")]
+    RetryAfter(u16),
     #[error("read response")]
     Read(#[source] reqwest::Error),
     #[error("read response: response body too large")]
@@ -48,35 +51,49 @@ pub enum SourceError {
     Image(#[source] store::Error),
 }
 
-#[derive(Debug)]
-pub struct FetchError {
-    pub source: SourceError,
-    pub retryable: bool,
-}
-
-impl From<SourceError> for FetchError {
-    fn from(source: SourceError) -> Self {
-        Self {
-            source,
-            retryable: false,
-        }
-    }
-}
-
-impl FetchError {
+impl SourceError {
     fn status(response: &reqwest::Response) -> Self {
-        let status = response.status();
-        Self {
-            source: SourceError::Status(status.as_u16()),
-            retryable: status == reqwest::StatusCode::INTERNAL_SERVER_ERROR
-                && !response
-                    .headers()
-                    .contains_key(reqwest::header::RETRY_AFTER),
+        let code = response.status().as_u16();
+        if response
+            .headers()
+            .contains_key(reqwest::header::RETRY_AFTER)
+        {
+            Self::RetryAfter(code)
+        } else {
+            Self::Status(code)
+        }
+    }
+
+    pub(super) fn transient(&self) -> bool {
+        matches!(self, Self::Status(500) | Self::Incomplete(PAGE_DEADLINE))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    Statuses,
+    Media,
+}
+
+impl Route {
+    pub(super) const ALL: [Self; 2] = [Self::Statuses, Self::Media];
+
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Statuses => "statuses",
+            Self::Media => "media",
+        }
+    }
+
+    const fn endpoint(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Statuses => ("statuses?with_replies=1", "&cursor="),
+            Self::Media => ("media", "?cursor="),
         }
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Hash)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Author {
     #[serde(default, deserialize_with = "null_default")]
     pub id: String,
@@ -84,7 +101,7 @@ pub struct Author {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Hash)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Status {
     #[serde(default, deserialize_with = "null_default")]
     pub id: String,
@@ -251,7 +268,7 @@ impl Sources {
         }
     }
 
-    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, FetchError> {
+    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, SourceError> {
         let mut response = self
             .http
             .get(&self.target(url))
@@ -261,32 +278,34 @@ impl Sources {
             .await
             .map_err(SourceError::Send)?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(FetchError::status(&response));
+            return Err(SourceError::status(&response));
         }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(SourceError::Read)? {
             if body.len().saturating_add(chunk.len()) > limit {
-                return Err(SourceError::TooLarge.into());
+                return Err(SourceError::TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
         Ok(body)
     }
 
-    pub(super) async fn statuses(
+    pub(super) async fn timeline(
         &self,
+        route: Route,
         user_id: &str,
         cursor: &str,
-    ) -> Result<StatusPage, FetchError> {
+    ) -> Result<StatusPage, SourceError> {
+        let (list, separator) = route.endpoint();
         let mut endpoint = format!(
-            "https://{FXTWITTER_HOST}/2/profile/id:{}/statuses?with_replies=1",
+            "https://{FXTWITTER_HOST}/2/profile/id:{}/{list}",
             path_escape(user_id)
         );
         if !cursor.is_empty() {
-            endpoint.push_str("&cursor=");
+            endpoint.push_str(separator);
             endpoint.push_str(&query_escape(cursor));
         }
-        decode_status_page(&self.get(&endpoint, MAX_PAGE_BYTES).await?).map_err(Into::into)
+        decode_status_page(&self.get(&endpoint, MAX_PAGE_BYTES).await?)
     }
 
     pub(super) async fn image(&self, raw_url: &str) -> Result<Image, SourceError> {
@@ -295,10 +314,7 @@ impl Sources {
             }
             _ => return Err(SourceError::ImageHost),
         }
-        let body = self
-            .get(raw_url, MAX_SOURCE_BYTES)
-            .await
-            .map_err(|error| error.source)?;
+        let body = self.get(raw_url, MAX_SOURCE_BYTES).await?;
         sniff_image(body).map_err(SourceError::Image)
     }
 }

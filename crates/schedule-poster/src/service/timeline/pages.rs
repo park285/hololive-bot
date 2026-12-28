@@ -6,19 +6,25 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::{Page, StatusPage};
+use crate::source::Route;
 
 const REUSE_FOR: Duration = Duration::from_secs(30);
 const MAX_RECENT_PAGES: usize = 32;
 const MAX_REUSABLE_BYTES: usize = 256 << 10;
 
 struct Key {
+    route: Route,
     account: String,
     cursor: Arc<str>,
 }
 
 impl Key {
-    fn matches(&self, account: &str, cursor: &str) -> bool {
-        self.account == account && self.cursor.as_ref() == cursor
+    fn lists(&self, route: Route, account: &str) -> bool {
+        self.route == route && self.account == account
+    }
+
+    fn matches(&self, route: Route, account: &str, cursor: &str) -> bool {
+        self.lists(route, account) && self.cursor.as_ref() == cursor
     }
 }
 
@@ -58,29 +64,38 @@ impl Pages {
         self.recent.retain(|entry| entry.expires > now);
     }
 
-    pub(super) fn request(&mut self, account: &str, cursor: &Arc<str>) -> Request {
+    pub(super) fn request(&mut self, route: Route, account: &str, cursor: &Arc<str>) -> Request {
         let now = Instant::now();
         self.expire(now);
-        if let Some(entry) = self.recent.iter().find(|r| r.key.matches(account, cursor)) {
+        if let Some(entry) = self
+            .recent
+            .iter()
+            .find(|r| r.key.matches(route, account, cursor))
+        {
             return Request::Cached(Arc::clone(&entry.page));
         }
         if let Some(flight) = self
             .active
             .iter_mut()
-            .find(|f| f.key.matches(account, cursor))
+            .find(|f| f.key.matches(route, account, cursor))
         {
             let (send, receive) = oneshot::channel();
             flight.waiters.push(send);
             return Request::Joined(receive);
         }
         if cursor.is_empty() {
-            self.recent.retain(|r| r.key.account != account);
-            for flight in self.active.iter_mut().filter(|f| f.key.account == account) {
+            self.recent.retain(|r| !r.key.lists(route, account));
+            for flight in self
+                .active
+                .iter_mut()
+                .filter(|f| f.key.lists(route, account))
+            {
                 flight.expires = now;
             }
         }
         self.active.push(Flight {
             key: Key {
+                route,
                 account: account.to_owned(),
                 cursor: Arc::clone(cursor),
             },
@@ -92,6 +107,7 @@ impl Pages {
 
     pub(super) fn finish(
         &mut self,
+        route: Route,
         account: &str,
         cursor: &str,
         success: Option<&Arc<StatusPage>>,
@@ -99,7 +115,7 @@ impl Pages {
         let index = self
             .active
             .iter()
-            .position(|f| f.key.matches(account, cursor))
+            .position(|f| f.key.matches(route, account, cursor))
             .expect("only the owner removes its timeline request");
         let flight = self.active.swap_remove(index);
         if let Some(page) = success

@@ -36,7 +36,7 @@ JST로 바꾼 행(`source_zone`이 빈 값이 아님)이 있는 포스터는 Inf
 
 ### 2. 수집
 
-FxTwitter로 그 계정의 게시물 목록을 읽어, 본인 원글 가운데 그 포스터의 글을 원장에 넣습니다(글과 멤버마다 한 번, 본문은 제어 문자를 공백으로 바꾸고 4000자까지).
+FxTwitter로 그 계정의 답글 포함 게시물 목록(`statuses?with_replies=1`)을 읽어, 본인 원글 가운데 그 포스터의 글을 원장에 넣습니다(글과 멤버마다 한 번, 본문은 제어 문자를 공백으로 바꾸고 4000자까지).
 다른 계정의 글을 인용한 원글은 본문 뒤에 `Quoted post by <작성자 이름> at <게시 시각> JST:` 줄과 인용한 글의 본문을 붙여 같은 4000자 안에 넣고, 판별·대응·근거 검증은 이렇게 붙인 본문을 봅니다.
 본인 글 인용(방송 시작·감사 글에 딸린 지난 안내가 새 일정으로 읽히지 않게)과 지워진 글 인용은 붙이지 않습니다.
 일정 문구(`POSTER_TEXT`(`crates/schedule-poster/src/service.rs`))와 `https://pbs.twimg.com` 첫 사진이 함께 있는 본인 원글은 인용 뒤에 `Attached photo: <사진 URL>` 줄을 붙입니다(4000자 초과 시 생략하며, 판별·텍스트 대응·관리 API `textExcerpt`에서는 이 줄을 뺍니다).
@@ -61,8 +61,9 @@ FxTwitter로 그 계정의 게시물 목록을 읽어, 본인 원글 가운데 �
 그래서 평소에는 1쪽에서 멈추고, 처음·재시작 뒤·게시 포스터가 바뀐 뒤에만 깊이 읽습니다.
 20쪽 상한, 반복 커서, 원천 오류로 중단되면 받은 페이지의 유효 글까지 저장하고 수집 하한은 올리지 않습니다.
 `Schedule poster posts collection incomplete` 로그의 `reason`은 `max_pages`, `cursor_loop`, `source_error`로 구분합니다.
-이때 X·다른 멤버 안내 글의 판별·대응은 완전 수집까지 보류하고 공식 일정 출처의 글만 별도 대기 목록으로 처리합니다.
-다음 주기에는 중간 커서에서 이어 읽지 않고 첫 페이지부터 이전에 완전히 읽은 하한까지 다시 탐색합니다. [최근 성공 페이지 재사용과 공통 장애 감속](schedule-poster.md#fxtwitter-목록-재조회-예외-계약)은 후보 수집과 공유하되, 첫 페이지가 같다는 이유로 변경 글 탐색을 줄이지 않습니다.
+이때 같은 계정의 사진·영상 목록(`media`)을 이어서 읽어 받은 글을 함께 저장합니다. `media`를 수집 하한까지 읽었으면 그 목록에 있는 X 글과 공식 일정 출처의 글만 판별·대응하고, 나머지 X 글과 다른 멤버 안내 글은 완전 수집까지 보류합니다. `media`도 끝까지 읽지 못하면 공식 일정 출처의 글만 처리합니다.
+HTTP 500이나 페이지 제한 시간 초과로 중단된 계정은 다음 주기 전에 90초 간격으로 최대 5회 답글 포함 목록만 다시 읽습니다. 끝까지 읽으면 그 멤버의 보류한 글을 바로 처리하고, 일정표 간 합방 연동은 다음 주기에 합니다.
+다음 주기와 간격 재조회에서는 중간 커서에서 이어 읽지 않고 첫 페이지부터 이전에 완전히 읽은 하한까지 다시 탐색합니다. [최근 성공 페이지 재사용과 공통 장애 감속](schedule-poster.md#fxtwitter-목록-재조회-예외-계약)은 후보 수집과 공유하되, 첫 페이지가 같다는 이유로 변경 글 탐색을 줄이지 않습니다.
 새 글을 넣으면 Info `Schedule poster posts collected`(`inserted`)를 남깁니다.
 포스터의 글은 같은 채널에서 포스터 게시 뒤이고 주 첫날 00:00 JST부터 주 마지막 날 다음 날 00:00 JST 전까지 올린 글입니다.
 이 범위는 저장소 쿼리 조각 하나(`crates/api-shared/src/scheduleposter/queries/post_window.sql`)가 정하며, 수집·대기 목록·대응 기록·관리 API의 변경 목록·철회·되살리기가 모두 같은 범위를 씁니다.
@@ -93,7 +94,7 @@ FxTwitter로 그 계정의 게시물 목록을 읽어, 본인 원글 가운데 �
 ### 3. 대상 글
 
 멤버마다 본인 공지·공식 일정 등을 먼저 고르고 남은 한도에서 일정표 간 합방과 다시 대응할 글을 고릅니다.
-두 단계를 합해 주기당 최대 20건이며 각 단계에서 게시 순서를 따릅니다.
+두 단계를 합해 주기당 최대 20건이며 각 단계에서 게시 순서를 따릅니다. 간격 재조회로 목록을 끝까지 읽은 멤버는 그때 20건까지 더 처리합니다.
 판별 전 글, 대응 전 글(되살린 글과 앞선 글의 기록으로 다시 대응하게 된 글 포함), 그리고 지금 게시 중인 행 묶음이 아닌 묶음에 대응했던 글(재추출이나 확정본 교체 뒤)이 대상입니다.
 재추출을 기다리는 동안은 판별 전 글만 고릅니다.
 X 수집이 중단된 멤버도 공식 일정 출연을 처리합니다.
@@ -191,15 +192,15 @@ Info `Schedule poster post matched`(`kinds`, 거절 `reasons`, `translated`, `wa
   계약은 [admin-api.openapi.json](../contracts/admin-api.openapi.json)이 소유합니다.
 - 수집 완전성: `hololive_schedule_poster_collection_total{result}`는 `completed`, `max_pages`, `cursor_loop`, `source_error`를 구분합니다.
   완전 탐색 완료 시각은 `hololive_schedule_poster_collection_last_completed_timestamp_seconds`, 마지막 저장 성공 시각은 `hololive_schedule_poster_collection_last_stored_timestamp_seconds`로 구분합니다.
-  불완전 수집과 저장 실패는 완전 탐색 시각과 수집 하한을 전진시키지 않습니다.
+  불완전 수집과 저장 실패는 완전 탐색 시각과 수집 하한을 전진시키지 않습니다. `media`만 끝까지 읽은 경우도 불완전 수집입니다. 간격 재조회로 그 주기의 모든 계정을 끝까지 읽으면 그때 완전 탐색 시각을 갱신합니다.
   기존 `change_cycles`와 `change_last_completed`는 주기 실행 완료 의미를 유지하며 원천 전체 범위를 읽었다는 증거가 아닙니다.
   포스터 후보 수집의 20쪽 상한과 반복 커서 역시 유효 후보를 보존한 불완전 오류로 반환합니다.
 - 지표: `hololive_schedule_poster_posts_total{outcome}`은 글의 판별(`not_relevant`, `relevant`, `judge_failed`)과 대응(`matched`, `match_failed`) 결과를 기록할 때마다 셉니다.
   `hololive_schedule_poster_change_cycles_total{result}`의 `paused`는 서비스 실패로 멈춘 주기, `store_error`는 서비스 실패로 멈추지 않았지만 어느 단계에서든 저장소 오류(수집한 글 저장, 게시 행·대기 목록·멤버·같은 주 표기 읽기, 판별·대응 기록, 다시 읽기, 보존 삭제)가 난 주기, `completed`는 서비스 실패와 저장소 오류 없이 끝난 주기이며 수집 실패나 불명 실패로 멤버 하나를 멈춘 주기도 `completed`입니다.
   저장소 오류는 Error 로그 `Schedule poster task failed`(`task`=`changes`)로 드러납니다.
   `hololive_schedule_poster_change_last_completed_timestamp_seconds`는 마지막 `completed` 주기의 끝난 시각(Unix 초)입니다.
-  `hololive_schedule_poster_x_pages_total{channel_id,result}`는 포스터 수집과 변경 감지 수집이 대상 멤버의 FxTwitter 게시물 목록 한 쪽을 요청할 때마다 받으면 `succeeded`, 받지 못하면(연결·DNS 실패, 200이 아닌 응답, 해석 실패) `failed`로 셉니다.
-  `channel_id`는 X 계정이 설정된 대상(`targets`)의 채널이고, 그 대상마다 두 라벨 값을 기동 때 0으로 만들어 둡니다.
+  `hololive_schedule_poster_x_pages_total{channel_id,route,result}`는 포스터 수집과 변경 감지 수집이 대상 멤버의 FxTwitter 게시물 목록 한 쪽을 요청할 때마다 받으면 `succeeded`, 받지 못하면(연결·DNS 실패, 200이 아닌 응답, 해석 실패) `failed`로 셉니다.
+  `channel_id`는 X 계정이 설정된 대상(`targets`)의 채널이고, 그 대상마다 목록(`route`)과 결과 라벨 값을 기동 때 0으로 만들어 둡니다.
   수집 실패로 멈춘 멤버가 있어도 주기는 `completed`이므로 FxTwitter 장애와 멤버 하나만 계속 실패하는 경우는 이 지표로 봅니다.
   사유 코드는 라벨에 넣지 않고, 라벨 값은 기동 때 0으로 만들어 둡니다.
   행 지표 `hololive_schedule_poster_rows_total`과 함께 admin plane이 기본 Prometheus registry에 등록하며, 같은 프로세스의 bot plane `/metrics` 리스너가 내보냅니다.
@@ -211,6 +212,7 @@ Info `Schedule poster post matched`(`kinds`, 거절 `reasons`, `translated`, `wa
 - 뒤 글이 먼저 대응된 뒤 앞선 글이 늦게 들어와(수집 실패나 페이지 상한 뒤, 되살리기) 반영 변경을 기록하면, 뒤 글을 다시 대응할 때까지 그 글들의 변경이 게시에서 빠집니다.
   보통은 같은 주기 안의 대응 시간이지만, 주기당 20건 한도를 다 쓰거나 실패로 그 멤버가 멈추면 다음 주기(최대 `change_poll_seconds`)까지 이어집니다.
   다시 대응하다 불명 실패가 이어지면 종단 기준이 지날 때까지 빠진 채로 남습니다.
+  답글 포함 목록을 읽지 못해 `media`의 사진·영상 글을 먼저 처리한 때도 같습니다. 사진 없는 앞선 변경 글은 나중에 반영되고 그 글의 변경 알림도 뒤 글의 알림보다 늦게 생깁니다. 다시 대응한 뒤의 일정은 게시 순서를 따릅니다.
 - 일반 글을 철회하면 뒤 글을 다시 대응하지 않습니다.
   일정표 간 합방을 철회할 때는 그 합방으로 추가된 칸을 참조한 글을 다시 대응합니다.
   철회한 글 뒤 글의 날짜·시각·상태 값은 게시 순서대로 맞게 덮이지만, 판정 종류와 거절(`time_collision`, `past_time`, `duplicate_row`)은 철회한 글을 반영한 상태 기준으로 남습니다.
@@ -336,7 +338,7 @@ outbox 종단 행은 `terminal_retention_ms`(Iris 수락 보존 168시간보다 
 | 항목 | 계약 |
 |---|---|
 | Trigger | 변경 감지 대상 글 하나의 판별(`change_decision`)·대응(`change_match`)·재번역(`change_translate`) 실패와 그 결과의 기록 실패입니다. 실패는 셋으로 나눕니다. 서비스 실패(어느 글도 처리할 수 없음): Decisions API의 이름 확인·연결 실패와 HTTP 400(안전 차단 제외)·401·403·404·429·503, 대응·재번역 Vertex 호출의 HTTP 400·401·403·404·429·503, Vertex에 닿기 전의 실패(이름 확인, 연결, TLS 인증서 검증 실패와 레코드 헤더 오류, 토큰 엔드포인트가 HTTP 오류를 돌려준 것을 포함한 토큰 발급 실패). TLS는 이 둘뿐이며 handshake 시간 초과와 상대가 보낸 TLS alert는 불명 실패입니다. 글 탓 실패(다시 보내도 같음): 판별의 안전 차단 400(Decisions 코드 `safety`, `prohibited_content`, `blocklist`, `image_safety`, `content_blocked`, 글 사유 `blocked`)·입력 차단(`blocked`)·해석할 수 없는 답(`bad_answer`), 대응의 입력 차단(`blocked`)·재시도 묶음의 모든 시도가 응답 해석 실패나 스키마 위반(항목 20개 초과, 512KiB 초과 포함)인 경우(`bad_answer`, 다른 실패가 섞이면 불명 실패)·검증한 변경이 저장 조건을 어김(`invalid_changes`). 불명 실패: 그 밖의 오류(연결 뒤 시간 초과, 503 밖의 5xx, 글 하나의 상한 초과 등)입니다. 서비스 실패가 아닌 재번역 실패는 불명 실패입니다. 호출자 취소로 끝난 시도는 기록하지 않습니다. |
-| 한도 | 판별은 글마다 Decisions 요청 1번이며 다시 보내지 않습니다(요청 상한 30초). 대응과 재번역은 각각 최대 10번 시도하고, 재시도 전 대기는 일정표 행 추출 계약과 같습니다(5초에서 시작해 두 배씩, 각각 0~2초 jitter, 1분 이하). Vertex 요청 하나의 상한은 단계 설정의 `timeout_seconds`(기본 180초)이고, 글 하나의 대응과 재번역을 합친 상한은 10분입니다. Vertex HTTP 400·401·403·404, Vertex에 닿기 전의 실패, 입력 차단은 재시도하지 않고, 대응·재번역의 429·503은 재시도를 다 쓴 뒤 서비스 실패로 봅니다. 주기마다 멤버당 글 20건까지 처리하고, FxTwitter는 평소 1쪽, 처음·재시작 뒤·게시 포스터가 바뀐 뒤 최대 20쪽을 읽습니다. 모든 호출이 실패하는 최악의 경우 글 하나가 판별 1번, 대응 10번, 재번역 10번을 씁니다. `Attached photo`가 있는 글은 대응 전에 그 사진을 읽느라 그림 판정 1번, 기간 읽기 1번, 행 추출 최대 30번을 더 씁니다. 이런 글 하나의 상한은 사진 읽기, 대응, 재번역을 합쳐 `max(10분, 추출 timeout_seconds + 2분)`(기본값으로 17분)입니다. |
+| 한도 | 판별은 글마다 Decisions 요청 1번이며 다시 보내지 않습니다(요청 상한 30초). 대응과 재번역은 각각 최대 10번 시도하고, 재시도 전 대기는 일정표 행 추출 계약과 같습니다(5초에서 시작해 두 배씩, 각각 0~2초 jitter, 1분 이하). Vertex 요청 하나의 상한은 단계 설정의 `timeout_seconds`(기본 180초)이고, 글 하나의 대응과 재번역을 합친 상한은 10분입니다. Vertex HTTP 400·401·403·404, Vertex에 닿기 전의 실패, 입력 차단은 재시도하지 않고, 대응·재번역의 429·503은 재시도를 다 쓴 뒤 서비스 실패로 봅니다. 주기마다 멤버당 글 20건까지 처리하고, FxTwitter는 평소 1쪽, 처음·재시작 뒤·게시 포스터가 바뀐 뒤 최대 20쪽을 읽습니다. 목록을 끝까지 읽지 못했을 때의 `media` 보완과 간격 재조회 한도는 [FxTwitter 목록 재조회 예외 계약](schedule-poster.md#fxtwitter-목록-재조회-예외-계약)을 따릅니다. 모든 호출이 실패하는 최악의 경우 글 하나가 판별 1번, 대응 10번, 재번역 10번을 씁니다. `Attached photo`가 있는 글은 대응 전에 그 사진을 읽느라 그림 판정 1번, 기간 읽기 1번, 행 추출 최대 30번을 더 씁니다. 이런 글 하나의 상한은 사진 읽기, 대응, 재번역을 합쳐 `max(10분, 추출 timeout_seconds + 2분)`(기본값으로 17분)입니다. |
 | 종단 | 서비스 실패는 기록하지 않고 그 주기의 남은 멤버를 모두 멈추며, 다음 주기에 다시 합니다. 글 탓 실패는 바로 `judge_failed`·`match_failed`와 사유로 닫습니다. 불명 실패는 기록하지 않고 그 멤버를 그 주기에서 멈추며, 다음 주기에 다시 시도하다가 종단 기준이 지나면 `unavailable`로 닫습니다. 종단 기준은 판별이 `max(글을 원장에 넣은 시각, 이 프로세스가 그 글을 처음 판별하려 한 시각) + 6시간`, 대응이 `max(글을 원장에 넣은 시각, 행 묶음 저장 시각, 이 프로세스가 그 글을 그 행 묶음에 처음 대응하려 한 시각) + 6시간`입니다. 그래서 오래 대기열에 있다가 처음 판별하는 글과, 이전 확정본으로 돌아갔거나 재추출이 실패해 옛 묶음에 다시 대응하는 글도 첫 시도에서 6시간 동안은 닫지 않습니다. 첫 시도 시각은 프로세스 메모리에 판별은 (멤버, 글)별로, 대응은 끝난 결과와 함께 (멤버, 글, 포스터, 행 묶음 저장 시각)별로 두고, 기록에 성공하거나 그 글이 대기열에서 빠지면 지웁니다. 프로세스가 다시 뜨면 첫 시도 시각을 다시 셉니다. 대응·재번역을 마친 뒤 결과의 기록이 저장소 오류로 실패하면 다음 주기부터 모델을 다시 부르지 않고 기록만 다시 합니다. 첨부 사진을 끝까지 읽은 결과(같은 주 주간 포스터가 아니라는 결과 포함)는 대응과 같은 (멤버, 글, 포스터, 행 묶음 저장 시각)별로 프로세스 메모리에 들고 있어, 대응을 다시 하는 동안 사진을 다시 읽지 않습니다. 읽는 도중 실패하면 다음 주기에 처음부터 다시 읽습니다. 재번역이 서비스 실패로 멈추면 판정까지 끝난 결과를 들고 다음 주기에 재번역부터 다시 합니다. 그 사이 앞선 글의 변경 내용(기록 시각 제외)이 달라지면 입력이 바뀐 것이라 대응부터 다시 계산합니다. 대응 결과의 기록이 종단 기준을 넘겨서도 실패하면 `match_failed`/`unavailable` 기록을 시도합니다. 프로세스가 다시 뜨면 들고 있던 결과가 없어져 한 번 더 계산합니다. 불명 실패로 멈춘 재번역도 판정까지 끝난 결과를 들고 다음 주기에 재번역부터 다시 합니다. 판별에서 닫힌 글은 다시 처리하지 않고, 대응에서 닫힌 글은 게시 중인 행 묶음이 바뀌거나 앞선 글이 반영 변경을 기록하면 다시 대응합니다. 관리자는 대응 전후의 글을 철회하고, 철회한 글을 되살릴 수 있습니다. |
 | Telemetry | 재시도 직전 Warn 로그 `Schedule poster translation attempt failed, will retry`(`poster_id`, `stage`=`change_match`|`change_translate`, `attempt`), 멈춤 Warn 로그 `Schedule poster change detection paused`(`stage`=`collect`|`decision`|`match`, `channel_id`, `error`; `decision`·`match`는 서비스 실패와 불명 실패만), 글 종단 Warn 로그 `Schedule poster post failed`(`post_id`, `poster_id`, `status`, `reason`, `error`; 판별 안전 차단의 Decisions 코드는 `error`에 있음), 모든 단계의 저장소 오류의 Error 로그 `Schedule poster task failed`(`task`=`changes`), 응답마다 Info 로그 `Schedule poster model usage`(`stage`=`change_decision`|`change_match`|`change_translate`), 지표 `hololive_schedule_poster_posts_total{outcome}`, `hololive_schedule_poster_change_cycles_total{result}`(`completed`, `paused`, `store_error`), `hololive_schedule_poster_change_last_completed_timestamp_seconds`입니다. |
 | Owner | `hololive-api` admin plane의 일정 포스터 서비스(`crates/schedule-poster/src`) |

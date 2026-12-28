@@ -18,7 +18,7 @@ use super::changes::ChangesLoop;
 use super::collected::CollectedBackoff;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::{CollectionResult, Metrics};
+use super::metrics::{CollectionResult, Metrics, TimelineTask};
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
@@ -44,6 +44,8 @@ const COLLECTED_INTERVAL: Duration = Duration::from_mins(1);
 const INITIAL_COLLECT_WAIT: Duration = Duration::from_secs(30);
 const INITIAL_TRANSLATE: Duration = Duration::from_secs(15);
 const INITIAL_COLLECTED: Duration = Duration::from_secs(20);
+const RECOLLECT_AFTER: Duration = Duration::from_secs(90);
+const MAX_RECOLLECTIONS: u32 = 5;
 const HAND_OVER_AFTER: Duration = Duration::from_hours(6);
 pub const POSTER_TEXT_EXPR: &str = "週間|今週|来週|スケジュール|schedule|weekly";
 
@@ -65,6 +67,10 @@ impl PageEnd {
             Self::CursorLoop => CollectionResult::CursorLoop,
             Self::SourceError(_) => CollectionResult::SourceError,
         }
+    }
+
+    pub(super) fn transient(&self) -> bool {
+        matches!(self, Self::SourceError(error) if error.transient())
     }
 
     fn into_error(self) -> Option<Arc<SourceError>> {
@@ -383,17 +389,43 @@ async fn collected_loop(shared: Arc<Shared>, shutdown: CancellationToken) {
     }
 }
 
+async fn next_round(ticker: &mut Interval, rounds: &mut u32, waiting: bool) -> TimelineTask {
+    tokio::select! {
+        biased;
+        _ = ticker.tick() => {
+            *rounds = 0;
+            TimelineTask::Changes
+        }
+        () = tokio::time::sleep(RECOLLECT_AFTER), if waiting && *rounds < MAX_RECOLLECTIONS => {
+            *rounds += 1;
+            TimelineTask::Recollect
+        }
+    }
+}
+
 async fn changes_loop(shared: Arc<Shared>, mut state: ChangesLoop, shutdown: CancellationToken) {
     let interval = shared.config.change_poll_interval();
     let Some(mut ticker) = start_ticker(shutdown.clone(), INITIAL_COLLECT_WAIT, interval).await
     else {
         return;
     };
-    while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
-        let Some(outcome) = shutdown
-            .run_until_cancelled(Box::pin(shared.detect_changes(&mut state)))
-            .await
-        else {
+    let mut rounds = 0;
+    while let Some(task) = shutdown
+        .run_until_cancelled(next_round(
+            &mut ticker,
+            &mut rounds,
+            state.awaits_recollection(),
+        ))
+        .await
+    {
+        let detect = Box::pin(async {
+            if task == TimelineTask::Recollect {
+                shared.recollect_changes(&mut state).await
+            } else {
+                shared.detect_changes(&mut state).await
+            }
+        });
+        let Some(outcome) = shutdown.run_until_cancelled(detect).await else {
             return;
         };
         report("changes", outcome);

@@ -28,7 +28,9 @@ use super::prompt::{
     poster_judge_body,
 };
 use super::streams::{GuestMention, linked_videos};
-use super::{Case, ChangeError, ChangesLoop, PAUSE_COLLECT, QUOTE_HEAD, Stopped, Work};
+use super::{
+    Case, ChangeError, ChangesLoop, Coverage, PAUSE_COLLECT, QUOTE_HEAD, Scope, Stopped, Work,
+};
 
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
@@ -41,8 +43,14 @@ pub(super) struct CollectMark {
 
 #[derive(Clone, Copy)]
 struct Timeline<'a> {
+    task: TimelineTask,
     target: &'a Target,
     schedule: &'a PublishedSchedule,
+}
+
+struct Fetched {
+    end: PageEnd,
+    media: Vec<i64>,
 }
 
 #[derive(Debug, Default)]
@@ -200,8 +208,12 @@ impl Shared {
         state: &ChangesLoop,
         timeline: Timeline<'_>,
         collected: &mut Collected,
-    ) -> Result<PageEnd, ChangeError> {
-        let Timeline { target, schedule } = timeline;
+    ) -> Result<Fetched, ChangeError> {
+        let Timeline {
+            task,
+            target,
+            schedule,
+        } = timeline;
         let mut floor = schedule.posted_at.max(jst_midnight(schedule.week.start()));
         if let Some(mark) = state
             .collected
@@ -210,18 +222,35 @@ impl Shared {
         {
             floor = floor.max(mark.newest.unwrap_or(floor));
         }
+        let mut take = |page: &StatusPage| {
+            collected
+                .take(page, target, schedule)
+                .is_some_and(|last| last < floor || last <= schedule.posted_at)
+        };
         let end = self
-            .collect_pages(TimelineTask::Changes, target, MAX_TIMELINE_PAGES, |page| {
-                collected
-                    .take(page, target, schedule)
-                    .is_some_and(|last| last < floor || last <= schedule.posted_at)
-            })
+            .collect_pages(task, target, MAX_TIMELINE_PAGES, &mut take)
             .await;
-        if let PageEnd::SourceError(error) = &end {
-            tracing::warn!(stage = PAUSE_COLLECT, channel_id = target.channel_id, error = %render(error), "Schedule poster collection incomplete");
+        warn_source_error(task, target, &end);
+        let mut media = Vec::new();
+        if task == TimelineTask::Changes && !matches!(end, PageEnd::Completed) {
+            let task = TimelineTask::ChangesMedia;
+            let covered = self
+                .collect_pages(task, target, MAX_TIMELINE_PAGES, |page| {
+                    media.extend(
+                        page.results
+                            .iter()
+                            .filter_map(|item| item.id.parse::<i64>().ok()),
+                    );
+                    take(page)
+                })
+                .await;
+            warn_source_error(task, target, &covered);
+            if !matches!(covered, PageEnd::Completed) {
+                media.clear();
+            }
         }
         collected.mentions = self.attach_streams(target, collected).await?;
-        Ok(end)
+        Ok(Fetched { end, media })
     }
 
     async fn persist_change_posts(
@@ -250,20 +279,30 @@ impl Shared {
     pub(super) async fn store_posts(
         &self,
         state: &mut ChangesLoop,
-        target: &Target,
+        scope: Scope<'_>,
         schedule: &PublishedSchedule,
-    ) -> Result<bool, Stopped> {
-        let timeline = Timeline { target, schedule };
+    ) -> Result<Coverage, Stopped> {
+        let target = scope.target;
+        let timeline = Timeline {
+            task: scope.task,
+            target,
+            schedule,
+        };
         let mut collected = Collected::default();
         let has_timeline = !target.x_user_id.is_empty();
-        let end = if has_timeline {
+        let fetched = if has_timeline {
             self.fetch_posts(state, timeline, &mut collected).await
         } else {
-            Ok(PageEnd::Completed)
+            Ok(Fetched {
+                end: PageEnd::Completed,
+                media: Vec::new(),
+            })
         };
-        let result = end
+        let result = fetched
             .as_ref()
-            .map_or(CollectionResult::SourceError, PageEnd::result);
+            .map_or(CollectionResult::SourceError, |fetched| {
+                fetched.end.result()
+            });
         let complete = result == CollectionResult::Completed;
         collected
             .posts
@@ -281,9 +320,22 @@ impl Shared {
         }
         log_stored(target, schedule, stored);
         let official = self.store_official_posts(target, schedule).await;
-        end.map_err(|error| Stopped { stage: None, error })?;
+        let fetched = fetched.map_err(|error| Stopped { stage: None, error })?;
         log_stored(target, schedule, official?);
-        Ok(complete)
+        Ok(if complete {
+            Coverage::Complete
+        } else {
+            Coverage::Partial {
+                transient: fetched.end.transient(),
+                media: fetched.media,
+            }
+        })
+    }
+}
+
+fn warn_source_error(task: TimelineTask, target: &Target, end: &PageEnd) {
+    if let PageEnd::SourceError(error) = end {
+        tracing::warn!(stage = PAUSE_COLLECT, task = task.label(), channel_id = target.channel_id, error = %render(error), "Schedule poster collection incomplete");
     }
 }
 
@@ -304,7 +356,9 @@ fn remember_collection(
     collected: Collected,
     result: CollectionResult,
 ) {
-    let Timeline { target, schedule } = timeline;
+    let Timeline {
+        target, schedule, ..
+    } = timeline;
     state.stage_mentions(&target.channel_id, collected.mentions);
     for change in &schedule.changes {
         state.promote_mentions(&target.channel_id, change.post_id);

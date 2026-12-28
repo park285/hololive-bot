@@ -9,7 +9,7 @@ use self::pages::{Pages, Request};
 use super::{PageEnd, Shared, Target};
 use crate::metrics::{TimelineEvent, TimelineTask, XPage};
 use crate::retry::X_TIMELINE;
-use crate::source::{REQUEST_TIMEOUT, SourceError, StatusPage};
+use crate::source::{PAGE_DEADLINE, REQUEST_TIMEOUT, SourceError, StatusPage};
 
 mod pacing;
 mod pages;
@@ -30,7 +30,7 @@ impl Flights {
 }
 
 fn expired() -> Arc<SourceError> {
-    Arc::new(SourceError::Incomplete("page deadline elapsed"))
+    Arc::new(SourceError::Incomplete(PAGE_DEADLINE))
 }
 
 pub(super) async fn before_deadline<T>(
@@ -102,8 +102,9 @@ impl Shared {
         if Instant::now() >= deadline {
             return Err(expired());
         }
+        let route = task.route();
         let account = &target.x_user_id;
-        let request = self.flights.pages().request(account, cursor);
+        let request = self.flights.pages().request(route, account, cursor);
         match request {
             Request::Cached(page) => {
                 if Instant::now() >= deadline {
@@ -121,7 +122,7 @@ impl Shared {
             Request::Start => {}
         }
         let owner = DropGuard::new((), |()| {
-            self.flights.pages().finish(account, cursor, None);
+            self.flights.pages().finish(route, account, cursor, None);
             self.metrics.timeline_event(task, TimelineEvent::Cancelled);
         });
         let page = match self.wait_for_turn(task, deadline).await {
@@ -129,7 +130,8 @@ impl Shared {
                 let page = self
                     .fetch_page(task, target, cursor, number, deadline, retries_left)
                     .await;
-                self.metrics.page_episode(&target.channel_id, page.is_ok());
+                self.metrics
+                    .page_episode(route, &target.channel_id, page.is_ok());
                 page
             }
             Err(error) => Err(error),
@@ -138,7 +140,7 @@ impl Shared {
         let waiters = self
             .flights
             .pages()
-            .finish(account, cursor, page.as_ref().ok());
+            .finish(route, account, cursor, page.as_ref().ok());
         for waiter in waiters {
             let _ = waiter.send(page.clone());
         }
@@ -163,6 +165,11 @@ impl Shared {
         deadline: Instant,
         retries_left: &mut u32,
     ) -> Page {
+        let max_attempts = if task == TimelineTask::Recollect && cursor.is_empty() {
+            1
+        } else {
+            X_TIMELINE.max_attempts
+        };
         let mut page_retries = 0;
         loop {
             if page_retries > 0 {
@@ -174,7 +181,9 @@ impl Shared {
                 *retries_left -= 1;
                 self.metrics.timeline_event(task, TimelineEvent::Retried);
             }
-            let request = self.sources.statuses(&target.x_user_id, cursor);
+            let request = self
+                .sources
+                .timeline(task.route(), &target.x_user_id, cursor);
             let attempt = DropGuard::new((), |()| {
                 self.metrics
                     .attempt(task, &target.channel_id, XPage::Cancelled);
@@ -194,8 +203,10 @@ impl Shared {
                 }
                 Err(error) => error,
             };
-            if matches!(error.source, SourceError::Status(500))
-                && self.flights.pacing.failed(&target.x_user_id)
+            if matches!(
+                error,
+                SourceError::Status(500) | SourceError::RetryAfter(500)
+            ) && self.flights.pacing.failed(&target.x_user_id)
             {
                 self.metrics.timeline_event(task, TimelineEvent::Slowdown);
                 tracing::warn!(
@@ -204,9 +215,8 @@ impl Shared {
                     "Schedule poster timeline requests slowed after cross-account HTTP 500s"
                 );
             }
-            if !error.retryable || *retries_left == 0 || page_retries + 1 >= X_TIMELINE.max_attempts
-            {
-                return Err(Arc::new(error.source));
+            if !error.transient() || *retries_left == 0 || page_retries + 1 >= max_attempts {
+                return Err(Arc::new(error));
             }
             let wake = Instant::now() + X_TIMELINE.delay(page_retries);
             page_retries += 1;
@@ -223,7 +233,7 @@ impl Shared {
                 self.metrics
                     .timeline_event(task, TimelineEvent::DeadlineSkipped);
                 sleep_until(deadline).await;
-                return Err(Arc::new(error.source));
+                return Err(Arc::new(error));
             }
             sleep_until(wake).await;
         }

@@ -7,7 +7,7 @@ use crate::tests::pipeline::{Pipeline, jpeg, model_reply, now};
 use crate::tests::server::{Reply, Seen};
 
 const POSTS_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"明日の配信は22時からに変更します！","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"}}],"cursor":{"bottom":""}}"#;
-const RELEVANT: &str = r#"{"answers":{"schedule_info":{"noul":0.9},"kind":{"choice":"change"}},"usage":{"total_input_tokens":12}}"#;
+pub(super) const RELEVANT: &str = r#"{"answers":{"schedule_info":{"noul":0.9},"kind":{"choice":"change"}},"usage":{"total_input_tokens":12}}"#;
 const BLOCKED: &str =
     r#"{"prompt_feedback":{"block_reason":"SAFETY"},"usage":{"total_input_tokens":10}}"#;
 const MATCHED: &str = r#"{"items":[{"row":1,"date":"2026-11-12","start":"22:00","tz":"JST","status":"planned","text":"雑談","evidence":"22時から"}]}"#;
@@ -15,7 +15,7 @@ const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"잡담","with_ko":[]
 const UNTRANSLATED: &str = r#"{"rows":[]}"#;
 const STATUS: &str = "SELECT status || ':' || reason FROM schedule_poster_posts";
 
-fn routed(seen: &Seen, decision: (u16, &'static str)) -> Reply {
+pub(super) fn routed(seen: &Seen, decision: (u16, &'static str)) -> Reply {
     let path = seen.path();
     if path.starts_with("/api.fxtwitter.com/") {
         Reply::json(200, POSTS_PAGE)
@@ -86,7 +86,7 @@ async fn a_relevant_post_is_matched_and_its_changes_recorded() {
     assert!(
         counted(
             &metrics,
-            r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 1"#
+            r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded",route="statuses"} 1"#
         ),
         "{metrics}"
     );
@@ -140,8 +140,9 @@ async fn a_failing_timeline_page_keeps_collection_incomplete_while_finishing_the
     for line in [
         "hololive_schedule_poster_collection_last_completed_timestamp_seconds 0",
         r#"hololive_schedule_poster_change_cycles_total{result="completed"} 1"#,
-        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed"} 1"#,
-        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded"} 0"#,
+        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed",route="statuses"} 1"#,
+        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="failed",route="media"} 1"#,
+        r#"hololive_schedule_poster_x_pages_total{channel_id="UCROQtXcp2loQEmvpe5rhJzQ",result="succeeded",route="statuses"} 0"#,
     ] {
         assert!(counted(&metrics, line), "missing {line}\n{metrics}");
     }
@@ -265,7 +266,7 @@ async fn an_incomplete_timeline_does_not_restart_the_give_up_clock() {
         .detect_changes(&mut state)
         .await
         .expect("incomplete cycle");
-    assert!(state.incomplete);
+    assert!(!state.incomplete.is_empty());
     assert_eq!(fx.texts(STATUS).await, ["unjudged:"]);
     interrupted.store(false, Ordering::Relaxed);
     offset.store(6 * 3600 + 60, Ordering::Relaxed);
@@ -333,7 +334,7 @@ async fn an_incomplete_timeline_keeps_a_finished_match_for_the_next_cycle() {
         .detect_changes(&mut state)
         .await
         .expect("incomplete cycle");
-    assert!(state.incomplete);
+    assert!(!state.incomplete.is_empty());
     faults.timeline.store(false, Ordering::Relaxed);
     faults.translation.store(false, Ordering::Relaxed);
     fx.shared.detect_changes(&mut state).await.expect("cycle");
@@ -618,7 +619,7 @@ async fn assert_change_scope(fx: &Pipeline, decisions: usize, complete: bool) {
 
 fn assert_collection_result(fx: &Pipeline, state: &ChangesLoop, result: CollectionResult) {
     let complete = result == CollectionResult::Completed;
-    assert_eq!(state.incomplete, !complete);
+    assert_eq!(state.incomplete.is_empty(), complete);
     let count = if complete { 2 } else { 1 };
     let line = format!(
         "hololive_schedule_poster_collection_total{{result=\"{}\"}} {count}",
@@ -643,7 +644,7 @@ async fn official_reload_preserves_collection_scope(result: CollectionResult) {
         .detect_changes(&mut state)
         .await
         .expect("full collection");
-    assert!(!state.incomplete);
+    assert!(state.incomplete.is_empty());
     assert_change_scope(&fx, decisions, true).await;
 }
 

@@ -5,6 +5,7 @@ use hololive_shared::metrics::{Families, Metric};
 use time::OffsetDateTime;
 
 use super::config::Target;
+use super::source::Route;
 
 #[cfg(test)]
 mod tests;
@@ -27,11 +28,11 @@ const CHANGE_LAST_COMPLETED: Metric<'static> = Metric::gauge(
 );
 const X_PAGES: Metric<'static> = Metric::counter(
     "hololive_schedule_poster_x_pages_total",
-    "Schedule poster X timeline page fetches per target channel by result.",
+    "Schedule poster X timeline page fetches per target channel and list by result.",
 );
 const X_PAGE_EPISODES: Metric<'static> = Metric::counter(
     "hololive_schedule_poster_x_page_episodes_total",
-    "Completed X timeline page fetches per target channel after retries, excluding waiters.",
+    "Completed X timeline page fetches per target channel and list after retries, excluding waiters.",
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,19 +128,35 @@ impl XPage {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimelineTask {
     Collect,
     Changes,
+    ChangesMedia,
+    Recollect,
 }
 
 impl TimelineTask {
-    const ALL: [Self; 2] = [Self::Collect, Self::Changes];
+    const ALL: [Self; 4] = [
+        Self::Collect,
+        Self::Changes,
+        Self::ChangesMedia,
+        Self::Recollect,
+    ];
 
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Collect => "collect",
             Self::Changes => "changes",
+            Self::ChangesMedia => "changes_media",
+            Self::Recollect => "recollect",
+        }
+    }
+
+    pub(crate) const fn route(self) -> Route {
+        match self {
+            Self::Collect | Self::ChangesMedia => Route::Media,
+            Self::Changes | Self::Recollect => Route::Statuses,
         }
     }
 }
@@ -223,6 +240,11 @@ pub struct Metrics {
 #[derive(Debug)]
 struct XPages {
     channel_id: String,
+    routes: [RoutePages; Route::ALL.len()],
+}
+
+#[derive(Debug, Default)]
+struct RoutePages {
     counts: [AtomicU64; XPage::ALL.len()],
     succeeded_episodes: AtomicU64,
     failed_episodes: AtomicU64,
@@ -240,9 +262,7 @@ impl Metrics {
                 .filter(|target| channels.insert(target.channel_id.as_str()))
                 .map(|target| XPages {
                     channel_id: target.channel_id.clone(),
-                    counts: Default::default(),
-                    succeeded_episodes: AtomicU64::new(0),
-                    failed_episodes: AtomicU64::new(0),
+                    routes: Default::default(),
                 })
                 .collect(),
             ..Self::default()
@@ -271,20 +291,21 @@ impl Metrics {
         self.cycles[index].fetch_add(1, Ordering::Relaxed);
     }
 
-    fn channel_pages(&self, channel_id: &str) -> Option<&XPages> {
+    fn route_pages(&self, route: Route, channel_id: &str) -> Option<&RoutePages> {
         self.x_pages
             .iter()
             .find(|pages| pages.channel_id == channel_id)
+            .map(|pages| &pages.routes[route as usize])
     }
 
-    pub(super) fn x_page(&self, channel_id: &str, result: XPage) {
-        if let Some(pages) = self.channel_pages(channel_id) {
+    pub(super) fn x_page(&self, route: Route, channel_id: &str, result: XPage) {
+        if let Some(pages) = self.route_pages(route, channel_id) {
             pages.counts[result as usize].fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    pub(crate) fn page_episode(&self, channel_id: &str, succeeded: bool) {
-        if let Some(pages) = self.channel_pages(channel_id) {
+    pub(crate) fn page_episode(&self, route: Route, channel_id: &str, succeeded: bool) {
+        if let Some(pages) = self.route_pages(route, channel_id) {
             let count = if succeeded {
                 &pages.succeeded_episodes
             } else {
@@ -295,7 +316,7 @@ impl Metrics {
     }
 
     pub(crate) fn attempt(&self, task: TimelineTask, channel_id: &str, result: XPage) {
-        self.x_page(channel_id, result);
+        self.x_page(task.route(), channel_id, result);
         self.timelines[task as usize].attempts[result as usize].fetch_add(1, Ordering::Relaxed);
     }
 
@@ -427,30 +448,40 @@ impl Metrics {
             &[],
             self.x_counter_start,
         );
-        for pages in &self.x_pages {
-            for (result, count) in [
-                (XPage::Succeeded, &pages.succeeded_episodes),
-                (XPage::Failed, &pages.failed_episodes),
-            ] {
-                families.add_count(
-                    X_PAGE_EPISODES,
-                    &[
-                        ("channel_id", &pages.channel_id),
-                        ("result", result.label()),
-                    ],
-                    count.load(Ordering::Relaxed),
-                );
+        for channel in &self.x_pages {
+            for (route, pages) in Route::ALL.iter().zip(&channel.routes) {
+                pages.export(families, &channel.channel_id, *route);
             }
-            for (result, count) in XPage::ALL.iter().zip(&pages.counts) {
-                families.add_count(
-                    X_PAGES,
-                    &[
-                        ("channel_id", &pages.channel_id),
-                        ("result", result.label()),
-                    ],
-                    count.load(Ordering::Relaxed),
-                );
-            }
+        }
+    }
+}
+
+impl RoutePages {
+    fn export(&self, families: &mut Families, channel_id: &str, route: Route) {
+        for (result, count) in [
+            (XPage::Succeeded, &self.succeeded_episodes),
+            (XPage::Failed, &self.failed_episodes),
+        ] {
+            families.add_count(
+                X_PAGE_EPISODES,
+                &[
+                    ("channel_id", channel_id),
+                    ("route", route.label()),
+                    ("result", result.label()),
+                ],
+                count.load(Ordering::Relaxed),
+            );
+        }
+        for (result, count) in XPage::ALL.iter().zip(&self.counts) {
+            families.add_count(
+                X_PAGES,
+                &[
+                    ("channel_id", channel_id),
+                    ("route", route.label()),
+                    ("result", result.label()),
+                ],
+                count.load(Ordering::Relaxed),
+            );
         }
     }
 }
