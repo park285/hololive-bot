@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use super::super::ChangesLoop;
 use crate::metrics::CollectionResult;
-use crate::tests::pipeline::{Pipeline, jpeg, model_reply, now};
+use crate::tests::harness::date;
+use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, jpeg, model_reply, now};
 use crate::tests::server::{Reply, Seen};
 
 const POSTS_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"明日の配信は22時からに変更します！","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"}}],"cursor":{"bottom":""}}"#;
@@ -389,7 +390,16 @@ async fn a_superseded_row_set_drops_its_match_even_while_the_timeline_is_incompl
         .detect_changes(&mut state)
         .await
         .expect("incomplete cycle");
-    assert!(state.matches.is_empty());
+    let current = fx
+        .shared
+        .store
+        .published_rows(SOPHIA_CHANNEL, date("2026-11-11"))
+        .await
+        .expect("schedule")
+        .expect("published");
+    assert_eq!(state.matches.len(), 1);
+    assert!(state.matches.keys().all(|key| key.covers_rows(&current)));
+    assert_eq!(match_calls(&fx), 2);
 }
 
 const POSTER_PAGE: &str = r#"{"results":[{"id":"3000000000000000001","text":"今週のスケジュール更新！明日の配信は22時からに変更します","created_timestamp":1794366000,"author":{"id":"2054825907916054528","name":"Sophia"},"media":{"photos":[{"url":"https://pbs.twimg.com/media/weekly.jpg"}]}}],"cursor":{"bottom":""}}"#;

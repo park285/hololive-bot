@@ -117,6 +117,7 @@ pub struct ChangesLoop {
     collected: HashMap<String, CollectMark>,
     incomplete: HashSet<String>,
     recollect: HashSet<String>,
+    budgets: Budgets,
     collection_attempted: bool,
     judging: HashMap<JudgeKey, OffsetDateTime>,
     matches: HashMap<MatchKey, MatchEntry>,
@@ -174,7 +175,7 @@ impl PendingView<'_> {
         } else {
             match self.sources.x {
                 XPosts::All => true,
-                XPosts::Only(ids) => ids.contains(&post_id),
+                XPosts::JudgedOr(ids) => ids.contains(&post_id),
             }
         };
         !included || i64::try_from(self.posts.len()).is_ok_and(|shown| shown >= self.limit)
@@ -202,9 +203,17 @@ enum Coverage {
     Partial { media: Vec<i64>, transient: bool },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Finished,
+    Held,
+    Stopped,
+}
+
 struct Budget {
     remaining: i64,
     coverage: Coverage,
+    held: bool,
 }
 
 impl Budget {
@@ -212,7 +221,7 @@ impl Budget {
         PostSources {
             x: match &self.coverage {
                 Coverage::Complete => XPosts::All,
-                Coverage::Partial { media, .. } => XPosts::Only(media),
+                Coverage::Partial { media, .. } => XPosts::JudgedOr(media),
             },
             include_weekly: scope.weekly.is_some(),
         }
@@ -245,16 +254,19 @@ impl PostBatch<'_> {
     }
 }
 
+type Budgets = HashMap<(i64, OffsetDateTime), Budget>;
+
 #[derive(Default)]
 struct Cycle {
-    budgets: HashMap<(i64, OffsetDateTime), Budget>,
+    budgets: Budgets,
     errors: Vec<Failure>,
+    advanced: bool,
     paused: bool,
 }
 
 impl Cycle {
-    fn can_link(&self) -> bool {
-        !self.paused && self.errors.is_empty() && !self.budgets.is_empty()
+    const fn can_link(&self) -> bool {
+        !self.paused && self.errors.is_empty() && self.advanced
     }
 
     fn stopped(&mut self, target: &Target, stopped: Stopped) {
@@ -311,6 +323,7 @@ impl Shared {
         let now = self.now();
         state.incomplete.clear();
         state.recollect.clear();
+        state.budgets.clear();
         state.collection_attempted = false;
         state.drop_mentions_before(ago(now, LOOKBACK));
         let (mut errors, paused) = self
@@ -361,7 +374,10 @@ impl Shared {
     ) -> (Vec<Failure>, bool) {
         let recollecting = task == TimelineTask::Recollect;
         let accounts = std::mem::take(&mut state.recollect);
-        let mut cycle = Cycle::default();
+        let mut cycle = Cycle {
+            budgets: std::mem::take(&mut state.budgets),
+            ..Cycle::default()
+        };
         let schedules = self.load_schedules(today, &mut cycle.errors).await;
         for (target, schedule) in schedules
             .into_iter()
@@ -381,21 +397,32 @@ impl Shared {
                     media: Vec::new(),
                     transient: false,
                 },
+                held: false,
             };
-            match Box::pin(self.detect_target(state, scope, schedule, &mut budget)).await {
-                Ok(true) => {
+            let outcome = Box::pin(self.detect_target(state, scope, schedule, &mut budget)).await;
+            if !recollecting || matches!(budget.coverage, Coverage::Complete) {
+                cycle.budgets.remove(&key);
+            }
+            match outcome {
+                Ok(Progress::Stopped) => {}
+                Ok(progress) => {
+                    budget.held = progress == Progress::Held;
                     cycle.budgets.insert(key, budget);
+                    cycle.advanced = true;
                 }
-                Ok(false) => {}
                 Err(stopped) => cycle.stopped(target, stopped),
             }
             if cycle.paused {
                 break;
             }
         }
-        if !recollecting && cycle.can_link() {
+        if cycle.can_link() {
             self.link_schedules(state, &mut cycle, today).await;
         }
+        if cycle.paused {
+            state.recollect.clear();
+        }
+        state.budgets = cycle.budgets;
         (cycle.errors, cycle.paused)
     }
 
@@ -404,11 +431,10 @@ impl Shared {
         if !cycle.errors.is_empty() {
             return;
         }
+        let key = |schedule: &PublishedSchedule| (schedule.poster_id, schedule.extracted_at);
         let ready = |schedule: &PublishedSchedule| {
-            !schedule.rows_pending
-                && cycle
-                    .budgets
-                    .contains_key(&(schedule.poster_id, schedule.extracted_at))
+            let budget = cycle.budgets.get(&key(schedule));
+            !schedule.rows_pending && budget.is_some_and(|budget| !budget.held)
         };
         let invitations = match self.weekly_invitations(&schedules, ready).await {
             Ok(links) => links,
@@ -417,16 +443,38 @@ impl Shared {
                 return;
             }
         };
+        let withheld = schedules.iter().any(|(target, schedule)| {
+            cycle.budgets.contains_key(&key(schedule))
+                && !invitations.contains_key(&target.channel_id)
+        });
+        let printed = |schedule: &PublishedSchedule| withheld && !schedule.rows_pending;
+        let linked = match self.weekly_invitations(&schedules, printed).await {
+            Ok(links) => links,
+            Err(error) => {
+                cycle.errors.push(error);
+                return;
+            }
+        };
         for (target, schedule) in schedules {
-            let Some(weekly) = invitations.get(&target.channel_id) else {
+            let Some(budget) = cycle.budgets.get_mut(&key(&schedule)) else {
                 continue;
             };
-            let Some(budget) = cycle
-                .budgets
-                .get_mut(&(schedule.poster_id, schedule.extracted_at))
-            else {
+            let current = invitations.get(&target.channel_id);
+            let Some(weekly) = current.or_else(|| linked.get(&target.channel_id)) else {
                 continue;
             };
+            if current.is_some()
+                && let Err(error) = self
+                    .store
+                    .sync_weekly_posts(&schedule, self.now(), weekly)
+                    .await
+            {
+                cycle.stopped(target, Stopped::store("synchronize weekly collabs", error));
+                continue;
+            }
+            if budget.remaining == 0 {
+                continue;
+            }
             let scope = Scope {
                 target,
                 today,
@@ -490,24 +538,16 @@ impl Shared {
         scope: Scope<'_>,
         schedule: PublishedSchedule,
         budget: &mut Budget,
-    ) -> Result<bool, Stopped> {
+    ) -> Result<Progress, Stopped> {
         let target = scope.target;
-        if let Some(posts) = scope.weekly {
-            self.store
-                .sync_weekly_posts(&schedule, self.now(), posts)
-                .await
-                .map_err(|e| Stopped::store("synchronize weekly collabs", e))?;
-            if budget.remaining == 0 {
-                return Ok(true);
-            }
-        } else {
+        if scope.weekly.is_none() {
             state.collection_attempted |= scope.task == TimelineTask::Changes;
             budget.coverage = self.store_posts(state, scope, &schedule).await?;
             state.cover(&target.x_user_id, &budget.coverage);
             if scope.task == TimelineTask::Recollect
                 && matches!(budget.coverage, Coverage::Partial { .. })
             {
-                return Ok(false);
+                return Ok(Progress::Stopped);
             }
         }
         let pending = self
@@ -547,7 +587,7 @@ impl Shared {
         state: &mut ChangesLoop,
         scope: Scope<'_>,
         mut batch: PostBatch<'_>,
-    ) -> Result<bool, Stopped> {
+    ) -> Result<Progress, Stopped> {
         let target = scope.target;
         while let Some(PendingPost {
             mut post,
@@ -559,13 +599,13 @@ impl Shared {
                 .await
                 .map_err(|e| Stopped::model(PAUSE_DECISION, e))?;
             match outcome {
-                PostOutcome::Stop => return Ok(false),
+                PostOutcome::Stop => return Ok(Progress::Stopped),
                 PostOutcome::Next => continue,
                 PostOutcome::Match if batch.schedule.rows_pending => continue,
                 PostOutcome::Match => {}
             }
             let Some(current) = self.current_schedule(scope, &batch.schedule).await? else {
-                return Ok(false);
+                return Ok(Progress::Stopped);
             };
             batch.schedule = current;
             let case = Case {
@@ -578,13 +618,13 @@ impl Shared {
                 .await
                 .map_err(|e| Stopped::model(PAUSE_MATCH, e))?;
             if !recorded {
-                return Ok(false);
+                return Ok(Progress::Stopped);
             }
             if applied && batch.budget.remaining > 0 {
                 self.reload_later_posts(&mut batch, scope, &post).await?;
             }
         }
-        self.batch_complete(scope, &batch).await
+        self.batch_progress(scope, &batch).await
     }
 
     async fn reload_later_posts(
@@ -604,14 +644,14 @@ impl Shared {
         Ok(())
     }
 
-    async fn batch_complete(
+    async fn batch_progress(
         &self,
         scope: Scope<'_>,
         batch: &PostBatch<'_>,
-    ) -> Result<bool, Stopped> {
+    ) -> Result<Progress, Stopped> {
         let complete = matches!(batch.budget.coverage, Coverage::Complete);
         if scope.weekly.is_some() || (complete && batch.budget.remaining > 0) {
-            return Ok(true);
+            return Ok(Progress::Finished);
         }
         let sources = PostSources {
             x: XPosts::All,
@@ -622,7 +662,11 @@ impl Shared {
             .pending_posts_filtered(&batch.schedule, 1, sources)
             .await
             .map_err(|e| Stopped::store("check outstanding schedule poster posts", e))?;
-        Ok(pending.is_empty())
+        Ok(if pending.is_empty() {
+            Progress::Finished
+        } else {
+            Progress::Held
+        })
     }
 
     async fn current_schedule(

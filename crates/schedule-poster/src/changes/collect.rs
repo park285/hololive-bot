@@ -53,6 +53,18 @@ struct Fetched {
     media: Vec<i64>,
 }
 
+impl Fetched {
+    fn coverage(self) -> Coverage {
+        if matches!(self.end, PageEnd::Completed) {
+            return Coverage::Complete;
+        }
+        Coverage::Partial {
+            transient: self.end.transient(),
+            media: self.media,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Collected {
     pub posts: Vec<Post>,
@@ -304,6 +316,12 @@ impl Shared {
                 fetched.end.result()
             });
         let complete = result == CollectionResult::Completed;
+        if scope.task == TimelineTask::Recollect && !complete {
+            self.metrics.collection(result);
+            return fetched
+                .map(Fetched::coverage)
+                .map_err(|error| Stopped { stage: None, error });
+        }
         collected
             .posts
             .extend(state.mentions_for(&target.channel_id));
@@ -322,14 +340,7 @@ impl Shared {
         let official = self.store_official_posts(target, schedule).await;
         let fetched = fetched.map_err(|error| Stopped { stage: None, error })?;
         log_stored(target, schedule, official?);
-        Ok(if complete {
-            Coverage::Complete
-        } else {
-            Coverage::Partial {
-                transient: fetched.end.transient(),
-                media: fetched.media,
-            }
-        })
+        Ok(fetched.coverage())
     }
 }
 

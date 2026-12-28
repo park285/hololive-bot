@@ -25,7 +25,7 @@ const MAX_OTHER_POSTER_POSTS: i64 = 50;
 #[derive(Clone, Copy)]
 pub enum XPosts<'a> {
     All,
-    Only(&'a [i64]),
+    JudgedOr(&'a [i64]),
 }
 
 #[derive(Clone, Copy)]
@@ -543,22 +543,6 @@ impl Store {
         .await
     }
 
-    pub async fn pending_official_posts(
-        &self,
-        schedule: &PublishedSchedule,
-        limit: i64,
-    ) -> Result<Vec<Post>, Error> {
-        self.pending_posts_filtered(
-            schedule,
-            limit,
-            PostSources {
-                x: XPosts::Only(&[]),
-                include_weekly: false,
-            },
-        )
-        .await
-    }
-
     pub async fn pending_posts_filtered(
         &self,
         schedule: &PublishedSchedule,
@@ -568,7 +552,7 @@ impl Store {
         let extracted_at = schedule.extracted_at;
         let (all_x, x_ids) = match sources.x {
             XPosts::All => (true, &[][..]),
-            XPosts::Only(ids) => (false, ids),
+            XPosts::JudgedOr(ids) => (false, ids),
         };
         let rows = self
             .lease()

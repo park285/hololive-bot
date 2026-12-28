@@ -8,7 +8,7 @@ use super::super::ChangesLoop;
 use super::detect::{RELEVANT, routed};
 use crate::tests::harness::date;
 use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, SOPHIA_USER, model_reply};
-use crate::tests::server::Reply;
+use crate::tests::server::{Reply, Seen};
 
 const STATUSES: &str =
     "SELECT post_id || ':' || status FROM schedule_poster_posts ORDER BY post_id";
@@ -103,6 +103,29 @@ async fn a_cut_off_media_list_holds_every_x_post() {
     assert!(fx.server.requests("/v1beta/decisions").is_empty());
 }
 
+async fn start(fx: &Pipeline) -> String {
+    let schedule = fx
+        .shared
+        .store
+        .published_rows(SOPHIA_CHANNEL, date("2026-11-11"))
+        .await
+        .expect("schedule")
+        .expect("published");
+    apply_changes(&schedule.rows, &schedule.changes)
+        .swap_remove(0)
+        .row
+        .start
+}
+
+fn model(seen: &Seen) -> Reply {
+    if seen.text().contains("Current schedule rows:") && seen.text().contains("23時") {
+        return model_reply(
+            r#"{"items":[{"row":1,"date":"2026-11-12","start":"23:00","tz":"JST","status":"planned","text":"雑談","evidence":"23時から"}]}"#,
+        );
+    }
+    routed(seen, (200, RELEVANT))
+}
+
 #[tokio::test]
 async fn a_late_text_change_does_not_override_the_newer_photo_change() {
     let recovered = Arc::new(AtomicBool::new(false));
@@ -117,37 +140,20 @@ async fn a_late_text_change_does_not_override_the_newer_photo_change() {
             }
             let older = post(901, 1_794_300_000, "明日の配信は23時からに変更します！");
             page(&[newer, older], "")
-        } else if seen.text().contains("Current schedule rows:") && seen.text().contains("23時") {
-            model_reply(
-                r#"{"items":[{"row":1,"date":"2026-11-12","start":"23:00","tz":"JST","status":"planned","text":"雑談","evidence":"23時から"}]}"#,
-            )
         } else {
-            routed(seen, (200, RELEVANT))
+            model(seen)
         }
     })
     .await;
     fx.publish_rows().await;
     let mut state = ChangesLoop::default();
-    let start = async || {
-        let schedule = fx
-            .shared
-            .store
-            .published_rows(SOPHIA_CHANNEL, date("2026-11-11"))
-            .await
-            .expect("schedule")
-            .expect("published");
-        apply_changes(&schedule.rows, &schedule.changes)[0]
-            .row
-            .start
-            .clone()
-    };
     fx.shared.detect_changes(&mut state).await.expect("media");
-    assert_eq!(start().await, "22:00");
+    assert_eq!(start(&fx).await, "22:00");
     recovered.store(true, Ordering::Relaxed);
     fx.next_poll();
     fx.shared.detect_changes(&mut state).await.expect("text");
     assert_eq!(fx.texts(STATUSES).await, ["901:matched", "902:matched"]);
-    assert_eq!(start().await, "22:00");
+    assert_eq!(start(&fx).await, "22:00");
 }
 
 #[tokio::test]
@@ -213,4 +219,90 @@ async fn recollection_reads_only_the_failed_account_once_and_judges_only_a_compl
     assert!(metrics.contains(r#"change_cycles_total{result="completed"} 1"#));
     assert!(metrics.contains(r#"x_scans_total{result="source_error",task="recollect"} 1"#));
     assert!(metrics.contains(r#"x_scans_total{result="completed",task="recollect"} 1"#));
+}
+
+#[tokio::test]
+async fn an_older_photo_change_does_not_withdraw_a_judged_text_change() {
+    let failed = Arc::new(AtomicBool::new(false));
+    let unavailable = Arc::clone(&failed);
+    let fx = Pipeline::new(true, move |seen| {
+        let earlier = "明日の配信は23時からに変更します！";
+        if seen.path().ends_with("/media") {
+            page(&[photo(902, 1_794_300_000, &format!("{earlier} 追記"))], "")
+        } else if seen.path().ends_with("/statuses") {
+            if unavailable.load(Ordering::Relaxed) {
+                return Reply::json(503, "");
+            }
+            let later = post(903, 1_794_366_000, "明日の配信は22時からに変更します！");
+            page(&[later, photo(902, 1_794_300_000, earlier)], "")
+        } else {
+            model(seen)
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("both");
+    assert_eq!(start(&fx).await, "22:00");
+    failed.store(true, Ordering::Relaxed);
+    fx.next_poll();
+    fx.shared.detect_changes(&mut state).await.expect("media");
+    assert_eq!(fx.texts(STATUSES).await, ["902:matched", "903:matched"]);
+    assert_eq!(start(&fx).await, "22:00");
+}
+
+#[tokio::test]
+async fn a_cut_off_recollection_keeps_the_published_change() {
+    let calls = AtomicUsize::new(0);
+    let fx = Pipeline::new(true, move |seen| {
+        let text = "明日の配信は22時からに変更します！";
+        if seen.path().ends_with("/media") {
+            page(&[photo(902, 1_794_366_000, text)], "")
+        } else if seen.uri.ends_with("cursor=older") {
+            Reply::json(503, "")
+        } else if seen.path().ends_with("/statuses") {
+            if calls.fetch_add(1, Ordering::Relaxed) < 3 {
+                return Reply::json(500, "");
+            }
+            page(
+                &[photo(902, 1_794_366_000, &format!("{text} 追記"))],
+                "older",
+            )
+        } else {
+            model(seen)
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("media");
+    assert_eq!(start(&fx).await, "22:00");
+    assert!(state.awaits_recollection());
+    fx.shared
+        .recollect_changes(&mut state)
+        .await
+        .expect("cut off");
+    assert_eq!(fx.server.requests("cursor=older").len(), 1);
+    assert_eq!(fx.texts(STATUSES).await, ["902:matched"]);
+    assert_eq!(start(&fx).await, "22:00");
+}
+
+#[tokio::test]
+async fn a_service_failure_leaves_failed_accounts_to_the_next_poll() {
+    let fx = Pipeline::new(true, |seen| {
+        if seen.path().ends_with("/media") {
+            page(&[photo(902, 1_794_366_000, "写真")], "")
+        } else if seen.path().ends_with("/statuses") {
+            Reply::json(500, "")
+        } else {
+            Reply::json(503, "")
+        }
+    })
+    .await;
+    fx.publish_rows().await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("paused");
+    let metrics = fx.metrics();
+    assert!(metrics.contains(r#"change_cycles_total{result="paused"} 1"#));
+    assert!(!state.awaits_recollection());
 }

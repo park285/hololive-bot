@@ -1,7 +1,7 @@
 use super::fixture::{Fixture, SOPHIA, candidate, date, utc};
 use crate::scheduleposter::{
     Change, ChangeKind, ChangeTarget, Error, MatchResult, Post, PostAnswer, PostDecision, PostKind,
-    PostStatus, PublishedSchedule,
+    PostSources, PostStatus, PublishedSchedule, XPosts,
 };
 
 pub(super) fn post(id: i64, posted_at: time::OffsetDateTime, body: &str) -> Post {
@@ -278,7 +278,7 @@ async fn request_rows_reschedules_only_finished_extractions_of_current_weeks() {
 }
 
 #[tokio::test]
-async fn official_posts_remain_selectable_behind_a_full_batch_of_unjudged_x_posts() {
+async fn official_and_judged_posts_remain_selectable_behind_held_unjudged_x_posts() {
     let fx = Fixture::new().await;
     let (schedule, _) = published_with_post(&fx).await;
     let mut posts: Vec<Post> = (300..330)
@@ -302,13 +302,26 @@ async fn official_posts_remain_selectable_behind_a_full_batch_of_unjudged_x_post
         .await
         .expect("regular batch");
     assert!(!regular.iter().any(|post| post.id == 999));
-    let official = fx
-        .store
-        .pending_official_posts(&schedule, 20)
-        .await
-        .expect("official batch");
+    let selected = async |listed: &[i64]| {
+        let sources = PostSources {
+            x: XPosts::JudgedOr(listed),
+            include_weekly: false,
+        };
+        let posts = fx
+            .store
+            .pending_posts_filtered(&schedule, 20, sources)
+            .await
+            .expect("held batch");
+        posts
+            .iter()
+            .map(|post| (post.id, post.status))
+            .collect::<Vec<_>>()
+    };
+    let judged = (201, PostStatus::Relevant);
+    let official = (999, PostStatus::Unjudged);
+    assert_eq!(selected(&[]).await, [judged, official]);
     assert_eq!(
-        official.iter().map(|post| post.id).collect::<Vec<_>>(),
-        [999]
+        selected(&[305]).await,
+        [judged, (305, PostStatus::Unjudged), official]
     );
 }
