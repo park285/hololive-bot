@@ -106,7 +106,7 @@ impl CandidateQuery<'_> {
         let contract = self.kind.contract();
         let kinds = cadence_kinds(contract);
         let provider = contract.provider().as_str();
-        let kind = self.kind.as_str();
+        let kind = self.kind.into_str();
         let limit =
             i32::try_from(limit).map_err(|_| Error::InvalidJob("limit is outside bounds"))?;
         q.query(

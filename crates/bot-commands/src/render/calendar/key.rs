@@ -3,11 +3,6 @@ use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 use hololive_store::member::{CalendarEntry, Member};
 
-use crate::render::record;
-
-pub(in crate::render) const RENDER_REVISION: u32 = 12;
-const SHARED_KEY_PREFIX: &str = "bot:calendar:album:v12";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CalendarMonth {
     pub year: i32,
@@ -35,20 +30,6 @@ impl CalendarKey {
             theme,
             entries_hash: hash_entries(scope, kind, entries),
         }
-    }
-
-    pub(in crate::render) fn album_key(&self) -> String {
-        format!(
-            "{SHARED_KEY_PREFIX}:{:04}-{:02}:{}:{}",
-            self.scope.year,
-            self.scope.month,
-            self.kind.as_str(),
-            self.theme.as_str()
-        )
-    }
-
-    pub(in crate::render) fn record_hash(&self) -> [u8; 32] {
-        record::content_hash(RENDER_REVISION, &self.entries_hash)
     }
 }
 
@@ -91,11 +72,11 @@ pub(in crate::render) fn hash_entries(
     let mut h = Hasher(Vec::new());
     h.int(i64::from(scope.year));
     h.int(i64::from(scope.month));
-    h.text(kind.as_str());
+    h.text(kind.into_str());
     h.len(entries.len());
     for entry in entries {
         h.int(i64::from(entry.day));
-        h.text(entry.kind.label());
+        h.text(entry.kind.into_str());
         h.int(i64::from(entry.ordinal));
         h.member(&entry.member);
     }

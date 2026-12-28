@@ -7,23 +7,13 @@ use serde::{Serialize, Serializer};
 
 use super::MODEL;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Resolution {
     Low,
     Medium,
     High,
     UltraHigh,
-}
-
-impl Resolution {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-            Self::UltraHigh => "ultra_high",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +148,7 @@ impl Serialize for Content {
                 map.serialize_entry("mime_type", mime)?;
                 map.serialize_entry("data", &STANDARD.encode(data))?;
                 if let Some(resolution) = resolution {
-                    map.serialize_entry("resolution", resolution.as_str())?;
+                    map.serialize_entry("resolution", resolution.into_str())?;
                 }
             }
         }

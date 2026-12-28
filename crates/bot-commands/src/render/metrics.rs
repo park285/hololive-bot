@@ -7,7 +7,7 @@ use hololive_shared::metrics::{Families, Metric, Observations};
 
 const REQUESTS: Metric<'static> = Metric::counter(
     "bot_render_cache_requests_total",
-    "Total bot card render cache lookups by cache, tier, path, and result.",
+    "Total bot card render cache lookups by cache, path, and result.",
 );
 const ENTRIES: Metric<'static> = Metric::gauge(
     "bot_render_cache_entries",
@@ -39,32 +39,35 @@ pub const DURATION_BUCKETS: [f64; 17] = [
 ];
 
 macro_rules! label {
-    ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    ($name:ident { $($variant:ident),+ $(,)? }) => {
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr,
+        )]
+        #[strum(serialize_all = "snake_case", const_into_str)]
         pub enum $name {
             $($variant),+
-        }
-
-        impl $name {
-            pub const fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $text),+
-                }
-            }
         }
     };
 }
 
-label!(CacheName { Calendar => "calendar", Schedule => "schedule", Photo => "photo" });
-label!(Tier { Memory => "memory", Shared => "shared" });
-label!(Path { Request => "request", Prewarm => "prewarm" });
-label!(Lookup { Hit => "hit", Miss => "miss" });
-label!(Eviction { Count => "count", Bytes => "bytes" });
-label!(Outcome { Hit => "hit", Rendered => "rendered", Coalesced => "coalesced", Error => "error" });
-label!(PrerenderKind { Calendar => "calendar", Schedule => "schedule" });
-label!(Mode { Full => "full", Dirty => "dirty" });
+label!(CacheName {
+    Calendar,
+    Schedule,
+    Photo
+});
+label!(Path { Request, Prewarm });
+label!(Lookup { Hit, Miss });
+label!(Eviction { Count, Bytes });
+label!(Outcome {
+    Hit,
+    Rendered,
+    Coalesced,
+    Error
+});
+label!(PrerenderKind { Calendar, Schedule });
+label!(Mode { Full, Dirty });
 
-pub type RequestLabels = (CacheName, Tier, Path, Lookup);
+pub type RequestLabels = (CacheName, Path, Lookup);
 pub type DurationLabels = (CacheName, Path, Outcome);
 
 #[derive(Default)]
@@ -150,17 +153,16 @@ impl Metrics {
 
     pub fn export(&self, families: &mut Families) {
         self.with(|s| {
-            for ((cache, tier, path, result), n) in &s.requests {
+            for ((cache, path, result), n) in &s.requests {
                 let labels = [
-                    ("cache", cache.as_str()),
-                    ("tier", tier.as_str()),
-                    ("path", path.as_str()),
-                    ("result", result.as_str()),
+                    ("cache", cache.into_str()),
+                    ("path", path.into_str()),
+                    ("result", result.into_str()),
                 ];
                 families.add_count(REQUESTS, &labels, *n);
             }
             for (cache, (entries, bytes)) in &s.sizes {
-                let labels = [("cache", cache.as_str())];
+                let labels = [("cache", cache.into_str())];
                 families.add(ENTRIES, &labels, gauge(*entries));
                 families.add(BYTES, &labels, gauge(*bytes));
             }
@@ -171,22 +173,22 @@ impl Metrics {
 
 fn export_rest(s: &State, families: &mut Families) {
     for ((cache, reason), n) in &s.evictions {
-        let labels = [("cache", cache.as_str()), ("reason", reason.as_str())];
+        let labels = [("cache", cache.into_str()), ("reason", reason.into_str())];
         families.add_count(EVICTIONS, &labels, *n);
     }
     for (cache, n) in &s.stale_skips {
-        families.add_count(STALE_SKIPS, &[("cache", cache.as_str())], *n);
+        families.add_count(STALE_SKIPS, &[("cache", cache.into_str())], *n);
     }
     for ((kind, path, outcome), (observations, _)) in &s.durations {
         let labels = [
-            ("kind", kind.as_str()),
-            ("path", path.as_str()),
-            ("outcome", outcome.as_str()),
+            ("kind", kind.into_str()),
+            ("path", path.into_str()),
+            ("outcome", outcome.into_str()),
         ];
         observations.export(families, DURATION, &labels);
     }
     for ((kind, mode), n) in &s.dirty_items {
-        let labels = [("kind", kind.as_str()), ("mode", mode.as_str())];
+        let labels = [("kind", kind.into_str()), ("mode", mode.into_str())];
         families.add_count(DIRTY_ITEMS, &labels, *n);
     }
 }

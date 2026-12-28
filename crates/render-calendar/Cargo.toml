@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 hololive-render.workspace = true
 png.workspace = true
+strum.workspace = true
 thiserror.workspace = true
 time.workspace = true
 

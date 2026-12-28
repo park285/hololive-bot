@@ -10,7 +10,8 @@ use super::super::identity::{self, LAST_ERROR_BYTES};
 use super::super::{millis_duration, sql, timestamp, unix_millis};
 use super::ReplyOutboxRepository;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum HandoffStatus {
     HandoffCompleted,
     Dead,
@@ -19,15 +20,6 @@ pub enum HandoffStatus {
 }
 
 impl HandoffStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::HandoffCompleted => "handoff_completed",
-            Self::Dead => "dead",
-            Self::ManualReview => "manual_review",
-            Self::RetryablePreDispatch => "retryable_pre_dispatch",
-        }
-    }
-
     const fn statement(self) -> &'static str {
         match self {
             Self::HandoffCompleted | Self::Dead => sql::REPLY_OUTBOX_HANDOFF_TERMINAL,
@@ -146,7 +138,7 @@ impl ReplyOutboxRepository {
             .then(|| identity::retry_millis("retry delay", settlement.retry_after))
             .transpose()?;
         let mut args = settlement.claim.fence().to_vec();
-        args.push(status.as_str().to_owned().into());
+        args.push(status.into_str().to_owned().into());
         args.push(identity::clamp_column_text(settlement.last_error, LAST_ERROR_BYTES).into());
         self.exec_one(status.statement(), move |now| {
             args.push(now.into());

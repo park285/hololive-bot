@@ -25,6 +25,7 @@ http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"], optional = true }
 hyper-util = { workspace = true, optional = true }
+httputil.workspace = true
 icu_normalizer.workspace = true
 iris-h3.workspace = true
 rcgen = { workspace = true, optional = true }
@@ -33,6 +34,7 @@ rustix = { workspace = true, features = ["fs"] }
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+strum.workspace = true
 tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 time = { workspace = true, features = ["formatting"] }

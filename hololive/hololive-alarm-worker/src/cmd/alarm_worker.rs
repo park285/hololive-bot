@@ -82,7 +82,7 @@ async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
     };
     tracing::info!(
         version = VERSION,
-        log_level = config.logging.level.as_str(),
+        log_level = config.logging.level.into_str(),
         "Hololive Alarm Worker starting..."
     );
     let runtime = match build(env, &config, health).await {

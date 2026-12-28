@@ -246,15 +246,15 @@ impl<S: CandidateSource> Scheduler<S> {
         let diagnostic = cause.diagnostic();
         let class = diagnostic.class();
         let provider = scope.map(|kind| kind.provider().as_str());
-        let job_kind = scope.map(JobKind::as_str);
-        let code = OperationCode::CandidateLoadFailed.as_str();
+        let job_kind = scope.map(|value| value.into_str());
+        let code = OperationCode::CandidateLoadFailed.into_str();
         if stop.is_cancelled() && class == FailureClass::Canceled {
             tracing::info!(
                 provider,
                 job_kind,
                 phase = "candidate_load",
                 error_code = code,
-                error_class = class.as_str(),
+                error_class = class.into_str(),
                 error_detail = diagnostic.detail(),
                 "YouTube collection candidate discovery canceled by shutdown"
             );
@@ -266,7 +266,7 @@ impl<S: CandidateSource> Scheduler<S> {
         if decision.emit {
             tracing::warn!(
                 provider, job_kind, phase = "candidate_load", error_code = code,
-                error_class = class.as_str(), error_detail = diagnostic.detail(),
+                error_class = class.into_str(), error_detail = diagnostic.detail(),
                 since = %decision.since, suppressed_cycles = decision.suppressed,
                 "YouTube collection candidate discovery failed"
             );
@@ -279,7 +279,7 @@ impl<S: CandidateSource> Scheduler<S> {
         for (scope, streak) in recovered {
             tracing::info!(
                 provider = scope.map(|kind| kind.provider().as_str()),
-                job_kind = scope.map(JobKind::as_str),
+                job_kind = scope.map(|value| value.into_str()),
                 failed_for = %(now - streak.since),
                 failed_cycles = streak.failures,
                 suppressed_cycles = streak.suppressed,

@@ -33,21 +33,12 @@ pub(super) const CONNECT_OPERATION: &str = "acquire database connection";
 const PUBLISH_OPERATION: &str = "publish source observation batch";
 const COLLISION_DETAIL: &str = "observation identity collided with existing evidence";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum Outcome {
     Inserted,
     Duplicate,
     Collision,
-}
-
-impl Outcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Inserted => "INSERTED",
-            Self::Duplicate => "DUPLICATE",
-            Self::Collision => "COLLISION",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,7 +256,7 @@ impl Fence {
         };
         self.kind == proof.collection_job_kind
             && self.provider == contract.provider().as_str()
-            && self.class == contract.class().as_str()
+            && self.class == contract.class().into_str()
             && lease_subject
     }
 }

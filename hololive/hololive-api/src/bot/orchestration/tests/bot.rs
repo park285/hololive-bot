@@ -130,14 +130,12 @@ fn stub_command_handlers(
 fn stub_renderers(render_metrics: &Arc<RenderMetrics>) -> (Calendar, Schedule) {
     let photos = Photos::avatar().expect("photos");
     let calendar = Calendar::new(CalendarConfig {
-        store: None,
         strings: None,
         photos: photos.clone(),
         metrics: Arc::clone(render_metrics),
     })
     .expect("calendar");
     let schedule = Schedule::new(ScheduleConfig {
-        store: None,
         photos,
         metrics: Arc::clone(render_metrics),
     })

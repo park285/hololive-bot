@@ -20,7 +20,7 @@ type Identity = (String, String);
 fn tracked_identity(row: &Tracking) -> Option<Identity> {
     let content_id = row.content_id.trim();
     (community_or_short(row.kind) && !content_id.is_empty())
-        .then(|| (row.kind.label().to_owned(), content_id.to_owned()))
+        .then(|| (row.kind.into_str().to_owned(), content_id.to_owned()))
 }
 
 fn keep_earliest(sent: &mut HashMap<Identity, SystemTime>, identity: &Identity, at: SystemTime) {

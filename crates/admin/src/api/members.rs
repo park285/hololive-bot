@@ -121,7 +121,7 @@ impl Change<'_> {
             Self::AddAlias(kind, value) => activity!(
                 "member_alias_add",
                 "Member alias added",
-                r#type = kind.as_str(),
+                r#type = kind.into_str(),
                 alias = value,
                 member_id = id,
                 persisted = true,
@@ -129,7 +129,7 @@ impl Change<'_> {
             Self::RemoveAlias(kind, value) => activity!(
                 "member_alias_remove",
                 "Member alias removed",
-                r#type = kind.as_str(),
+                r#type = kind.into_str(),
                 alias = value,
                 member_id = id,
                 persisted = true,

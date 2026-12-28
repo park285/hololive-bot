@@ -43,6 +43,7 @@ kakaotalk-bot-runtime.workspace = true
 http.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+strum.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["formatting"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }

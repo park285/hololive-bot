@@ -159,7 +159,7 @@ pub(super) async fn upsert_tracking(
         |row| (row.kind, row.canonical_content_id.trim().to_owned()),
         merge_tracking,
     )?;
-    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.label()).collect();
+    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.into_str()).collect();
     let content_ids: Vec<&str> = rows.iter().map(|row| row.content_id.as_str()).collect();
     let canonical_ids: Vec<&str> = rows
         .iter()
@@ -245,7 +245,7 @@ pub(super) async fn upsert_alarm_states(
         |row| (row.kind, row.post_id.trim().to_owned()),
         merge_alarm_state,
     )?;
-    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.label()).collect();
+    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.into_str()).collect();
     let post_ids: Vec<&str> = rows.iter().map(|row| row.post_id.as_str()).collect();
     let content_ids: Vec<&str> = rows.iter().map(|row| row.content_id.as_str()).collect();
     let channels: Vec<&str> = rows.iter().map(|row| row.channel_id.as_str()).collect();

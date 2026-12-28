@@ -633,7 +633,7 @@ fn assert_collection_result(fx: &Pipeline, state: &ChangesLoop, result: Collecti
     let count = if complete { 2 } else { 1 };
     let line = format!(
         "hololive_schedule_poster_collection_total{{result=\"{}\"}} {count}",
-        result.label(),
+        result.into_str(),
     );
     assert!(counted(&fx.metrics(), &line));
 }

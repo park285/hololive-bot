@@ -298,11 +298,16 @@ async fn complete_without_targets(
     outbox: &Outbox,
     locked: SystemTime,
 ) -> Result<(), StoreError> {
-    let pending = OutboxStatus::Pending.label();
+    let pending = OutboxStatus::Pending.into_str();
     let completed = querier
         .execute(
             &COMPLETE_NO_TARGETS,
-            &[&OutboxStatus::Sent.label(), &outbox.id, &pending, &locked],
+            &[
+                &OutboxStatus::Sent.into_str(),
+                &outbox.id,
+                &pending,
+                &locked,
+            ],
         )
         .await?;
     if completed == 1 {
@@ -321,7 +326,7 @@ async fn insert_children(
     targets: &[String],
     locked: SystemTime,
 ) -> Result<(), StoreError> {
-    let pending = OutboxStatus::Pending.label();
+    let pending = OutboxStatus::Pending.into_str();
     querier
         .execute(&INSERT_CHILDREN, &[&outbox.id, &pending, &targets])
         .await?;
@@ -357,13 +362,13 @@ async fn fail_in_tx(
         .query(
             &FAIL,
             &[
-                &next.status.label(),
+                &next.status.into_str(),
                 &next.attempt_count,
                 &millis(next.delay),
                 &next.terminal,
                 &next.reason,
                 &outbox.id,
-                &OutboxStatus::Pending.label(),
+                &OutboxStatus::Pending.into_str(),
                 &outbox.attempt_count,
                 &locked,
             ],
@@ -398,7 +403,7 @@ impl Store {
             .query(
                 &CLAIM,
                 &[
-                    &OutboxStatus::Pending.label(),
+                    &OutboxStatus::Pending.into_str(),
                     &millis(self.config.lock_timeout),
                     &millis(self.config.claim_freshness),
                     &limit_param(batch),
@@ -420,7 +425,7 @@ impl Store {
         let rows = self
             .lease()
             .await?
-            .query(&SUBSCRIBERS, &[&channel_id, &kind.alarm_kind().label()])
+            .query(&SUBSCRIBERS, &[&channel_id, &kind.alarm_kind().into_str()])
             .await?;
         let mut seen = HashSet::new();
         let mut rooms = Vec::new();
@@ -592,11 +597,11 @@ impl Store {
             .query(
                 &REVIVE,
                 &[
-                    &OutboxStatus::Failed.label(),
+                    &OutboxStatus::Failed.into_str(),
                     &millis(freshness),
                     &millis(self.config.lock_timeout),
                     &limit_param(limit),
-                    &OutboxStatus::Pending.label(),
+                    &OutboxStatus::Pending.into_str(),
                 ],
             )
             .await?
@@ -620,7 +625,7 @@ impl Store {
             .query(
                 &CLEANUP,
                 &[
-                    &OutboxStatus::Pending.label(),
+                    &OutboxStatus::Pending.into_str(),
                     &millis(max_age),
                     &millis(self.config.lock_timeout),
                     &limit_param(limit),

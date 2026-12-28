@@ -205,7 +205,7 @@ fn converged(state: &State) -> Vec<String> {
             format!(
                 "{}|{}|slots={}|cand={:?}|reason={:?}",
                 session.video_id,
-                session.status.label(),
+                session.status.into_str(),
                 session.clock.consecutive_absence_slots,
                 session.clock.end_candidate_kind,
                 session.end_reason

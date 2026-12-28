@@ -75,7 +75,7 @@ fn slot_runs(runs: &[Vec<ExtractedRow>]) -> Vec<Slot<'_>> {
 }
 
 fn airs(status: &str) -> bool {
-    status == RowStatus::Planned.as_str() || status == RowStatus::Tentative.as_str()
+    status == RowStatus::Planned.into_str() || status == RowStatus::Tentative.into_str()
 }
 
 fn count(got: &[&ExtractedRow], key: &str, value: impl Fn(&ExtractedRow) -> String) -> usize {
@@ -101,7 +101,7 @@ fn splits_on_airing(got: &[&ExtractedRow]) -> bool {
 
 fn vote_status(got: &[&ExtractedRow]) -> String {
     if splits_on_airing(got) {
-        return RowStatus::Tentative.as_str().to_owned();
+        return RowStatus::Tentative.into_str().to_owned();
     }
     if let Some(status) = majority(got, |row| row.status.clone()) {
         return status;
@@ -111,7 +111,7 @@ fn vote_status(got: &[&ExtractedRow]) -> String {
     } else {
         RowStatus::Off
     };
-    fallback.as_str().to_owned()
+    fallback.into_str().to_owned()
 }
 
 fn status_warnings(got: &[&ExtractedRow]) -> Vec<String> {
@@ -185,8 +185,8 @@ fn zone_disagreement(got: &[&ExtractedRow], row: &mut ExtractedRow, notes: &mut 
             "E10 실행 간 시간대 불일치",
             &shown_values(&timed, |r| zone_key(r.tz.as_deref())),
         ));
-        if row.status == RowStatus::Planned.as_str() {
-            RowStatus::Tentative.as_str().clone_into(&mut row.status);
+        if row.status == RowStatus::Planned.into_str() {
+            RowStatus::Tentative.into_str().clone_into(&mut row.status);
         }
     }
 }

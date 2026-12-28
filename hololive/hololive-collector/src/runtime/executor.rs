@@ -196,7 +196,7 @@ impl Executor {
             Err(error) => {
                 let failure = Failure {
                     phase: "acquire",
-                    code: OperationCode::LeaseAcquireFailed.as_str(),
+                    code: OperationCode::LeaseAcquireFailed.into_str(),
                     cause: &lease_cause(&error),
                 };
                 log_failure(&failure, spec, &LeaseProof::default(), false);
@@ -269,12 +269,12 @@ fn log_failure(failure: &Failure<'_>, spec: &JobSpec, proof: &LeaseProof, shutdo
         tracing::info!(
             job_key = spec.key(),
             provider = kind.provider().as_str(),
-            job_kind = kind.as_str(),
+            job_kind = kind.into_str(),
             subject_key = spec.subject(),
             fence_epoch = proof.fence_epoch,
             projection_generation = proof.projection_generation,
             error_code = failure.code,
-            error_class = class.as_str(),
+            error_class = class.into_str(),
             error_detail = diagnostic.detail(),
             phase = failure.phase,
             "YouTube collection job canceled by shutdown"
@@ -284,12 +284,12 @@ fn log_failure(failure: &Failure<'_>, spec: &JobSpec, proof: &LeaseProof, shutdo
     tracing::warn!(
         job_key = spec.key(),
         provider = kind.provider().as_str(),
-        job_kind = kind.as_str(),
+        job_kind = kind.into_str(),
         subject_key = spec.subject(),
         fence_epoch = proof.fence_epoch,
         projection_generation = proof.projection_generation,
         error_code = failure.code,
-        error_class = class.as_str(),
+        error_class = class.into_str(),
         error_detail = diagnostic.detail(),
         phase = failure.phase,
         "YouTube collection job failed"

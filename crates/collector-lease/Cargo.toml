@@ -18,6 +18,7 @@ hololive-shared.workspace = true
 jsonv.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+strum.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["macros"] }

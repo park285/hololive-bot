@@ -79,10 +79,10 @@ fn publication_budget_counts_json_escapes_and_reserves_space_for_later_rollbacks
 #[test]
 fn template_names_round_trip() {
     for key in TemplateKey::ALL {
-        assert_eq!(key.as_str().parse::<TemplateKey>(), Ok(key));
+        assert_eq!(key.into_str().parse::<TemplateKey>(), Ok(key));
     }
     for format in Format::ALL {
-        assert_eq!(format.as_str().parse::<Format>(), Ok(format));
+        assert_eq!(format.into_str().parse::<Format>(), Ok(format));
     }
 }
 
@@ -113,8 +113,8 @@ fn default_bundle_covers_the_contract_and_renders_expected_outputs() {
             (Format::RichText, &vector.richtext),
         ] {
             let rendered = catalog
-                .for_channel("", "ko", format.as_str())
-                .render_key(key.as_str(), &context)
+                .for_channel("", "ko", format.into_str())
+                .render_key(key.into_str(), &context)
                 .unwrap_or_else(|error| panic!("{key} {format} {}: {error}", vector.name));
             assert_eq!(&rendered, expected, "{key} {format} {}", vector.name);
         }

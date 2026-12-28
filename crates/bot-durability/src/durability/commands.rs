@@ -9,43 +9,13 @@ use time::OffsetDateTime;
 use super::error::{Error, Operation, TxError};
 use super::{Store, count, identity, sql, timestamp};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CommandExecutionStatus {
     Claimed,
     Succeeded,
     Failed,
     OutcomeUnknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown command execution status")]
-pub struct ParseCommandExecutionStatusError;
-
-impl CommandExecutionStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Claimed => "claimed",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::OutcomeUnknown => "outcome_unknown",
-        }
-    }
-}
-
-impl std::str::FromStr for CommandExecutionStatus {
-    type Err = ParseCommandExecutionStatusError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        [
-            Self::Claimed,
-            Self::Succeeded,
-            Self::Failed,
-            Self::OutcomeUnknown,
-        ]
-        .into_iter()
-        .find(|status| status.as_str() == value)
-        .ok_or(ParseCommandExecutionStatusError)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +102,7 @@ impl CommandExecutionRepository {
     ) -> Result<bool, Error> {
         let id = identity::message_id(message_id)?;
         let token = identity::claim_token(claim_token)?.to_owned();
-        let status = outcome.status().as_str().to_owned();
+        let status = outcome.status().into_str().to_owned();
         self.exec_one(
             sql::COMMAND_EXECUTION_COMPLETE,
             vec![id.clone().into(), token.into(), status.into()],

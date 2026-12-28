@@ -34,7 +34,7 @@ fn content_type(response: &reqwest::Response) -> Result<(), Error> {
 }
 
 fn log_failure(error: &Error) {
-    let reason = error.reason().label();
+    let reason = error.reason().into_str();
     if matches!(error, Error::NoValidRows { .. }) {
         tracing::warn!(reason, %error, "Official schedule API processing failed");
         return;

@@ -5,7 +5,8 @@ use hololive_db::postgres::{Querier, Row, Statement, ToSql};
 
 use super::{Error, Status, column, status};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Action {
     LoadSendRequest,
     PinSendRequest,
@@ -26,31 +27,8 @@ pub enum Action {
     HandoffRoomPause,
 }
 
-impl Action {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::LoadSendRequest => "load_send_request",
-            Self::PinSendRequest => "pin_send_request",
-            Self::BeginSendRequest => "begin_send_request",
-            Self::ReissueSendRequest => "reissue_send_request",
-            Self::MarkSent => "mark_sent",
-            Self::RouteFailures => "route_failures",
-            Self::RouteSendingFailures => "route_sending_failures",
-            Self::RequeuePreSend => "requeue_pre_send",
-            Self::ReleaseLeased => "release_leased",
-            Self::MoveToDlq => "move_to_dlq",
-            Self::Quarantine => "quarantine",
-            Self::HandoffComplete => "handoff_complete",
-            Self::HandoffReschedule => "handoff_reschedule",
-            Self::HandoffReissue => "handoff_reissue",
-            Self::HandoffDlq => "handoff_dlq",
-            Self::HandoffQuarantine => "handoff_quarantine",
-            Self::HandoffRoomPause => "handoff_room_pause",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Reason {
     Missing,
     StatusChanged,
@@ -64,20 +42,6 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Missing => "missing",
-            Self::StatusChanged => "status_changed",
-            Self::OwnerChanged => "owner_changed",
-            Self::VersionChanged => "version_changed",
-            Self::LeaseExpired => "lease_expired",
-            Self::MemberTerminal => "member_terminal",
-            Self::MembershipChanged => "membership_changed",
-            Self::RequestChanged => "request_changed",
-            Self::PeerMissed => "peer_missed",
-        }
-    }
-
     pub const fn ownership_held(self) -> bool {
         matches!(
             self,
@@ -184,7 +148,7 @@ impl fmt::Display for Miss {
         write!(
             f,
             "{}: send fence miss: applied {} of {}: ",
-            self.action.label(),
+            self.action.into_str(),
             self.applied,
             self.expected
         )?;
@@ -192,7 +156,7 @@ impl fmt::Display for Miss {
             if index > 0 {
                 f.write_str(", ")?;
             }
-            write!(f, "{}={}", row.id, row.reason.label())?;
+            write!(f, "{}={}", row.id, row.reason.into_str())?;
             if let Some(status) = row.status {
                 write!(f, "({status})")?;
             }

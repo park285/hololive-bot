@@ -64,41 +64,13 @@ fn invalid(message: impl Into<String>) -> ConfigError {
     ConfigError::Invalid(message.into())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum ThinkingLevel {
     Minimal,
     Low,
     Medium,
     High,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown thinking level")]
-pub struct ParseThinkingLevelError;
-
-impl ThinkingLevel {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Minimal => "MINIMAL",
-            Self::Low => "LOW",
-            Self::Medium => "MEDIUM",
-            Self::High => "HIGH",
-        }
-    }
-}
-
-impl std::str::FromStr for ThinkingLevel {
-    type Err = ParseThinkingLevelError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "MINIMAL" => Ok(Self::Minimal),
-            "LOW" => Ok(Self::Low),
-            "MEDIUM" => Ok(Self::Medium),
-            "HIGH" => Ok(Self::High),
-            _ => Err(ParseThinkingLevelError),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

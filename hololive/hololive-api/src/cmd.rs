@@ -131,7 +131,7 @@ async fn bootstrap(env: &Env, stderr: &mut impl Write) -> u8 {
     tracing::info!(
         version = VERSION,
         revision = REVISION,
-        log_level = config.logging.level.as_str(),
+        log_level = config.logging.level.into_str(),
         bot_port = config.bot.server.port,
         admin_port = config.admin.server.port,
         "Hololive unified API starting..."

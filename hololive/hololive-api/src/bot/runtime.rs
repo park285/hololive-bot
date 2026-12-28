@@ -384,7 +384,7 @@ fn load_message_strings(renderer: &Renderer) -> Result<MessageStrings, Failure> 
     for err_key in ErrorKey::ALL {
         keys.push(Key {
             namespace: NAMESPACE_ERROR,
-            name: err_key.as_str(),
+            name: err_key.into_str(),
             args: 0,
         });
     }

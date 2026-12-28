@@ -56,24 +56,16 @@ pub struct Request {
     pub limit: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Status {
     Complete,
     Partial,
     Unavailable,
 }
 
-impl Status {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Complete => "complete",
-            Self::Partial => "partial",
-            Self::Unavailable => "unavailable",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Reason {
     Covered,
     InvalidTarget,
@@ -87,20 +79,6 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Covered => "covered",
-            Self::InvalidTarget => "invalid_target",
-            Self::InvalidProjection => "invalid_projection",
-            Self::Uncollected => "uncollected",
-            Self::Incomplete => "incomplete",
-            Self::Stale => "stale",
-            Self::InvalidClock => "invalid_clock",
-            Self::Inconsistent => "inconsistent",
-            Self::ConfirmingEnd => "confirming_end",
-        }
-    }
-
     const fn from_facts(facts: u8, covered: bool) -> Self {
         if facts & PROJECTION_VALID == 0 {
             Self::InvalidProjection

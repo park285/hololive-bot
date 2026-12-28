@@ -252,7 +252,7 @@ impl Inner {
         let target = rewritten.as_str();
         #[cfg(not(test))]
         let target = raw_url;
-        let mut response = self
+        let response = self
             .client
             .get(target)?
             .header(USER_AGENT, KAKAOTALK_ANDROID)
@@ -272,26 +272,16 @@ impl Inner {
             .unwrap_or_default();
         let content_type = normalize_content_type(raw_type)
             .ok_or_else(|| ThumbnailError::UnsupportedContentType(raw_type.to_owned()))?;
-        if response
-            .content_length()
-            .is_some_and(|len| len > MAX_BYTES as u64)
-        {
-            return Err(ThumbnailError::TooLarge);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if chunk.len() > MAX_BYTES - body.len() {
-                return Err(ThumbnailError::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        if body.is_empty() {
+        let data = httputil::read_limited(reqwest::Body::from(response), MAX_BYTES as u64)
+            .await
+            .map_err(|error| match error {
+                httputil::ReadError::TooLarge { .. } => ThumbnailError::TooLarge,
+                httputil::ReadError::Body(error) => ThumbnailError::Request(error),
+            })?;
+        if data.is_empty() {
             return Err(ThumbnailError::EmptyBody);
         }
-        Ok(Thumbnail {
-            data: Bytes::from(body),
-            content_type,
-        })
+        Ok(Thumbnail { data, content_type })
     }
 
     #[cfg(test)]

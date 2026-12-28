@@ -26,7 +26,7 @@ fn render(body: &str, context: &Value) -> Result<String, RenderError> {
         })?;
     catalog
         .for_channel("", "ko", "plain")
-        .render_key(key.as_str(), context)
+        .render_key(key.into_str(), context)
         .map_err(Into::into)
 }
 

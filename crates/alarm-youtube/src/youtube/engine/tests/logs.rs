@@ -155,7 +155,7 @@ fn grouped(rows: &Fields, message: &str) -> Fields {
     let mut event = rows.clone();
     event.extend(fields(&[
         ("channel_id", CHANNEL),
-        ("kind", KIND.label()),
+        ("kind", KIND.into_str()),
         ("count", "2"),
         ("message", message),
     ]));

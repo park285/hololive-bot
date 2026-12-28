@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::flight::{FlightError, FlightOptions};
 use cache::sieve::{InsertOptions, Limits};
@@ -18,7 +17,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use super::draw::{Demand, Priority, RenderExecutor, RenderFlights};
-use super::metrics::{CacheName, Lookup, Metrics, Path, Tier};
+use super::metrics::{CacheName, Lookup, Metrics, Path};
 use crate::imagehost;
 
 pub(super) const FETCH_BUDGET: Duration = Duration::from_secs(15);
@@ -30,28 +29,11 @@ const MAX_REDIRECTS: usize = 2;
 const SOURCE_TTL: Duration = Duration::from_hours(24);
 const SOURCE_LIMITS: Limits = Limits::with_ttl(256, SOURCE_TTL).with_max_bytes(32 << 20);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CachePolicy {
-    pub(super) memory: bool,
-    pub(super) disk: bool,
-}
-
-impl CachePolicy {
-    pub(super) const CACHEABLE: Self = Self {
-        memory: true,
-        disk: true,
-    };
-    pub(super) const UNCACHEABLE: Self = Self {
-        memory: false,
-        disk: false,
-    };
-
-    pub(super) const fn without_disk(self) -> Self {
-        Self {
-            disk: false,
-            ..self
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum CachePolicy {
+    Complete,
+    MissingPhoto,
+    Uncacheable,
 }
 
 #[derive(Clone, Debug)]
@@ -84,7 +66,7 @@ pub(super) enum FetchError {
 
 #[derive(Clone)]
 struct Source {
-    data: Bytes,
+    data: Arc<[u8]>,
     format: Format,
 }
 
@@ -174,14 +156,14 @@ impl PhotoLoader {
         }
         let mut slots: Vec<Option<Slot>> = urls.iter().map(|_| None).collect();
         let mut policy = if truncated {
-            CachePolicy::UNCACHEABLE
+            CachePolicy::Uncacheable
         } else {
-            CachePolicy::CACHEABLE
+            CachePolicy::Complete
         };
         while let Some(joined) = tasks.join_next().await {
             match joined {
                 Ok((index, slot)) => slots[index] = Some(slot),
-                Err(_) => policy = policy.without_disk(),
+                Err(_) => policy = policy.max(CachePolicy::MissingPhoto),
             }
         }
         collect(urls, slots, policy)
@@ -252,7 +234,7 @@ impl PhotoLoader {
     }
 
     async fn download(&self, target: &str) -> Result<Source, FetchError> {
-        let mut response = self
+        let response = self
             .photos
             .client
             .get(target)
@@ -272,15 +254,14 @@ impl PhotoLoader {
         let format = mediatype::essence(content_type)
             .and_then(|media| Format::from_media_type(&media))
             .ok_or_else(|| FetchError::ContentType(content_type.to_owned()))?;
-        let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(FetchError::Request)? {
-            if chunk.len() > MAX_ENCODED_BYTES - data.len() {
-                return Err(FetchError::TooLarge);
-            }
-            data.extend_from_slice(&chunk);
-        }
+        let data = httputil::read_limited(reqwest::Body::from(response), MAX_ENCODED_BYTES as u64)
+            .await
+            .map_err(|error| match error {
+                httputil::ReadError::TooLarge { .. } => FetchError::TooLarge,
+                httputil::ReadError::Body(error) => FetchError::Request(error),
+            })?;
         Ok(Source {
-            data: Bytes::from(data.into_boxed_slice()),
+            data: Arc::from(&*data),
             format,
         })
     }
@@ -291,8 +272,7 @@ impl PhotoLoader {
         } else {
             Path::Request
         };
-        self.metrics
-            .lookup((CacheName::Photo, Tier::Memory, path, result));
+        self.metrics.lookup((CacheName::Photo, path, result));
     }
 
     fn remember(&self, target: Arc<str>, source: Source) {
@@ -340,8 +320,8 @@ fn collect(urls: &[String], slots: Vec<Option<Slot>>, mut policy: CachePolicy) -
             Some(Slot::Fetched(photo)) => {
                 photos.insert(url.clone(), photo);
             }
-            Some(Slot::Expired) => policy = CachePolicy::UNCACHEABLE,
-            Some(Slot::Failed) | None => policy = policy.without_disk(),
+            Some(Slot::Expired) => policy = CachePolicy::Uncacheable,
+            Some(Slot::Failed) | None => policy = policy.max(CachePolicy::MissingPhoto),
         }
     }
     Fetched { photos, policy }

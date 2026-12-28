@@ -346,7 +346,7 @@ impl Shared {
 
 fn warn_source_error(task: TimelineTask, target: &Target, end: &PageEnd) {
     if let PageEnd::SourceError(error) = end {
-        tracing::warn!(stage = PAUSE_COLLECT, task = task.label(), channel_id = target.channel_id, error = %render(error), "Schedule poster collection incomplete");
+        tracing::warn!(stage = PAUSE_COLLECT, task = task.into_str(), channel_id = target.channel_id, error = %render(error), "Schedule poster collection incomplete");
     }
 }
 
@@ -378,7 +378,7 @@ fn remember_collection(
         tracing::warn!(
             channel_id = target.channel_id,
             poster_id = schedule.poster_id,
-            reason = result.label(),
+            reason = result.into_str(),
             "Schedule poster posts collection incomplete"
         );
         return;

@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::fmt;
 use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -23,7 +22,8 @@ const KEY_ENABLED: &str = "enabled";
 const KEY_MODE: &str = "mode";
 const STORE_DEADLINE: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::Display, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Mode {
     Whitelist,
     Blacklist,
@@ -34,13 +34,6 @@ pub enum Mode {
 pub struct ParseModeError;
 
 impl Mode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Whitelist => "whitelist",
-            Self::Blacklist => "blacklist",
-        }
-    }
-
     fn stored(value: &str) -> Option<Self> {
         match value {
             "whitelist" => Some(Self::Whitelist),
@@ -54,17 +47,7 @@ impl std::str::FromStr for Mode {
     type Err = ParseModeError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value.trim().to_lowercase().as_str() {
-            "whitelist" => Ok(Self::Whitelist),
-            "blacklist" => Ok(Self::Blacklist),
-            _ => Err(ParseModeError),
-        }
-    }
-}
-
-impl fmt::Display for Mode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        Self::stored(&value.trim().to_lowercase()).ok_or(ParseModeError)
     }
 }
 
@@ -178,7 +161,7 @@ impl Acl {
         drop(lease);
         tracing::info!(
             enabled = state.enabled,
-            mode = state.mode.as_str(),
+            mode = state.mode.into_str(),
             whitelist_rooms = state.whitelist.len(),
             blacklist_rooms = state.blacklist.len(),
             "ACL service initialized"
@@ -224,12 +207,12 @@ impl Acl {
         let changed = self.read().mode != mode;
         lease(&self.pool)
             .await?
-            .execute(&UPSERT_SETTING, &[&KEY_MODE, &mode.as_str()])
+            .execute(&UPSERT_SETTING, &[&KEY_MODE, &mode.into_str()])
             .await
             .map_err(db("save ACL mode setting"))?;
         self.write().mode = mode;
         if changed {
-            tracing::info!(mode = mode.as_str(), "ACL mode updated");
+            tracing::info!(mode = mode.into_str(), "ACL mode updated");
         }
         Ok(())
     }
@@ -243,13 +226,13 @@ impl Acl {
         let mode = self.current(expected)?;
         let created = lease(&self.pool)
             .await?
-            .execute(&CREATE_ROOM, &[&room, &mode.as_str()])
+            .execute(&CREATE_ROOM, &[&room, &mode.into_str()])
             .await
             .map_err(db("add room to database"))?
             == 1;
         self.write().rooms_mut(mode).insert(room.to_owned());
         if created {
-            tracing::info!(room, list_type = mode.as_str(), "Room added to ACL list");
+            tracing::info!(room, list_type = mode.into_str(), "Room added to ACL list");
         }
         Ok(created)
     }
@@ -263,7 +246,7 @@ impl Acl {
         let mode = self.current(expected)?;
         let deleted = lease(&self.pool)
             .await?
-            .execute(&DELETE_ROOM, &[&room, &mode.as_str()])
+            .execute(&DELETE_ROOM, &[&room, &mode.into_str()])
             .await
             .map_err(db("remove room from database"))?
             > 0;
@@ -273,7 +256,7 @@ impl Acl {
         }
         tracing::info!(
             room,
-            list_type = mode.as_str(),
+            list_type = mode.into_str(),
             "Room removed from ACL list"
         );
         Ok(true)
@@ -324,7 +307,7 @@ async fn initial_state(
     if first && empty {
         for room in rooms {
             lease
-                .execute(&CREATE_ROOM, &[room, &mode.as_str()])
+                .execute(&CREATE_ROOM, &[room, &mode.into_str()])
                 .await
                 .map_err(db("initialize ACL room"))?;
             state.rooms_mut(mode).insert(room.clone());
@@ -365,7 +348,7 @@ async fn load_enabled(lease: &impl Querier, default: bool) -> Result<(bool, bool
 async fn load_mode(lease: &impl Querier, default: Mode) -> Result<Mode, Error> {
     let Some(value) = setting(lease, KEY_MODE).await? else {
         lease
-            .execute(&CREATE_SETTING, &[&KEY_MODE, &default.as_str()])
+            .execute(&CREATE_SETTING, &[&KEY_MODE, &default.into_str()])
             .await
             .map_err(db("initialize ACL mode setting"))?;
         return Ok(default);

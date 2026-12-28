@@ -79,7 +79,8 @@ impl ObservationKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Completeness {
     Complete,
@@ -87,32 +88,13 @@ pub enum Completeness {
     Unknown,
 }
 
-impl Completeness {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Complete => "COMPLETE",
-            Self::Partial => "PARTIAL",
-            Self::Unknown => "UNKNOWN",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Continuity {
     Contiguous,
     GapUnresolved,
     NotApplicable,
-}
-
-impl Continuity {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Contiguous => "CONTIGUOUS",
-            Self::GapUnresolved => "GAP_UNRESOLVED",
-            Self::NotApplicable => "NOT_APPLICABLE",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

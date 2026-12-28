@@ -158,7 +158,7 @@ impl Fixture {
         self.scalar(
             &SEED_OUTBOX,
             &[
-                &seed.kind.label(),
+                &seed.kind.into_str(),
                 &CHANNEL,
                 &seed.content_id,
                 &seed.payload,
@@ -180,7 +180,7 @@ impl Fixture {
         self.rows(
             &SEED_ALARM_STATE,
             &[
-                &row.kind.label(),
+                &row.kind.into_str(),
                 &post_id,
                 &row.content_id,
                 &row.channel_id,
@@ -242,7 +242,7 @@ impl Fixture {
     }
 
     async fn watermark(&self, kind: WatermarkType) -> (bool, String) {
-        let rows = self.rows(&WATERMARK, &[&CHANNEL, &kind.label()]).await;
+        let rows = self.rows(&WATERMARK, &[&CHANNEL, &kind.into_str()]).await;
         (rows[0].get(0), rows[0].get(1))
     }
 }

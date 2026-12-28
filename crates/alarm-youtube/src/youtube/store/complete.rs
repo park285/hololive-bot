@@ -42,7 +42,7 @@ pub(super) async fn mark_alarms_sent(
     if ids.is_empty() {
         return Ok(());
     }
-    let kinds = SENT_MARK_KINDS.map(OutboxKind::label);
+    let kinds = SENT_MARK_KINDS.map(|value| value.into_str());
     let rows = querier
         .query(&SENT_MARK_TARGETS, &[&ids, &kinds.as_slice()])
         .await?;
@@ -58,7 +58,7 @@ pub(super) async fn mark_alarms_sent(
     }
     let (mut kinds, mut ids, mut ats) = (Vec::new(), Vec::new(), Vec::new());
     for ((kind, id), at) in marks {
-        kinds.push(kind.label());
+        kinds.push(kind.into_str());
         ids.push(id);
         ats.push(at);
     }

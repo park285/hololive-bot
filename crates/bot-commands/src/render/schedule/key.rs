@@ -2,11 +2,6 @@ use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
 use time::OffsetDateTime;
 
-use crate::render::record;
-
-pub(in crate::render) const RENDER_REVISION: u32 = 12;
-const SHARED_KEY_PREFIX: &str = "bot:schedule:card:v12";
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::render) struct ScheduleKey {
     pub(in crate::render) poster_id: i64,
@@ -79,17 +74,6 @@ impl ScheduleKey {
             key.push_str(&self.highlight);
         }
         key
-    }
-
-    pub(in crate::render) fn shared(&self) -> (String, [u8; 32]) {
-        let key = format!("{SHARED_KEY_PREFIX}:{}:{}", self.poster_id, self.variant);
-        (key, record::content_hash(RENDER_REVISION, &self.text()))
-    }
-
-    pub(in crate::render) fn content_version(&self) -> i64 {
-        self.extracted_at_ns
-            .max(self.changed_at_ns)
-            .max(self.edited_at_ns)
     }
 }
 

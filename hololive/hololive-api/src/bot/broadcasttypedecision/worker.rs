@@ -330,7 +330,7 @@ where
         let answer = parse_answer(&response)?;
         tracing::info!(
             video_id = candidate.video_id,
-            broadcast_type = answer.kind.code(),
+            broadcast_type = answer.kind.into_str(),
             confidence = answer.confidence,
             input_tokens = response.usage.total_input_tokens,
             "Broadcast type decided"

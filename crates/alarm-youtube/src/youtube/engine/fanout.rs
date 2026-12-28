@@ -137,7 +137,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             Err(error) => {
                 tracing::warn!(
                     channel_id = %channel_id,
-                    alarm_type = kind.alarm_kind().label(),
+                    alarm_type = kind.alarm_kind().into_str(),
                     %error,
                     "Failed to get subscribers for channel"
                 );
@@ -195,7 +195,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
                 metrics.fanout(Ok(&report.result));
                 tracing::error!(
                     outbox_id = outbox.id,
-                    outcome = report.result.outcome.label(),
+                    outcome = report.result.outcome.into_str(),
                     target_room_count,
                     "Failed to materialize canonical outbox fanout"
                 );
@@ -206,7 +206,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             }
             Err(error) => {
                 metrics.fanout(Err(&error));
-                tracing::error!(outbox_id = outbox.id, outcome = error.result.outcome.label(), target_room_count, %error, "Failed to materialize canonical outbox fanout");
+                tracing::error!(outbox_id = outbox.id, outcome = error.result.outcome.into_str(), target_room_count, %error, "Failed to materialize canonical outbox fanout");
                 Enqueue {
                     insert_failures: 1,
                     ..Enqueue::default()
@@ -224,12 +224,12 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             Ok(result) if result.outcome == ApplyOutcome::Applied => {}
             Ok(result) => tracing::error!(
                 outbox_id = outbox.id,
-                outcome = result.outcome.label(),
+                outcome = result.outcome.into_str(),
                 "Failed to persist canonical outbox fanout failure"
             ),
             Err(error) => tracing::error!(
                 outbox_id = outbox.id,
-                outcome = error.result.outcome.label(),
+                outcome = error.result.outcome.into_str(),
                 %error,
                 "Failed to persist canonical outbox fanout failure"
             ),

@@ -29,7 +29,8 @@ pub struct Delivery {
     pub claim_keys: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum PublishOutcome {
     Inserted,
     DuplicateActive,
@@ -39,16 +40,6 @@ pub enum PublishOutcome {
 }
 
 impl PublishOutcome {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Inserted => "inserted",
-            Self::DuplicateActive => "duplicate_active",
-            Self::DuplicateSent => "duplicate_sent",
-            Self::RejectedCollision => "rejected_collision",
-            Self::RejectedTerminal => "rejected_terminal",
-        }
-    }
-
     pub const fn accepted(self) -> bool {
         matches!(
             self,
@@ -234,7 +225,7 @@ fn ledger_rows(ordinal: usize, delivery: &Delivery) -> Result<(EventRow, Deliver
     let event = EventRow {
         event_key: key.clone(),
         payload_hash: payload.hash.clone(),
-        alarm_type: delivery.event.alarm().label(),
+        alarm_type: delivery.event.alarm().into_str(),
         channel_id: delivery.event.channel_id().to_owned(),
         stream_id: delivery.event.stream_id().to_owned(),
         category: delivery.event.category(),

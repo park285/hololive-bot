@@ -9,10 +9,10 @@ use tokio::time::Instant;
 
 use super::{Inner, ScheduleError, ScheduleKey, card};
 use crate::render::draw::{Demand, Priority, RenderFlights};
-use crate::render::generation::Commit;
 use crate::render::metrics::{CacheName, Outcome, Path};
-use crate::render::photos::{FETCH_BUDGET, Fetched};
-use crate::render::record;
+use crate::render::photos::{CachePolicy, FETCH_BUDGET, Fetched};
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 #[derive(Clone, Debug)]
 pub(in crate::render) struct Done {
@@ -29,13 +29,6 @@ struct Job {
     schedule: PublishedSchedule,
     highlight: Vec<i64>,
     prefetched: Option<Arc<Fetched>>,
-    path: Path,
-}
-
-pub(in crate::render) struct At<'a> {
-    pub(in crate::render) channel: &'a String,
-    pub(in crate::render) start: u64,
-    pub(in crate::render) path: Path,
 }
 
 const fn outcome(coalesced: bool, rendered: bool) -> Outcome {
@@ -96,7 +89,6 @@ impl Inner {
                 schedule: schedule.clone(),
                 highlight,
                 prefetched: prefetched.cloned(),
-                path,
             };
             async move { inner.run(&job, &demand).await }
         });
@@ -140,40 +132,8 @@ impl Inner {
                 stored: false,
             });
         }
-        let channel = &job.member.channel_id;
-        let start = self.generations.current(channel);
-        let at = At {
-            channel,
-            start,
-            path: job.path,
-        };
-        if job.highlight.is_empty()
-            && job.path != Path::Prewarm
-            && let Some(image) = self.shared_image(&job.key, &at).await
-        {
-            return Ok(Done {
-                image,
-                rendered: false,
-                stored: false,
-            });
-        }
+        let start = self.generations.current(&job.member.channel_id);
         self.draw_and_store(job, start, demand).await
-    }
-
-    pub(in crate::render) async fn shared_image(
-        &self,
-        key: &ScheduleKey,
-        at: &At<'_>,
-    ) -> Option<Bytes> {
-        let (shared_key, hash) = key.shared();
-        let image = self
-            .shared
-            .open(&self.cache, &shared_key, &hash, at.path)
-            .await?;
-        if !self.generations.is_stale(at.channel, at.start) {
-            self.cache.put(key, &image, at.start);
-        }
-        Some(image)
     }
 
     async fn draw_and_store(
@@ -189,7 +149,7 @@ impl Inner {
                     .photos
                     .get(&member.photo)
                     .map(|photo| photo.as_ref().clone()),
-                fetched.policy.memory,
+                fetched.policy != CachePolicy::Uncacheable,
             )
         } else {
             let mut fetched = self.member_photo(member, demand).await;
@@ -197,7 +157,7 @@ impl Inner {
                 .photos
                 .remove(&member.photo)
                 .map(Arc::unwrap_or_clone);
-            (photo, fetched.policy.memory)
+            (photo, fetched.policy != CachePolicy::Uncacheable)
         };
         let photo_missing = !member.photo.is_empty() && photo.is_none();
         let mut card = card(member, &job.schedule, photo, &job.highlight);
@@ -211,7 +171,7 @@ impl Inner {
                 panicguard::Offloaded::Cancelled => ScheduleError::Abandoned,
             })?
             .map_err(draw_error)?;
-        if !record::is_card_image(&png) {
+        if !png.starts_with(PNG_SIGNATURE) {
             return Err(ScheduleError::MissingPage);
         }
         let image = Bytes::from(png.into_boxed_slice());
@@ -222,7 +182,7 @@ impl Inner {
                 stored: false,
             });
         }
-        let stored = self.store(job, &image, start).await;
+        let stored = self.store(job, &image, start);
         Ok(Done {
             image,
             rendered: true,
@@ -246,34 +206,11 @@ impl Inner {
             .await
     }
 
-    async fn store(&self, job: &Job, image: &Bytes, start: u64) -> bool {
-        if record::encoded_size(image).is_none() {
+    fn store(&self, job: &Job, image: &Bytes, start: u64) -> bool {
+        if self.generations.is_stale(&job.member.channel_id, start) {
+            self.metrics.stale_skip(CacheName::Schedule);
             return false;
         }
-        let (shared_key, hash) = job.key.shared();
-        let encoded = self
-            .shared
-            .enabled()
-            .then(|| record::encode(&hash, image))
-            .flatten();
-        let commit = Commit {
-            scope: &job.member.channel_id,
-            shared_key: &shared_key,
-            generation: start,
-            content_version: job.key.content_version(),
-        };
-        let committed = self
-            .generations
-            .commit(commit, || async {
-                self.cache.put(&job.key, image, start);
-                if let Some(encoded) = &encoded {
-                    self.shared.write(&shared_key, encoded).await;
-                }
-            })
-            .await;
-        if !committed {
-            self.metrics.stale_skip(CacheName::Schedule);
-        }
-        committed
+        self.cache.put(&job.key, image, start)
     }
 }

@@ -24,7 +24,12 @@ async fn stored(fx: &Fixture, case: &Case) -> Vec<Outbox> {
         ids.push(
             fx.scalar(
                 &super::OUTBOX,
-                &[&case.kind.label(), &case.channel_id, &content_id, payload],
+                &[
+                    &case.kind.into_str(),
+                    &case.channel_id,
+                    &content_id,
+                    payload,
+                ],
             )
             .await,
         );

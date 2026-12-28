@@ -19,21 +19,12 @@ pub const MAX_DETAIL_BYTES: usize = 2048;
 
 pub type BoxError = Box<dyn StdError + Send + Sync + 'static>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum OperationCode {
     CandidateLoadFailed,
     LeaseAcquireFailed,
     LeaseDeferFailed,
-}
-
-impl OperationCode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CandidateLoadFailed => "candidate_load_failed",
-            Self::LeaseAcquireFailed => "lease_acquire_failed",
-            Self::LeaseDeferFailed => "lease_defer_failed",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +75,7 @@ impl fmt::Display for InvalidTuple {
             formatter,
             "invalid collection failure tuple {}/{}: {}",
             self.code.as_str(),
-            self.class.as_str(),
+            self.class.into_str(),
             self.cause
         )
     }

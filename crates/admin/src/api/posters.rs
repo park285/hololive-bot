@@ -245,7 +245,7 @@ async fn image(store: &Store, id: i64) -> Reply {
             let mut reply = http::Response::new(bytes::Bytes::from(image.data));
             reply.headers_mut().insert(
                 CONTENT_TYPE,
-                http::HeaderValue::from_static(image.mime.as_str()),
+                http::HeaderValue::from_static(image.mime.into_str()),
             );
             reply
         }

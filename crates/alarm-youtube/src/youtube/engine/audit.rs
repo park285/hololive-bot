@@ -16,19 +16,11 @@ const TELEMETRY_SOURCE: &str = "outbox_final_result";
 const FINAL_RESULT: &str = "final_result";
 const FAILURE_REASON_CHARS: usize = 100;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Mode {
     PerRoom,
     Grouped,
-}
-
-impl Mode {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::PerRoom => "per_room",
-            Self::Grouped => "grouped",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,18 +44,20 @@ const fn reason_label(reason: Reason) -> &'static str {
 }
 
 pub fn post_id(kind: OutboxKind, content_id: &str, payload: &str) -> String {
-    contentid::delivery_logical_id(kind, content_id, payload)
-        .unwrap_or_else(|error| format!("invalid:{}:{}", kind.label(), reason_label(error.reason)))
+    contentid::delivery_logical_id(kind, content_id, payload).unwrap_or_else(|error| {
+        format!("invalid:{}:{}", kind.into_str(), reason_label(error.reason))
+    })
 }
 
 pub fn dedupe_key(kind: OutboxKind, content_id: &str) -> Option<String> {
     let content_id = content_id.trim();
-    (!content_id.is_empty()).then(|| format!("youtube-notification:{}:{content_id}", kind.label()))
+    (!content_id.is_empty())
+        .then(|| format!("youtube-notification:{}:{content_id}", kind.into_str()))
 }
 
 fn dedupe_value(kind: OutboxKind, content_id: &str) -> String {
     dedupe_key(kind, content_id)
-        .unwrap_or_else(|| format!("invalid:{}:{}", kind.label(), content_id.trim()))
+        .unwrap_or_else(|| format!("invalid:{}:{}", kind.into_str(), content_id.trim()))
 }
 
 fn stamp(at: SystemTime) -> String {
@@ -91,11 +85,11 @@ pub fn attempt_started(claimed: &Claimed, mode: Mode) {
             channel_id = %outbox.channel_id,
             post_id = %post_id(outbox.kind, &outbox.content_id, &outbox.payload),
             content_id = %outbox.content_id.trim(),
-            alarm_type = %outbox.kind.alarm_kind().label(),
+            alarm_type = %outbox.kind.alarm_kind().into_str(),
             attempt_started_at = %started,
             attempt_ordinal = ordinal(row),
             delivery_path = DELIVERY_PATH,
-            delivery_mode = mode.label(),
+            delivery_mode = mode.into_str(),
             dedupe_key = %dedupe_value(outbox.kind, &outbox.content_id),
             "YouTube community/shorts delivery attempt started"
         );
@@ -159,11 +153,11 @@ pub fn result(claimed: &Claimed, mode: Mode, sent: Sent<'_>) {
     );
     tracing::info!(
         channel_id = summary.channel_id,
-        alarm_type = kind.alarm_kind().label(),
+        alarm_type = kind.alarm_kind().into_str(),
         sent_at = %now(),
         send_result,
         delivery_path = DELIVERY_PATH,
-        delivery_mode = mode.label(),
+        delivery_mode = mode.into_str(),
         target_alarm_count = alarms,
         successful_alarm_count = ok_alarms,
         failed_alarm_count = alarms - ok_alarms,
@@ -205,7 +199,7 @@ pub fn finalized(result: &TerminalResult, finalized_at: SystemTime, timing: Opti
         channel_id = %result.channel_id,
         post_id = %post_id(result.kind, &result.content_id, &result.payload),
         content_id = %result.content_id,
-        alarm_type = result.kind.alarm_kind().label(),
+        alarm_type = result.kind.alarm_kind().into_str(),
         sent_at = %stamp(event_at),
         send_result = if sent { "success" } else { "failure" },
         delivery_path = DELIVERY_PATH,

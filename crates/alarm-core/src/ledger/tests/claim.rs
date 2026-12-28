@@ -124,7 +124,10 @@ async fn an_undecodable_delivery_moves_to_dlq_and_releases_its_claim_keys() {
             .starts_with("invalid delivery context: ")
     );
     assert_eq!(drained.release, ["notified:claim:room-a:v1:0:live"]);
-    assert_eq!(fixture.status(rejected.claim.id).await, Status::Dlq.label());
+    assert_eq!(
+        fixture.status(rejected.claim.id).await,
+        Status::Dlq.into_str()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -243,7 +246,10 @@ async fn undecodable_member_rejects_entire_multi_member_send_unit() {
         ]
     );
     for rejected in &drained.rejected {
-        assert_eq!(fixture.status(rejected.claim.id).await, Status::Dlq.label());
+        assert_eq!(
+            fixture.status(rejected.claim.id).await,
+            Status::Dlq.into_str()
+        );
     }
 }
 

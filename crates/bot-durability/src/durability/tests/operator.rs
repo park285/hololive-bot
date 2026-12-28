@@ -301,7 +301,7 @@ where
     for handle in handles {
         outcomes.push(handle.await.expect("task"));
     }
-    outcomes.sort_by_key(|outcome| outcome.as_str());
+    outcomes.sort_by_key(ManualReviewOutcome::into_str);
     outcomes
 }
 

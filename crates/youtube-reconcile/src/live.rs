@@ -25,7 +25,8 @@ pub use premiere::{
 };
 pub use unresolvable::{any_positive_at_or_after, unresolvable_trackable};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum LifecycleOrigin {
     #[default]
     MetadataOnly,
@@ -33,106 +34,21 @@ pub enum LifecycleOrigin {
     LegacyUnknown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown lifecycle origin")]
-pub struct ParseLifecycleOriginError;
-
-impl LifecycleOrigin {
-    const ALL: [Self; 3] = [Self::MetadataOnly, Self::Observed, Self::LegacyUnknown];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::MetadataOnly => "metadata_only",
-            Self::Observed => "observed",
-            Self::LegacyUnknown => "legacy_unknown",
-        }
-    }
-}
-
-impl std::str::FromStr for LifecycleOrigin {
-    type Err = ParseLifecycleOriginError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|origin| origin.label() == label)
-            .ok_or(ParseLifecycleOriginError)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum EndEvidenceKind {
     ExplicitEnd,
     ExplicitCancel,
     ScopedAbsence,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown end evidence kind")]
-pub struct ParseEndEvidenceKindError;
-
-impl EndEvidenceKind {
-    const ALL: [Self; 3] = [Self::ExplicitEnd, Self::ExplicitCancel, Self::ScopedAbsence];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::ExplicitEnd => "EXPLICIT_END",
-            Self::ExplicitCancel => "EXPLICIT_CANCEL",
-            Self::ScopedAbsence => "SCOPED_ABSENCE",
-        }
-    }
-}
-
-impl std::str::FromStr for EndEvidenceKind {
-    type Err = ParseEndEvidenceKindError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.label() == label)
-            .ok_or(ParseEndEvidenceKindError)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum EndReason {
     ExplicitEnd,
     CancelledBeforeLive,
     ScopedAbsence,
     UnresolvableVideo,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown end reason")]
-pub struct ParseEndReasonError;
-
-impl EndReason {
-    const ALL: [Self; 4] = [
-        Self::ExplicitEnd,
-        Self::CancelledBeforeLive,
-        Self::ScopedAbsence,
-        Self::UnresolvableVideo,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::ExplicitEnd => "EXPLICIT_END",
-            Self::CancelledBeforeLive => "CANCELLED_BEFORE_LIVE",
-            Self::ScopedAbsence => "SCOPED_ABSENCE",
-            Self::UnresolvableVideo => "UNRESOLVABLE_VIDEO",
-        }
-    }
-}
-
-impl std::str::FromStr for EndReason {
-    type Err = ParseEndReasonError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|reason| reason.label() == label)
-            .ok_or(ParseEndReasonError)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

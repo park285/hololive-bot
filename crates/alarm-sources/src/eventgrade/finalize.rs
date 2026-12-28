@@ -55,7 +55,7 @@ pub enum FinalizeError {
 pub async fn decide(pool: &Pool, region: GradeRegion) -> Result<bool, postgres::Error> {
     let mut lease = pool.acquire_until(Instant::now() + DEADLINE).await?;
     let tx = lease.transaction().await?;
-    let code = region.code();
+    let code = region.into_str();
     if !settled(&tx, code).await? {
         tx.rollback().await?;
         return Ok(false);

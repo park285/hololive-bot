@@ -11,7 +11,7 @@ use super::support::{
     FakeSchedule, LATE23, Rig, card_schedule, extracted_page, november, photos, png_page, recorded,
     schedule_member,
 };
-use crate::render::metrics::{CacheName, Lookup, Path, Tier};
+use crate::render::metrics::{CacheName, Lookup, Path};
 use crate::render::schedule::{Schedule, ScheduleError, ScheduleRequest};
 
 pub(super) const fn req<'a>(
@@ -291,7 +291,7 @@ fn title_and_status(
     Ok(png_page(&format!(
         "{}{}",
         card.items[0].title,
-        card.items[2].status.as_str()
+        card.items[2].status.into_str()
     )))
 }
 
@@ -344,7 +344,7 @@ async fn a_changed_schedule_never_joins_an_in_flight_draw() {
         first.await.expect("join").expect("first");
         let got = pending.await.expect("join").expect("next");
         let want = super::schedule_card::plain(&next);
-        let expected = format!("{}{}", want.items[0].title, want.items[2].status.as_str());
+        let expected = format!("{}{}", want.items[0].title, want.items[2].status.into_str());
         assert_eq!(got, Bytes::from(png_page(&expected)), "{name}");
         assert_eq!(fake.calls(), 2, "{name}");
     }
@@ -470,10 +470,7 @@ async fn warm_requests_hit_memory_quickly() {
         assert_eq!(image.expect("render").len(), 128 << 10);
     }
     took.sort_unstable();
-    let count = |path, result| {
-        rig.metrics
-            .lookups((CacheName::Schedule, Tier::Memory, path, result))
-    };
+    let count = |path, result| rig.metrics.lookups((CacheName::Schedule, path, result));
     assert_eq!(count(Path::Prewarm, Lookup::Miss), 8);
     assert_eq!(count(Path::Request, Lookup::Hit), 400);
     assert_eq!(count(Path::Request, Lookup::Miss), 0);

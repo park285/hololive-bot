@@ -15,7 +15,8 @@ const WAIT_WRITER: Statement =
 const READ_ROWS: Statement = Statement::asset(include_str!("../queries/transition_read_rows.sql"));
 pub(super) const RETRY_LIMIT: usize = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ApplyOutcome {
     Applied,
     Conflict,
@@ -23,18 +24,8 @@ pub enum ApplyOutcome {
     Indeterminate,
 }
 
-impl ApplyOutcome {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Applied => "applied",
-            Self::Conflict => "conflict",
-            Self::Missing => "missing",
-            Self::Indeterminate => "indeterminate",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CommitAdjudication {
     ConfirmedPost,
     ConfirmedPre,
@@ -42,19 +33,6 @@ pub enum CommitAdjudication {
     Conflict,
     Mixed,
     Indeterminate,
-}
-
-impl CommitAdjudication {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::ConfirmedPost => "confirmed_post",
-            Self::ConfirmedPre => "confirmed_pre",
-            Self::Missing => "missing",
-            Self::Conflict => "conflict",
-            Self::Mixed => "mixed",
-            Self::Indeterminate => "indeterminate",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +69,7 @@ impl ApplyResult {
 }
 
 #[derive(Debug, Error)]
-#[error("{error} ({})", self.result.outcome.label())]
+#[error("{error} ({})", self.result.outcome.into_str())]
 pub struct ApplyError {
     pub result: ApplyResult,
     #[source]
@@ -228,10 +206,10 @@ impl<'a> Vectors<'a> {
             Due::Delay { delay, floor } => (Some(millis(delay)), floor),
         };
         self.ids.push(before.id);
-        self.expected_statuses.push(before.status.label());
+        self.expected_statuses.push(before.status.into_str());
         self.expected_versions.push(before.row_version);
         self.expected_owners.push(before.locked_by.as_deref());
-        self.next_statuses.push(after.status.label());
+        self.next_statuses.push(after.status.into_str());
         self.next_versions.push(after.row_version);
         self.next_attempts.push(after.attempt_count);
         self.due_delays.push(delay);

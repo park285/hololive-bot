@@ -128,7 +128,7 @@ pub(super) async fn upsert_watermark(
             &UPSERT_WATERMARK,
             &[
                 &watermark.channel_id,
-                &watermark.kind.label(),
+                &watermark.kind.into_str(),
                 &watermark.initialized,
                 &watermark.last_content_id,
                 &now,

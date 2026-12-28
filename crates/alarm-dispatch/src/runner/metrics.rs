@@ -73,19 +73,11 @@ const CLAIM_RELEASED: Metric<'static> = Metric::counter(
     "Total dedup claim keys deleted after PG dispatch terminal (DLQ/quarantine/drop) cleanup.",
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub(super) enum WaitMode {
     Wakeup,
     Poll,
-}
-
-impl WaitMode {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Wakeup => "wakeup",
-            Self::Poll => "poll",
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -132,7 +124,7 @@ impl Metrics {
         self.idle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(mode.label())
+            .entry(mode.into_str())
             .or_insert_with(|| Observations::new(IDLE_BUCKETS))
             .observe(elapsed.as_secs_f64());
     }
@@ -155,7 +147,7 @@ impl Metrics {
         let mut partial = self.partial.lock().unwrap_or_else(PoisonError::into_inner);
         for reason in reasons {
             *partial
-                .entry((miss.action.label(), reason.label()))
+                .entry((miss.action.into_str(), reason.into_str()))
                 .or_default() += 1;
         }
     }

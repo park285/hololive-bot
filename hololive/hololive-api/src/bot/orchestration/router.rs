@@ -163,7 +163,7 @@ impl<B: CommandRuntime, L: AdmissionLimiter> CommandRouter<B, L> {
         tracing::debug!(
             chat_id = %privacylog::pseudonym(&cmd_ctx.room),
             user_id = %privacylog::pseudonym(&cmd_ctx.user_id),
-            command = cmd_type.as_str(),
+            command = cmd_type.into_str(),
             "command execution started"
         );
         let ctx = &DispatchContext {
@@ -245,22 +245,22 @@ fn finish_route(
     let user_id = || privacylog::pseudonym(&cmd_ctx.user_id);
     match outcome {
         Ok(()) => {
-            tracing::info!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, "command execution succeeded");
+            tracing::info!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.into_str(), duration_ms, "command execution succeeded");
             Ok(())
         }
         Err(HandlerError::UnsupportedCommand(kind)) => {
-            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = kind.as_str(), duration_ms, "unknown command");
+            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = kind.into_str(), duration_ms, "unknown command");
             Ok(())
         }
         Err(HandlerError::Reported(key)) => {
-            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error_key = ?key, "command failed after error reply");
+            tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.into_str(), duration_ms, error_key = ?key, "command failed after error reply");
             Ok(())
         }
         Err(error) => {
             if error.is_outcome_unknown() {
-                tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command reply outcome unknown");
+                tracing::warn!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.into_str(), duration_ms, error = %error.log_text(), "command reply outcome unknown");
             } else {
-                tracing::error!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.as_str(), duration_ms, error = %error.log_text(), "command execution failed");
+                tracing::error!(chat_id = %chat_id(), user_id = %user_id(), command = cmd_type.into_str(), duration_ms, error = %error.log_text(), "command execution failed");
             }
             Err(RouteError::Handler(error))
         }

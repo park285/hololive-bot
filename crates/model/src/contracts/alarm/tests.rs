@@ -144,7 +144,7 @@ fn room_names_trim_unicode_space_and_enforce_character_limits() {
 #[test]
 fn celebration_kinds_parse_only_their_own_labels() {
     for kind in [CelebrationKind::Birthday, CelebrationKind::Anniversary] {
-        assert_eq!(kind.label().parse::<CelebrationKind>(), Ok(kind));
+        assert_eq!(kind.into_str().parse::<CelebrationKind>(), Ok(kind));
     }
     assert_eq!(
         "holiday".parse::<CelebrationKind>(),

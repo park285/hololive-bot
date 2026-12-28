@@ -29,7 +29,7 @@ const API_HOST: &str = "generativelanguage.googleapis.com";
 const DECISIONS_PATH: &str = "/v1beta/decisions";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_RESPONSE_BYTES: usize = 64 << 10;
+const MAX_RESPONSE_BYTES: u64 = 64 << 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
@@ -114,7 +114,12 @@ impl Client {
             .await
             .map_err(|error| Error::Transport(Transport::from_reqwest(&error)))?;
         let status = response.status().as_u16();
-        let raw = read_limited(response).await?;
+        let raw = httputil::read_limited(reqwest::Body::from(response), MAX_RESPONSE_BYTES)
+            .await
+            .map_err(|error| match error {
+                httputil::ReadError::TooLarge { .. } => Error::ResponseTooLarge,
+                httputil::ReadError::Body(error) => Error::Read(Transport::from_reqwest(&error)),
+            })?;
         if status != 200 {
             return Err(errors::failure(status, &raw));
         }
@@ -133,19 +138,4 @@ impl Client {
         }
         Ok(response)
     }
-}
-
-async fn read_limited(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {
-    let mut raw = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| Error::Read(Transport::from_reqwest(&error)))?
-    {
-        if raw.len() + chunk.len() > MAX_RESPONSE_BYTES {
-            return Err(Error::ResponseTooLarge);
-        }
-        raw.extend_from_slice(&chunk);
-    }
-    Ok(raw)
 }

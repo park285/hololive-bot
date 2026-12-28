@@ -11,6 +11,7 @@ cache.workspace = true
 hololive-render.workspace = true
 icu_normalizer.workspace = true
 png.workspace = true
+strum.workspace = true
 thiserror.workspace = true
 time.workspace = true
 

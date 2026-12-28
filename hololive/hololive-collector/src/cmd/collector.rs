@@ -182,7 +182,7 @@ async fn bootstrap(env: &Env, startup: Startup, stderr: &mut impl Write) -> u8 {
     };
     tracing::info!(
         version = VERSION,
-        log_level = config.logging.level.as_str(),
+        log_level = config.logging.level.into_str(),
         port = config.server.port,
         "Collector starting..."
     );

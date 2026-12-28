@@ -121,7 +121,7 @@ fn list(api: &Api) -> Reply {
         status: "ok",
         rooms: &status.rooms,
         acl_enabled: status.enabled,
-        acl_mode: status.mode.as_str(),
+        acl_mode: status.mode.into_str(),
     })
 }
 
@@ -223,7 +223,7 @@ async fn set_acl(api: &Api, call: &Call) -> Reply {
                 "acl_update",
                 "Room ACL updated before later step failed",
                 enabled = after.enabled,
-                mode = after.mode.as_str(),
+                mode = after.mode.into_str(),
                 partial = true,
             );
         }
@@ -232,20 +232,20 @@ async fn set_acl(api: &Api, call: &Call) -> Reply {
     let status = acl.status();
     tracing::info!(
         enabled = status.enabled,
-        mode = status.mode.as_str(),
+        mode = status.mode.into_str(),
         "Room ACL updated"
     );
     activity!(
         "acl_update",
         "Room ACL updated",
         enabled = status.enabled,
-        mode = status.mode.as_str(),
+        mode = status.mode.into_str(),
     );
     reply::ok(&AclUpdated {
         status: "ok",
         message: "ACL setting updated successfully",
         enabled: status.enabled,
-        mode: status.mode.as_str(),
+        mode: status.mode.into_str(),
     })
 }
 

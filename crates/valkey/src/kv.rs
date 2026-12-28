@@ -7,14 +7,6 @@ use super::window::ttl_seconds;
 use super::{CachedScript, Error, Valkey, command};
 
 static MERGE_HASH: CachedScript = CachedScript::new(include_str!("scripts/merge_hash.lua"));
-static REFRESH_RECORD: CachedScript = CachedScript::new(include_str!("scripts/refresh_record.lua"));
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refresh {
-    Extended,
-    Missing,
-    Mismatched,
-}
 
 fn millis(ttl: Duration) -> u64 {
     u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1)
@@ -70,30 +62,6 @@ impl Valkey {
             .query_async::<()>(&mut self.connection())
             .await
             .map_err(command("set bytes"))
-    }
-
-    pub async fn refresh_matching(
-        &self,
-        key: &str,
-        prefix: &[u8],
-        ttl: Duration,
-    ) -> Result<Refresh, Error> {
-        let ttl_sec = ttl_seconds(ttl);
-        let reply: i64 = REFRESH_RECORD
-            .invoke(&mut self.connection(), &[key], |cmd| {
-                cmd.arg(prefix).arg(ttl_sec);
-            })
-            .await
-            .map_err(command("refresh matching record"))?;
-        match reply {
-            1 => Ok(Refresh::Extended),
-            0 => Ok(Refresh::Missing),
-            -1 => Ok(Refresh::Mismatched),
-            other => Err(Error::Reply {
-                operation: "parse refresh record result",
-                detail: format!("invalid refresh record result: {other}"),
-            }),
-        }
     }
 
     pub async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<String>>, Error> {

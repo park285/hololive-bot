@@ -258,7 +258,7 @@ async fn nullable_title_loads_as_empty_through_live_and_schedule_loaders() {
         let (scheduled, _) = load(&tx, &[video_item()]).await.expect("schedule loader");
         let loaded = (
             live.sessions[VIDEO].title.as_str(),
-            live.sessions[VIDEO].lifecycle_origin.label(),
+            live.sessions[VIDEO].lifecycle_origin.into_str(),
             scheduled.sessions[VIDEO].title.as_str(),
         );
         assert_eq!(

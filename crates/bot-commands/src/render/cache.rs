@@ -5,12 +5,12 @@ use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::{EvictionReport, InsertOptions, Limits as SieveLimits, SieveCache};
 
-use super::metrics::{CacheName, Lookup, Metrics, Path, Tier};
+use super::metrics::{CacheName, Lookup, Metrics, Path};
 
 struct Slot {
     image: Bytes,
     generation: u64,
-    durable: bool,
+    complete: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +30,7 @@ struct Put<'a, K> {
     key: &'a K,
     image: &'a Bytes,
     generation: u64,
-    durable: bool,
+    complete: bool,
 }
 
 impl<K: Clone + Eq + Hash> ImageCache<K> {
@@ -43,15 +43,15 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         }
     }
 
-    pub(super) fn has(&self, key: &K, path: Path) -> bool {
-        let hit = self.cache.get_with(key, |_| ()).is_some();
-        self.record_lookup(Tier::Memory, path, hit);
-        hit
+    pub(super) fn is_warm(&self, key: &K) -> bool {
+        let complete = self.cache.get_with(key, |slot| slot.complete);
+        self.record_lookup(Path::Prewarm, complete.is_some());
+        complete.unwrap_or(false)
     }
 
     pub(super) fn get(&self, key: &K, path: Path) -> Option<Bytes> {
         let found = self.cache.get_with(key, |slot| slot.image.clone());
-        self.record_lookup(Tier::Memory, path, found.is_some());
+        self.record_lookup(path, found.is_some());
         found
     }
 
@@ -59,21 +59,15 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         self.cache.peek_with(key, |slot| slot.image.clone())
     }
 
-    pub(super) fn durable_image(&self, key: &K) -> Option<Bytes> {
+    pub(super) fn complete_image(&self, key: &K) -> Option<Bytes> {
         self.cache
-            .peek_with(key, |slot| slot.durable.then(|| slot.image.clone()))
+            .peek_with(key, |slot| slot.complete.then(|| slot.image.clone()))
             .flatten()
     }
 
-    pub(super) fn has_durable(&self, key: &K) -> bool {
-        self.cache
-            .peek_with(key, |slot| slot.durable)
-            .unwrap_or(false)
-    }
-
-    pub(super) fn record_lookup(&self, tier: Tier, path: Path, hit: bool) {
+    fn record_lookup(&self, path: Path, hit: bool) {
         let result = if hit { Lookup::Hit } else { Lookup::Miss };
-        self.metrics.lookup((self.name, tier, path, result));
+        self.metrics.lookup((self.name, path, result));
     }
 
     pub(super) fn put(&self, key: &K, image: &Bytes, generation: u64) -> bool {
@@ -81,16 +75,16 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
             key,
             image,
             generation,
-            durable: true,
+            complete: true,
         })
     }
 
-    pub(super) fn put_memory_only(&self, key: &K, image: &Bytes, generation: u64) -> bool {
+    pub(super) fn put_incomplete(&self, key: &K, image: &Bytes, generation: u64) -> bool {
         self.insert(&Put {
             key,
             image,
             generation,
-            durable: false,
+            complete: false,
         })
     }
 
@@ -122,7 +116,7 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         let slot = Slot {
             image: put.image.clone(),
             generation: put.generation,
-            durable: put.durable,
+            complete: put.complete,
         };
         let outcome = cache.insert_with(
             put.key.clone(),

@@ -217,7 +217,7 @@ impl Store {
             .query(
                 &STALE_SENDING,
                 &[
-                    &DeliveryStatus::Sending.label(),
+                    &DeliveryStatus::Sending.into_str(),
                     &millis(self.config.lock_timeout),
                     &limit_param(limit),
                 ],

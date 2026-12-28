@@ -67,7 +67,7 @@ fn step_memo(step: &Step) -> Option<String> {
         ChangeKind::Confirmed => format!("confirmed{}", prefixed(" at ", start)),
         ChangeKind::Tentative if start.is_empty() => "time undecided".to_owned(),
         ChangeKind::Tentative => format!("time undecided (around {start})"),
-        ChangeKind::Cancelled => ChangeKind::Cancelled.as_str().to_owned(),
+        ChangeKind::Cancelled => ChangeKind::Cancelled.into_str().to_owned(),
         ChangeKind::Off => "day off".to_owned(),
         ChangeKind::Moved | ChangeKind::MovedOut => format!(
             "moved from {} to {}{}",
@@ -110,7 +110,7 @@ impl MatchRow {
         let _ = write!(
             line,
             " [{}] {}",
-            self.status.as_str(),
+            self.status.into_str(),
             marker_safe(&self.text)
         );
         for update in &self.updates {

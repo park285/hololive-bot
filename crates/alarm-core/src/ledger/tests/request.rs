@@ -57,12 +57,15 @@ async fn pin_begin_and_mark_sent_move_a_delivery_to_sent() {
         .begin_request(unit, &claimed, LEASE)
         .await
         .expect("begin");
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Sending.into_str()
+    );
     worker
         .mark_sent(unit.id, &claimed, &admitted())
         .await
         .expect("mark sent");
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sent.label());
+    assert_eq!(fixture.status(claimed[0].id).await, Status::Sent.into_str());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -120,7 +123,7 @@ async fn begin_by_another_worker_misses_on_owner() {
     assert_eq!(fence_reason(&error), [Reason::OwnerChanged]);
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
-        Status::Leased.label()
+        Status::Leased.into_str()
     );
 }
 
@@ -189,7 +192,10 @@ async fn mark_sent_by_another_worker_or_before_begin_is_fenced() {
         .await
         .expect_err("foreign mark");
     assert_eq!(fence_reason(&foreign), [Reason::OwnerChanged]);
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Sending.into_str()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -241,7 +247,10 @@ async fn mark_sent_against_another_send_unit_misses_on_membership() {
         .await
         .expect_err("wrong unit");
     assert_eq!(fence_reason(&error), [Reason::MembershipChanged]);
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Sending.into_str()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -287,8 +296,14 @@ async fn partial_mark_sent_mismatch_leaves_all_rows_sending_and_handoff_unset() 
         )
         .await;
     assert!(!rows[0].get::<_, bool>(0));
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
-    assert_eq!(fixture.status(claimed[1].id).await, Status::Sending.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Sending.into_str()
+    );
+    assert_eq!(
+        fixture.status(claimed[1].id).await,
+        Status::Sending.into_str()
+    );
     let rows = fixture
         .rows(
             "SELECT handoff_request_id IS NULL FROM alarm_dispatch_send_units WHERE id = $1",
@@ -323,6 +338,12 @@ async fn mark_sent_rejects_partial_unit_member_list_without_updating() {
         .await
         .expect_err("partial member list must fail");
     assert_eq!(fence_reason(&error), [Reason::MembershipChanged]);
-    assert_eq!(fixture.status(claimed[0].id).await, Status::Sending.label());
-    assert_eq!(fixture.status(claimed[1].id).await, Status::Sending.label());
+    assert_eq!(
+        fixture.status(claimed[0].id).await,
+        Status::Sending.into_str()
+    );
+    assert_eq!(
+        fixture.status(claimed[1].id).await,
+        Status::Sending.into_str()
+    );
 }

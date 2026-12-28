@@ -12,7 +12,6 @@ mod worker;
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -47,7 +46,8 @@ pub enum State {
     Ready,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ExitReason {
     SessionClosed,
     LeaseExpired,
@@ -59,29 +59,6 @@ pub enum ExitReason {
     StartupFailed,
     ListenerFailed,
     Signal,
-}
-
-impl ExitReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SessionClosed => "session_closed",
-            Self::LeaseExpired => "lease_expired",
-            Self::WorkerFailed => "worker_failed",
-            Self::WorkerTimeout => "worker_timeout",
-            Self::RequestAborted => "request_aborted",
-            Self::ResponseFailed => "response_failed",
-            Self::WorkerExited => "worker_exited",
-            Self::StartupFailed => "startup_failed",
-            Self::ListenerFailed => "listener_failed",
-            Self::Signal => "signal",
-        }
-    }
-}
-
-impl fmt::Display for ExitReason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 #[derive(Clone)]

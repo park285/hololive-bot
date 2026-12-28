@@ -20,23 +20,13 @@ impl Policy {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ProfileField {
     Handle,
     Description,
     Country,
     JoinedDate,
-}
-
-impl ProfileField {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Handle => "handle",
-            Self::Description => "description",
-            Self::Country => "country",
-            Self::JoinedDate => "joined_date",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,7 +134,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn record(&mut self, field: ProfileField, outcome: Outcome) {
-        let key = format!("{}/{}", self.sample.channel_id, field.label());
+        let key = format!("{}/{}", self.sample.channel_id, field.into_str());
         self.applications
             .push(Application::new(EntityKind::ChannelProfile, key, outcome));
     }

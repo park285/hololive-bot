@@ -67,22 +67,15 @@ const PROOF_STATES: [&str; 7] = [
     "STOPPED",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Phase {
     RateLimit,
     Helper,
 }
 
-impl Phase {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::RateLimit => "rate_limit",
-            Self::Helper => "helper",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 enum Outcome {
     Canceled,
     Error,
@@ -91,15 +84,6 @@ enum Outcome {
 }
 
 impl Outcome {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Canceled => "canceled",
-            Self::Error => "error",
-            Self::Success => "success",
-            Self::Timeout => "timeout",
-        }
-    }
-
     fn of<T>(result: Result<&T, &CollectError>) -> Self {
         match result.map_err(CollectError::code) {
             Ok(_) => Self::Success,
@@ -151,7 +135,7 @@ impl RpcMetrics {
         families.add(INTERVAL, &[], self.interval.as_secs_f64());
         let state = self.lock();
         for ((operation, phase), count) in &state.in_flight {
-            let labels = [("operation", *operation), ("phase", phase.as_str())];
+            let labels = [("operation", *operation), ("phase", phase.into_str())];
             families.add_count(
                 IN_FLIGHT,
                 &labels,
@@ -161,8 +145,8 @@ impl RpcMetrics {
         for ((operation, outcome, phase), observed) in &state.durations {
             let labels = [
                 ("operation", *operation),
-                ("outcome", outcome.as_str()),
-                ("phase", phase.as_str()),
+                ("outcome", outcome.into_str()),
+                ("phase", phase.into_str()),
             ];
             observed.export(families, DURATION, &labels);
         }

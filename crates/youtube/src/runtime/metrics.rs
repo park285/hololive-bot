@@ -88,7 +88,8 @@ pub(super) const PROJECTION_REASONS_TABLE: &str = "youtube_collection_target_rea
 pub(super) const PROJECTION_TARGETS_TABLE: &str = "youtube_collection_targets";
 pub(super) const PROJECTION_GENERATIONS_TABLE: &str = "youtube_collection_projection_generations";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub(super) enum Consume {
     Success,
     Retry,
@@ -109,21 +110,10 @@ impl Consume {
         Self::DeadLetter,
         Self::DeadLetterError,
     ];
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Retry => "retry",
-            Self::RetryError => "retry_error",
-            Self::ClaimLost => "claim_lost",
-            Self::Fatal => "fatal",
-            Self::DeadLetter => "dead_letter",
-            Self::DeadLetterError => "dead_letter_error",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub(super) enum Operation {
     Probe,
     Claim,
@@ -171,38 +161,13 @@ impl Operation {
             Self::CollectionSnapshot => "observe collection targets",
         }
     }
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Probe => "probe",
-            Self::Claim => "claim",
-            Self::Consume => "consume",
-            Self::Retry => "retry",
-            Self::Release => "release",
-            Self::DeadLetter => "dead_letter",
-            Self::LiveEnd => "live_end",
-            Self::ProjectionRefresh => "projection_refresh",
-            Self::RetentionSource => "retention_source",
-            Self::RetentionProjection => "retention_projection",
-            Self::QueueSnapshot => "queue_snapshot",
-            Self::CollectionSnapshot => "collection_snapshot",
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub(super) enum Phase {
     Source,
     Projection,
-}
-
-impl Phase {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Source => "source",
-            Self::Projection => "projection",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -264,7 +229,7 @@ fn histograms(
 
 impl Default for Metrics {
     fn default() -> Self {
-        let operations = Operation::ALL.map(Operation::label);
+        let operations = Operation::ALL.map(|value| value.into_str());
         let errors = retention_labels()
             .into_iter()
             .chain([UNKNOWN_RETENTION_TABLE]);
@@ -277,13 +242,13 @@ impl Default for Metrics {
             snapshot_success: 0.0,
             snapshot_last_success: 0.0,
             utilization: 0.0,
-            consume: zeroes(Consume::ALL.map(Consume::label)),
+            consume: zeroes(Consume::ALL.map(|value| value.into_str())),
             deleted: zeroes(retention_labels()),
             scanned: 0,
             traversals: 0,
             errors: zeroes(errors),
             ticks: histograms(
-                [Phase::Source.label(), Phase::Projection.label()],
+                [Phase::Source.into_str(), Phase::Projection.into_str()],
                 DEFAULT_BUCKETS,
             ),
             slot_wait: histograms(operations, SLOT_BUCKETS),
@@ -344,7 +309,7 @@ impl Metrics {
         if result == Consume::ClaimLost {
             state.claim_lost += 1;
         }
-        add(&mut state.consume, result.label(), 1);
+        add(&mut state.consume, result.into_str(), 1);
     }
 
     pub(super) fn utilization(&self, ratio: f64) {
@@ -367,7 +332,7 @@ impl Metrics {
     pub(super) fn slot_wait(&self, operation: Operation, elapsed: Duration) {
         observe(
             &mut self.lock().slot_wait,
-            operation.label(),
+            operation.into_str(),
             elapsed,
             SLOT_BUCKETS,
         );
@@ -376,7 +341,7 @@ impl Metrics {
     pub(super) fn slot_hold(&self, operation: Operation, elapsed: Duration) {
         observe(
             &mut self.lock().slot_hold,
-            operation.label(),
+            operation.into_str(),
             elapsed,
             SLOT_BUCKETS,
         );
@@ -385,7 +350,7 @@ impl Metrics {
     pub(super) fn retention_tick(&self, phase: Phase, elapsed: Duration) {
         observe(
             &mut self.lock().ticks,
-            phase.label(),
+            phase.into_str(),
             elapsed,
             DEFAULT_BUCKETS,
         );

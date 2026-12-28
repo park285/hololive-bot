@@ -168,7 +168,7 @@ impl Provider {
         }
         let merged = self.primary(org, status).await;
         let operation = Operation::of(status);
-        metrics::primary(operation.label(), merged.outcome());
+        metrics::primary(operation.into_str(), merged.outcome());
         if merged.failures.is_empty() {
             self.store(&key, &merged.streams, STREAMS_TTL).await;
             return Ok(merged.streams);
@@ -201,7 +201,7 @@ impl Provider {
         failures: Vec<OrgFailure>,
     ) -> Result<Vec<Stream>, StreamsError> {
         let operation = Operation::of(status);
-        let label = operation.label();
+        let label = operation.into_str();
         let (Some(official), Status::Upcoming { hours }, Org::Hololive) =
             (&self.official, status, org)
         else {

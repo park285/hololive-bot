@@ -226,7 +226,7 @@ impl Repository {
     }
 
     pub async fn list(&self, filter: &Filter) -> Result<Page, Error> {
-        let status = filter.status.map(Status::as_str);
+        let status = filter.status.map(|value| value.into_str());
         let before = filter.before.map(DeliveryId::get);
         let limit = i64::try_from(PAGE_SIZE + 1).unwrap_or(i64::MAX);
         let error_code = format!("{ERROR_CODE_EXPRESSION} =");
@@ -383,9 +383,9 @@ async fn mutate(
         Some(Settlement { action, quarantine }) => {
             let cancel = *action == SettleAction::Cancel;
             let status = if cancel {
-                Status::Cancelled.as_str()
+                Status::Cancelled.into_str()
             } else {
-                Status::Quarantined.as_str()
+                Status::Quarantined.into_str()
             };
             tx.query(
                 &SETTLE,
@@ -393,7 +393,7 @@ async fn mutate(
                     &mutation.ids,
                     &audit.operator_id,
                     &audit.reason,
-                    &action.as_str(),
+                    &action.into_str(),
                     &status,
                     &cancel,
                     quarantine,

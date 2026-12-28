@@ -1,13 +1,10 @@
 mod cache;
 pub mod calendar;
 mod draw;
-mod generation;
 pub mod metrics;
 mod photos;
 mod prerender;
-mod record;
 pub mod schedule;
-mod shared;
 mod variant;
 
 #[cfg(test)]

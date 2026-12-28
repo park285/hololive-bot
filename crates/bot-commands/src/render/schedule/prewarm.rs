@@ -6,7 +6,7 @@ use hololive_store::member::Member;
 use super::{Inner, Schedule, ScheduleError, ScheduleKey};
 use crate::render::PrewarmError;
 use crate::render::draw::{Demand, Priority};
-use crate::render::shared::Kept;
+use crate::render::photos::CachePolicy;
 
 impl Schedule {
     pub async fn prewarm(
@@ -14,7 +14,7 @@ impl Schedule {
         member: &Member,
         schedule: &PublishedSchedule,
     ) -> Result<usize, PrewarmError<ScheduleError>> {
-        let missing = self.inner.missing_variants(member, schedule).await;
+        let missing = self.inner.missing_variants(member, schedule);
         if missing.is_empty() {
             return Ok(0);
         }
@@ -23,37 +23,16 @@ impl Schedule {
 }
 
 impl Inner {
-    async fn missing_variants(
-        &self,
-        member: &Member,
-        schedule: &PublishedSchedule,
-    ) -> Vec<ScheduleKey> {
+    fn missing_variants(&self, member: &Member, schedule: &PublishedSchedule) -> Vec<ScheduleKey> {
         let mut variants = hololive_render_schedule::variants(&member.channel_id);
         if variants.is_empty() {
             variants.push("");
         }
-        let mut missing = Vec::with_capacity(variants.len());
-        for variant in variants {
-            let key = ScheduleKey::new(member, schedule, variant);
-            if !self.is_warm(&key, &member.channel_id).await {
-                missing.push(key);
-            }
-        }
-        missing
-    }
-
-    async fn is_warm(&self, key: &ScheduleKey, channel: &String) -> bool {
-        let (shared_key, hash) = key.shared();
-        let kept = Kept {
-            key,
-            scope: channel,
-            shared_key: &shared_key,
-            hash: &hash,
-            content_version: key.content_version(),
-        };
-        self.shared
-            .is_warm(&self.cache, &self.generations, kept)
-            .await
+        variants
+            .into_iter()
+            .map(|variant| ScheduleKey::new(member, schedule, variant))
+            .filter(|key| !self.cache.is_warm(key))
+            .collect()
     }
 
     async fn prewarm_variants(
@@ -65,7 +44,7 @@ impl Inner {
         let demand = Demand::new(Priority::Prewarm);
         let fetched = Arc::new(self.member_photo(member, &demand).await);
         let photo_missing = !member.photo.is_empty() && !fetched.photos.contains_key(&member.photo);
-        if !fetched.policy.memory || photo_missing {
+        if fetched.policy == CachePolicy::Uncacheable || photo_missing {
             return Ok(0);
         }
         let mut warmed = 0;

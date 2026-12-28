@@ -1,6 +1,4 @@
-use std::fmt;
 use std::path::Path;
-use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime};
 
 use hololive_db::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement};
@@ -90,7 +88,10 @@ fn cookie(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::Display, strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ErrorCode {
     Authentication,
     AuthenticationPending,
@@ -128,26 +129,6 @@ impl ErrorCode {
         Self::Timeout,
     ];
 
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Authentication => "authentication",
-            Self::AuthenticationPending => "authentication_pending",
-            Self::ApiError => "api_error",
-            Self::RateLimited => "rate_limited",
-            Self::Upstream => "upstream",
-            Self::InvalidResponse => "invalid_response",
-            Self::UnexpectedUser => "unexpected_user",
-            Self::InvalidTargets => "invalid_targets",
-            Self::InvalidCookies => "invalid_cookies",
-            Self::ForbiddenEndpoint => "forbidden_endpoint",
-            Self::ForbiddenCredentials => "forbidden_credentials",
-            Self::Redirect => "redirect",
-            Self::ResponseTooLarge => "response_too_large",
-            Self::CollectorFailed => "collector_failed",
-            Self::Timeout => "timeout",
-        }
-    }
-
     const fn state(failure: Option<Self>) -> &'static str {
         match failure {
             None => "connected",
@@ -155,27 +136,6 @@ impl ErrorCode {
             Some(Self::RateLimited) => "rate_limited",
             Some(_) => "error",
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown X spaces error code")]
-pub struct ParseErrorCodeError;
-
-impl FromStr for ErrorCode {
-    type Err = ParseErrorCodeError;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|code| code.as_str() == text)
-            .ok_or(ParseErrorCodeError)
-    }
-}
-
-impl fmt::Display for ErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 
@@ -293,7 +253,7 @@ impl Sessions {
     }
 
     pub async fn reject(&self, revision: i64) -> Result<bool, Error> {
-        self.resolve(&REJECT, revision, ErrorCode::Authentication.as_str())
+        self.resolve(&REJECT, revision, ErrorCode::Authentication.into_str())
             .await
     }
 
@@ -303,7 +263,7 @@ impl Sessions {
         failure: Option<ErrorCode>,
         next_check_at: SystemTime,
     ) -> Result<bool, Error> {
-        let code = failure.map_or("", ErrorCode::as_str);
+        let code = failure.map_or("", |value| value.into_str());
         let succeeded = failure.is_none();
         let params: [&(dyn postgres::ToSql + Sync); 5] = [
             &active_revision,
@@ -325,7 +285,7 @@ impl Sessions {
         lease
             .execute(
                 &CANDIDATE_FAILURE,
-                &[&revision, &code.as_str(), &next_check_at],
+                &[&revision, &code.into_str(), &next_check_at],
             )
             .await?;
         Ok(())

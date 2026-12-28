@@ -21,23 +21,13 @@ const FALLBACK_EXECUTION: Metric<'static> = Metric::counter(
 const FALLBACK_SERVICE: &str = "holodex";
 const FALLBACK_TRIGGER: &str = "on_empty_primary_with_error";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Operation {
     CooldownRead,
     CooldownWrite,
     CircuitRead,
     CircuitWrite,
-}
-
-impl Operation {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::CooldownRead => "cooldown_read",
-            Self::CooldownWrite => "cooldown_write",
-            Self::CircuitRead => "circuit_read",
-            Self::CircuitWrite => "circuit_write",
-        }
-    }
 }
 
 type Failures = Mutex<BTreeMap<Operation, u64>>;
@@ -82,7 +72,7 @@ pub fn record(operation: Operation, error: &dyn std::fmt::Display) {
         .entry(operation)
         .or_default() += 1;
     tracing::warn!(
-        operation = operation.label(),
+        operation = operation.into_str(),
         %error,
         "Holodex shared state unavailable; using process-local state"
     );
@@ -104,7 +94,7 @@ pub fn export(families: &mut Families) {
     for (operation, count) in failures.iter() {
         families.add_count(
             SHARED_STATE_FAILURES,
-            &[("operation", operation.label())],
+            &[("operation", operation.into_str())],
             *count,
         );
     }

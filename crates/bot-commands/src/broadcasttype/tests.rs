@@ -54,20 +54,20 @@ fn parse_rejects_unknown_and_bare_member_korean() {
 #[test]
 fn codes_round_trip_and_labels_match_go() {
     for kind in Type::ALL {
-        assert_eq!(Type::from_code(kind.code()), Some(kind));
-        assert_eq!(kind.code().parse(), Ok(kind));
+        assert_eq!(Type::from_code(kind.into_str()), Some(kind));
+        assert_eq!(kind.into_str().parse(), Ok(kind));
     }
     assert_eq!(Type::from_code("Game"), None);
     assert_eq!(Type::News.label(), "뉴스/공지");
     assert_eq!(Type::Unknown.label(), "미분류");
-    assert_eq!(Type::HorseRacing.code(), "horse_racing");
+    assert_eq!(Type::HorseRacing.into_str(), "horse_racing");
 }
 
 #[test]
 fn json_names_are_the_codes() {
     let parse = |code: &str| serde_json::from_value::<Type>(code.into()).ok();
     for kind in Type::ALL {
-        assert_eq!(parse(kind.code()), Some(kind));
+        assert_eq!(parse(kind.into_str()), Some(kind));
     }
     assert_eq!(parse("unsupported"), None);
 }

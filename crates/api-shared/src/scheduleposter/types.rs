@@ -5,110 +5,90 @@ use super::Error;
 
 const MAX_WEEK_DAYS: i64 = 6;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown {0} value")]
-pub struct ParseLabelError(&'static str);
-
 macro_rules! labeled {
-    ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    ($name:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
+        #[derive(
+            Clone,
+            Copy,
+            Debug,
+            PartialEq,
+            Eq,
+            Hash,
+            strum::Display,
+            strum::EnumString,
+            strum::IntoStaticStr,
+        )]
+        #[strum(serialize_all = "snake_case", const_into_str)]
         pub enum $name {
-            $($variant),+
-        }
-
-        impl $name {
-            pub const fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $label),+
-                }
-            }
-        }
-
-        impl std::str::FromStr for $name {
-            type Err = ParseLabelError;
-
-            fn from_str(value: &str) -> Result<Self, Self::Err> {
-                match value {
-                    $($label => Ok(Self::$variant),)+
-                    _ => Err(ParseLabelError(stringify!($name))),
-                }
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(self.as_str())
-            }
+            $($(#[$attr])* $variant),+
         }
     };
 }
 
 labeled!(ReviewStatus {
-    Pending => "pending_review",
-    Confirmed => "confirmed",
-    Rejected => "rejected",
-    Expired => "expired",
+    #[strum(serialize = "pending_review")]
+    Pending,
+    Confirmed,
+    Rejected,
+    Expired,
 });
 
-labeled!(Reviewer {
-    Auto => "auto",
-    Admin => "admin",
-});
+labeled!(Reviewer { Auto, Admin });
 
 labeled!(ReviewRequestReason {
-    Uncertain => "uncertain",
-    Unjudgeable => "unjudgeable",
-    ImageChanged => "image_changed",
-    PeriodUnread => "period_unread",
-    WeekRejected => "week_rejected",
-    WeekOverlapping => "week_overlapping",
-    Stale => "stale",
-    AutoReviewOff => "auto_review_off",
+    Uncertain,
+    Unjudgeable,
+    ImageChanged,
+    PeriodUnread,
+    WeekRejected,
+    WeekOverlapping,
+    Stale,
+    AutoReviewOff,
 });
 
 labeled!(RowsStatus {
-    Pending => "pending",
-    Succeeded => "succeeded",
-    Failed => "failed",
+    Pending,
+    Succeeded,
+    Failed,
 });
 
 labeled!(RowStatus {
-    Planned => "planned",
-    Tentative => "tentative",
-    Cancelled => "cancelled",
-    Off => "off",
+    Planned,
+    Tentative,
+    Cancelled,
+    Off,
 });
 
 labeled!(PostStatus {
-    Unjudged => "unjudged",
-    NotRelevant => "not_relevant",
-    JudgeFailed => "judge_failed",
-    Relevant => "relevant",
-    Matched => "matched",
-    MatchFailed => "match_failed",
-    Revoked => "revoked",
+    Unjudged,
+    NotRelevant,
+    JudgeFailed,
+    Relevant,
+    Matched,
+    MatchFailed,
+    Revoked,
 });
 
 labeled!(PostKind {
-    Announce => "announce",
-    Change => "change",
-    Cancel => "cancel",
-    Weekly => "weekly",
-    Other => "other",
+    Announce,
+    Change,
+    Cancel,
+    Weekly,
+    Other,
 });
 
 labeled!(ChangeKind {
-    Same => "same",
-    TimeChanged => "time_changed",
-    Confirmed => "confirmed",
-    Tentative => "tentative",
-    Cancelled => "cancelled",
-    Off => "off",
-    Added => "added",
-    Moved => "moved",
-    MovedOut => "moved_out",
-    ContentChanged => "content_changed",
-    Rejected => "rejected",
+    Same,
+    TimeChanged,
+    Confirmed,
+    Tentative,
+    Cancelled,
+    Off,
+    Added,
+    Moved,
+    MovedOut,
+    ContentChanged,
+    Rejected,
 });
 
 impl ChangeKind {
@@ -117,15 +97,9 @@ impl ChangeKind {
     }
 }
 
-labeled!(NoticeKind {
-    Published => "published",
-    Changed => "changed",
-});
+labeled!(NoticeKind { Published, Changed });
 
-labeled!(NoticeStatus {
-    Sent => "sent",
-    Skipped => "skipped",
-});
+labeled!(NoticeStatus { Sent, Skipped });
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settlement {
@@ -177,9 +151,12 @@ impl Settlement {
 }
 
 labeled!(ImageType {
-    Jpeg => "image/jpeg",
-    Png => "image/png",
-    Webp => "image/webp",
+    #[strum(serialize = "image/jpeg")]
+    Jpeg,
+    #[strum(serialize = "image/png")]
+    Png,
+    #[strum(serialize = "image/webp")]
+    Webp,
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

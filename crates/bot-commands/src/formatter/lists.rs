@@ -90,7 +90,7 @@ impl Reply<'_> {
             .iter()
             .map(|kind| {
                 strings
-                    .lookup(messagestrings::NAMESPACE_ALARM_TYPE, kind.label())
+                    .lookup(messagestrings::NAMESPACE_ALARM_TYPE, kind.into_str())
                     .unwrap_or_default()
             })
             .collect::<Vec<_>>()

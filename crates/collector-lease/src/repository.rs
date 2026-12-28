@@ -135,8 +135,8 @@ impl Repository {
             ttl,
             exact,
             provider: contract.provider().as_str(),
-            class: contract.class().as_str(),
-            kind: spec.kind().as_str(),
+            class: contract.class().into_str(),
+            kind: spec.kind().into_str(),
         };
         let row = tx
             .query_one(statement, &request.params())
@@ -548,7 +548,7 @@ pub async fn complete_lease_with_error(
         .map_err(|_| Error::InvalidJob("diagnostic cannot complete a lease with an error"))?;
     let query = Fence::of(fence.proof);
     let code = diagnostic.code().as_str();
-    let class = diagnostic.class().as_str();
+    let class = diagnostic.class().into_str();
     let detail = diagnostic.detail();
     fence
         .tx
@@ -568,7 +568,7 @@ pub async fn defer_lease(
 ) -> Result<(), Error> {
     let diagnostic = input.diagnostic();
     let code = diagnostic.code().as_str();
-    let class = diagnostic.class().as_str();
+    let class = diagnostic.class().into_str();
     let sanitized = sanitize_detail(diagnostic.detail());
     let detail = if sanitized.trim().is_empty() {
         code

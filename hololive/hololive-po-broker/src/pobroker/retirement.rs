@@ -50,7 +50,7 @@ pub(super) fn format_diagnostic_log(
     };
     let entry = WorkerDiagnosticLog {
         event: "po_broker_worker_diagnostic",
-        reason: reason.as_str(),
+        reason: reason.into_str(),
         generation,
         worker_pid: diagnostics.worker_pid,
         exit_code,

@@ -1,5 +1,4 @@
 use std::fmt;
-use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use hololive_db::postgres::{self, FromSql, Lease, Pool, Row};
@@ -47,7 +46,10 @@ const _: () = assert!(
     "the database caps the request generation"
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, strum::EnumString, strum::Display, strum::IntoStaticStr,
+)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Status {
     Pending,
     Leased,
@@ -60,49 +62,8 @@ pub enum Status {
 }
 
 impl Status {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Leased => "leased",
-            Self::Retry => "retry",
-            Self::Sending => "sending",
-            Self::Sent => "sent",
-            Self::Dlq => "dlq",
-            Self::Quarantined => "quarantined",
-            Self::Cancelled => "cancelled",
-        }
-    }
-
     pub const fn is_terminal(self) -> bool {
         matches!(self, Self::Dlq | Self::Quarantined | Self::Cancelled)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown alarm dispatch status")]
-pub struct ParseStatusError;
-
-impl FromStr for Status {
-    type Err = ParseStatusError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        match label {
-            "pending" => Ok(Self::Pending),
-            "leased" => Ok(Self::Leased),
-            "retry" => Ok(Self::Retry),
-            "sending" => Ok(Self::Sending),
-            "sent" => Ok(Self::Sent),
-            "dlq" => Ok(Self::Dlq),
-            "quarantined" => Ok(Self::Quarantined),
-            "cancelled" => Ok(Self::Cancelled),
-            _ => Err(ParseStatusError),
-        }
-    }
-}
-
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.label())
     }
 }
 

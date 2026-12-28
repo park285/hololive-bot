@@ -18,22 +18,13 @@ pub use room::{MAX_ROOM_ID_LENGTH, MAX_ROOM_NAME_LENGTH, RoomNameError, normaliz
 pub const EVENT_GRADE_PATH: &str = "/internal/alarm/event-grade";
 pub const EVENT_GRADE_BODY_LIMIT: u64 = 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 #[serde(rename_all = "lowercase")]
 pub enum GradeRegion {
     Jp,
     Us,
     As,
-}
-
-impl GradeRegion {
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Jp => "jp",
-            Self::Us => "us",
-            Self::As => "as",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

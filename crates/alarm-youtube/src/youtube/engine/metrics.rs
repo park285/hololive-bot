@@ -178,55 +178,28 @@ impl Histogram {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum WakeupResult {
     Consumed,
     Timeout,
     Error,
 }
 
-impl WakeupResult {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Consumed => "consumed",
-            Self::Timeout => "timeout",
-            Self::Error => "error",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Fallback {
     Started,
     PrepareFailed,
     FreezeFailed,
 }
 
-impl Fallback {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Started => "started",
-            Self::PrepareFailed => "prepare_failed",
-            Self::FreezeFailed => "freeze_failed",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Suppression {
     Suppressed,
     CacheError,
     InvalidMarker,
-}
-
-impl Suppression {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Suppressed => "suppressed",
-            Self::CacheError => "cache_error",
-            Self::InvalidMarker => "invalid_marker",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -324,7 +297,7 @@ fn bump(counter: &AtomicU64, n: usize) {
 
 const fn outcome_label(outcome: Result<&ApplyResult, &ApplyError>) -> &'static str {
     match outcome {
-        Ok(result) | Err(ApplyError { result, .. }) => result.outcome.label(),
+        Ok(result) | Err(ApplyError { result, .. }) => result.outcome.into_str(),
     }
 }
 
@@ -384,11 +357,11 @@ impl Metrics {
     }
 
     pub fn suppression(&self, result: Suppression) {
-        self.live_catchup_suppression.add([result.label()], 1);
+        self.live_catchup_suppression.add([result.into_str()], 1);
     }
 
     pub fn fallback(&self, result: Fallback) {
-        self.grouped_send_fallback.add([result.label()], 1);
+        self.grouped_send_fallback.add([result.into_str()], 1);
     }
 
     pub fn outcome_unknown(&self, transport: &'static str) {
@@ -410,7 +383,8 @@ impl Metrics {
             self.rule.add([rule.label(), label], 1);
         }
         if let Some(commit) = result.commit {
-            self.commit_adjudication.add([operation, commit.label()], 1);
+            self.commit_adjudication
+                .add([operation, commit.into_str()], 1);
         }
         if let Err(ApplyError {
             error: StoreError::Atomicity { .. },
@@ -423,7 +397,7 @@ impl Metrics {
 
     pub fn lifecycle_applied(&self, operation: &'static str, rows: usize) {
         self.transition.add(
-            [operation, ApplyOutcome::Applied.label()],
+            [operation, ApplyOutcome::Applied.into_str()],
             count(rows.max(1)),
         );
     }
@@ -436,7 +410,7 @@ impl Metrics {
     pub fn ledger(&self, operation: &'static str, outcome: ApplyOutcome, rows: usize) {
         if rows > 0 {
             self.ledger_operation
-                .add([operation, outcome.label()], count(rows));
+                .add([operation, outcome.into_str()], count(rows));
         }
     }
 
@@ -447,7 +421,7 @@ impl Metrics {
             } else {
                 "resolved"
             };
-            self.logical_group.add([kind.label(), result], 1);
+            self.logical_group.add([kind.into_str(), result], 1);
         }
     }
 
@@ -458,7 +432,7 @@ impl Metrics {
         }
         for (guard, n) in &report.guards {
             self.cleanup_guard
-                .add([guard.label(), "guarded"], count(*n));
+                .add([guard.into_str(), "guarded"], count(*n));
         }
     }
 
@@ -481,7 +455,7 @@ impl Metrics {
     }
 
     pub fn wakeup(&self, result: WakeupResult) {
-        self.wakeup_waits.add([result.label()], 1);
+        self.wakeup_waits.add([result.into_str()], 1);
     }
 
     pub fn expired_pending(&self, expired: i64) {

@@ -208,7 +208,7 @@ async fn persist_conflicts(
             querier,
             observation,
             "youtube_channel_profile",
-            item.field.label(),
+            item.field.into_str(),
             item.existing_value_sha256.as_str(),
             item.attempted_value_sha256.as_str(),
         )

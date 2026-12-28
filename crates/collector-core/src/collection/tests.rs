@@ -8,8 +8,8 @@ use hololive_model::contracts::sourceobservation::{
 use hololive_shared::rfc3339::Timestamp;
 
 use super::{
-    DeferCollectionInput, JobClass, JobKind, JobMembership, ParseJobKindError, RetryBounds,
-    RetrySchedule, TargetSnapshot, partial_failure_class_allowed,
+    DeferCollectionInput, JobClass, JobKind, JobMembership, RetryBounds, RetrySchedule,
+    TargetSnapshot, partial_failure_class_allowed,
 };
 
 mod run;
@@ -149,8 +149,11 @@ fn check_scope(kind: JobKind) {
         valid && !(projection && job.roster_kinds().is_empty()),
         "{kind}"
     );
-    assert_eq!(kind.as_str().parse::<JobKind>(), Ok(kind));
-    assert_eq!(JobKind::lookup(kind.provider(), kind.as_str()), Some(kind));
+    assert_eq!(kind.into_str().parse::<JobKind>(), Ok(kind));
+    assert_eq!(
+        JobKind::lookup(kind.provider(), kind.into_str()),
+        Some(kind)
+    );
 }
 
 #[test]
@@ -163,6 +166,6 @@ fn static_job_table_holds_contract_invariants() {
         JobKind::lookup(Provider::Holodex, "official_schedule"),
         None
     );
-    assert_eq!("missing".parse::<JobKind>(), Err(ParseJobKindError));
+    assert!("missing".parse::<JobKind>().is_err());
     assert_eq!(JobKind::HolodexLive.to_string(), "holodex/holodex_live");
 }

@@ -22,7 +22,8 @@ const APPLY: Statement = Statement::asset(include_str!("queries/upcoming_candida
 const CLEANUP: Statement =
     Statement::asset(include_str!("queries/upcoming_candidates_cleanup.sql"));
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum CandidateOutcome {
     Pending,
     Accepted,
@@ -32,21 +33,6 @@ pub enum CandidateOutcome {
     ScheduleChanged,
     StreamEnded,
     SubscriptionRemoved,
-}
-
-impl CandidateOutcome {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Accepted => "accepted",
-            Self::RejectedCollision => "rejected_collision",
-            Self::RejectedTerminal => "rejected_terminal",
-            Self::Expired => "expired",
-            Self::ScheduleChanged => "schedule_changed",
-            Self::StreamEnded => "stream_ended",
-            Self::SubscriptionRemoved => "subscription_removed",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -267,7 +253,7 @@ async fn apply(
 ) -> Result<(), Error> {
     let terminal_at = (outcome != CandidateOutcome::Pending).then_some(now);
     querier
-        .execute(&APPLY, &[&keys, &outcome.label(), &terminal_at, &now])
+        .execute(&APPLY, &[&keys, &outcome.into_str(), &terminal_at, &now])
         .await?;
     Ok(())
 }

@@ -153,7 +153,7 @@ API·alarm-worker는 `100.100.1.8:16379`에 TLS와 기존 개별 자격으로 �
 
 중앙 `valkey-cache`는 AOF 단계(`aof`)로 운영합니다.
 `appendonly yes`·`appendfsync everysec`·`aof-load-truncated yes`이고 자동 RDB는 없습니다.
-`/data`는 named volume `hololive-bot_valkey-cache-aof`(`o=uid=999,gid=1000`, `idmap`)라 재시작 뒤에도 렌더 앨범 같은 캐시 키가 남습니다.
+`/data`는 named volume `hololive-bot_valkey-cache-aof`(`o=uid=999,gid=1000`, `idmap`)라 재시작 뒤에도 알림 중복 방지 기록 같은 키가 남습니다.
 unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로 선택한 단계, 설정·ACL 해시와 이 볼륨의 driver·소유자 옵션을 확인하므로, podman이 볼륨을 root 소유로 암묵 생성하는 일 없이 기동 전에 멈춥니다.
 단계 기록이 없는 새 호스트에서는 `/etc/stack-secrets/valkey/hololive/aof.{conf,acl}`을 정본에서 배치한 뒤 `stage.py aof hololive`로 한 번만 선택합니다.
 이 선택이 볼륨이 없으면 위 옵션으로 만듭니다.

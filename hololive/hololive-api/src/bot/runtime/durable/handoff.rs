@@ -316,7 +316,7 @@ fn log_handoff_settlement(claim: &ReplyHandoffClaim, outcome: HandoffOutcome) {
         }
         HandoffStatus::RetryablePreDispatch => {
             tracing::warn!(
-                status = outcome.status.as_str(),
+                status = outcome.status.into_str(),
                 reason = outcome.last_error,
                 handoff_ref,
                 attempts,
@@ -325,7 +325,7 @@ fn log_handoff_settlement(claim: &ReplyHandoffClaim, outcome: HandoffOutcome) {
         }
         HandoffStatus::Dead | HandoffStatus::ManualReview => {
             tracing::error!(
-                status = outcome.status.as_str(),
+                status = outcome.status.into_str(),
                 reason = outcome.last_error,
                 handoff_ref,
                 attempts,

@@ -186,7 +186,7 @@ fn sort_decision(decision: &mut Decision) {
         .sort_by(|a, b| a.video_id.cmp(&b.video_id));
     decision
         .applications
-        .sort_by(|a, b| (&a.key, a.outcome.label()).cmp(&(&b.key, b.outcome.label())));
+        .sort_by(|a, b| (&a.key, a.outcome.into_str()).cmp(&(&b.key, b.outcome.into_str())));
 }
 
 pub fn assert_same_decision(

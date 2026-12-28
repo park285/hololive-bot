@@ -32,7 +32,7 @@ impl Context<'_> {
     }
 
     fn log_defer(&self, cause: &CollectError) {
-        self.log("defer", OperationCode::LeaseDeferFailed.as_str(), cause);
+        self.log("defer", OperationCode::LeaseDeferFailed.into_str(), cause);
     }
 }
 
@@ -59,7 +59,7 @@ impl Executor {
         let cause = run_cause(result)
             .unwrap_or_else(|| CollectError::unclassified("collection job run failed"));
         if let Some(supervision) = decision.supervision {
-            context.supervise(supervision.as_str(), &cause);
+            context.supervise(supervision.into_str(), &cause);
             if fatal_evidence(result) {
                 self.observers
                     .fatal

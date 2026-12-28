@@ -59,11 +59,11 @@ pub(super) async fn sync_aggregates(
             &SYNC,
             &[
                 &ids,
-                &OutboxStatus::Pending.label(),
-                &DeliveryStatus::Sending.label(),
-                &OutboxStatus::Failed.label(),
-                &DeliveryStatus::Quarantined.label(),
-                &OutboxStatus::Sent.label(),
+                &OutboxStatus::Pending.into_str(),
+                &DeliveryStatus::Sending.into_str(),
+                &OutboxStatus::Failed.into_str(),
+                &DeliveryStatus::Quarantined.into_str(),
+                &OutboxStatus::Sent.into_str(),
                 &AGGREGATE_FAILED_ERROR,
             ],
         )
@@ -103,7 +103,7 @@ impl Store {
             .query_one(
                 &READY,
                 &[
-                    &DeliveryStatus::Pending.label(),
+                    &DeliveryStatus::Pending.into_str(),
                     &millis(self.config.lock_timeout),
                     &millis(self.config.claim_freshness),
                     &batch_size,

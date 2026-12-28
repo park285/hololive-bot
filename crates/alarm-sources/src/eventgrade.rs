@@ -71,7 +71,7 @@ impl Repository {
             .query_opt(
                 &REGISTER,
                 &[
-                    &request.region.code(),
+                    &request.region.into_str(),
                     &request.room_id,
                     &request.user_id,
                     &request.score,

@@ -3,34 +3,30 @@ mod key;
 mod prewarm;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::Bytes;
 use cache::flight::FlightOptions;
+use cache::generation::Generations;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_render_calendar::{PageKind, Theme};
 use hololive_store::member::CalendarEntry;
 use hololive_store::messagestrings::{self, MessageStrings};
-use hololive_valkey::Valkey;
 use time::Month;
 use tokio::time::Instant;
 
 use super::cache::{ImageCache, Limits};
 use super::draw::{CalendarDraw, Drawing, RenderExecutor};
-use super::generation::Generations;
 use super::metrics::{CacheName, Metrics, Outcome, Path};
 use super::photos::{CachePolicy, Fetched, MAX_FETCHES, Photos};
-use super::shared::SharedCache;
 use super::variant::{IndexFn, VariantPicker, random_index};
 
 use flight::Flights;
 pub use key::CalendarMonth;
-pub(super) use key::{CalendarKey, unique_photo_urls};
 #[cfg(test)]
-pub(super) use key::{RENDER_REVISION, hash_entries};
+pub(super) use key::hash_entries;
+pub(super) use key::{CalendarKey, unique_photo_urls};
 
 pub const CACHE_LIMITS: (usize, usize) = (64, 96 << 20);
-pub const CACHE_TTL: Duration = Duration::from_hours(3 * 24);
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum CalendarError {
@@ -45,7 +41,6 @@ pub enum CalendarError {
 }
 
 pub struct CalendarConfig {
-    pub store: Option<Valkey>,
     pub strings: Option<Arc<MessageStrings>>,
     pub photos: Photos,
     pub metrics: Arc<Metrics>,
@@ -55,7 +50,6 @@ pub(super) struct Inner {
     cache: ImageCache<CalendarKey>,
     generations: Generations<CalendarMonth>,
     flights: Flights,
-    shared: SharedCache,
     variants: VariantPicker<Theme>,
     strings: Option<Arc<MessageStrings>>,
     photos: Photos,
@@ -82,7 +76,6 @@ pub(super) struct Plan {
     entries: Arc<[CalendarEntry]>,
     global_truncated: bool,
     prefetched: Option<Arc<Fetched>>,
-    skip_shared_read: bool,
     path: Path,
 }
 
@@ -138,7 +131,6 @@ impl Calendar {
                 ),
                 generations: Generations::new(),
                 flights: Flights::new(FlightOptions::abort_when_abandoned()),
-                shared: SharedCache::new(config.store, CACHE_TTL, "calendar_image_cache_failed"),
                 variants: VariantPicker::new(index),
                 strings: config.strings,
                 photos: config.photos,
@@ -152,11 +144,6 @@ impl Calendar {
         self.inner.generations.advance_all()
     }
 
-    #[cfg(test)]
-    pub(super) fn cache_size(&self) -> (usize, usize) {
-        self.inner.cache.size()
-    }
-
     pub async fn render(
         &self,
         month: CalendarMonth,
@@ -164,7 +151,7 @@ impl Calendar {
     ) -> Result<Vec<Bytes>, CalendarError> {
         let scope = valid(month)?;
         let plans = plan_pages(entries, |kind| {
-            let label = format!("{:04}-{:02}:{}", month.year, month.month, kind.as_str());
+            let label = format!("{:04}-{:02}:{}", month.year, month.month, kind.into_str());
             self.inner
                 .variants
                 .pick(&label, &Theme::POOL)
@@ -202,7 +189,6 @@ pub(super) fn plan_pages(
         entries: entries.into(),
         global_truncated,
         prefetched: None,
-        skip_shared_read: false,
         path: Path::Request,
     };
     if entries.is_empty() {

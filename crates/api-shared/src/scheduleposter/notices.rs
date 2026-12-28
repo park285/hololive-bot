@@ -18,7 +18,7 @@ pub(super) async fn insert_notice(
         NoticeKind::Published => "insert published notice",
         NoticeKind::Changed => "insert changed notice",
     };
-    tx.execute(&INSERT_NOTICE, &[&kind.as_str(), &poster_id, &post_id])
+    tx.execute(&INSERT_NOTICE, &[&kind.into_str(), &poster_id, &post_id])
         .await
         .map_err(db(action))?;
     Ok(())
@@ -127,7 +127,7 @@ impl Store {
                 &SETTLE_NOTICE,
                 &[
                     &notice.id,
-                    &status.as_str(),
+                    &status.into_str(),
                     &sent_rooms,
                     &notice.channel_id,
                     &notice.poster_id,

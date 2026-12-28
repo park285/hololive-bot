@@ -709,7 +709,7 @@ fn log_post_failure(
     tracing::warn!(
         post_id = case.post.id,
         poster_id = case.schedule.poster_id,
-        status = status.as_str(),
+        status = status.into_str(),
         reason,
         error = %render(error),
         "Schedule poster post failed"

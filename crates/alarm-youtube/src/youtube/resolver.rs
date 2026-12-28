@@ -44,7 +44,8 @@ fn owner_order(left: &DeliverySnapshot, right: &DeliverySnapshot) -> std::cmp::O
     (left.created_at, left.id).cmp(&(right.created_at, right.id))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum ResolutionKind {
     Active,
     Fulfilled,
@@ -53,20 +54,6 @@ pub enum ResolutionKind {
     OwnerPendingElsewhere,
     Failed,
     InvariantBreach,
-}
-
-impl ResolutionKind {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Active => "active",
-            Self::Fulfilled => "fulfilled",
-            Self::Unresolved => "unresolved",
-            Self::InFlight => "in_flight",
-            Self::OwnerPendingElsewhere => "owner_pending_elsewhere",
-            Self::Failed => "failed",
-            Self::InvariantBreach => "invariant_breach",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -263,7 +263,7 @@ async fn handoff_settlements_shape_the_row() {
         let fixture = fixture::open().await;
         let outbox = fixture.outbox();
         let reply = entry(
-            &format!("message:handoff-{}", status.as_str()),
+            &format!("message:handoff-{}", status.into_str()),
             0,
             r#"{"kind":"text","message":"stored"}"#,
         );
@@ -271,7 +271,7 @@ async fn handoff_settlements_shape_the_row() {
             &fixture,
             &outbox,
             &reply,
-            &format!("iris-{}", status.as_str()),
+            &format!("iris-{}", status.into_str()),
         )
         .await;
         let claim = claim_one_due(&fixture, &outbox).await;
@@ -291,7 +291,7 @@ async fn handoff_settlements_shape_the_row() {
         assert_eq!(
             row,
             (
-                status.as_str().to_owned(),
+                status.into_str().to_owned(),
                 last_error.to_owned(),
                 keeps_payload,
                 true

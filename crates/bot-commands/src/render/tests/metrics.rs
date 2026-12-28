@@ -6,7 +6,7 @@ use hololive_shared::metrics::Families;
 use super::support::image;
 use crate::render::cache::{ImageCache, Limits};
 use crate::render::metrics::{
-    CacheName, DURATION_BUCKETS, Lookup, Metrics, Mode, Outcome, Path, PrerenderKind, Tier,
+    CacheName, DURATION_BUCKETS, Lookup, Metrics, Mode, Outcome, Path, PrerenderKind,
 };
 
 fn rendered(metrics: &Metrics) -> String {
@@ -23,12 +23,7 @@ fn untouched_metrics_export_nothing() {
 #[test]
 fn exported_names_help_and_labels_match_go() {
     let metrics = Metrics::default();
-    metrics.lookup((
-        CacheName::Schedule,
-        Tier::Shared,
-        Path::Prewarm,
-        Lookup::Miss,
-    ));
+    metrics.lookup((CacheName::Schedule, Path::Prewarm, Lookup::Miss));
     metrics.stale_skip(CacheName::Schedule);
     metrics.duration(
         (CacheName::Calendar, Path::Request, Outcome::Coalesced),
@@ -37,9 +32,9 @@ fn exported_names_help_and_labels_match_go() {
     metrics.dirty_item(PrerenderKind::Schedule, Mode::Dirty);
     let text = rendered(&metrics);
     for line in [
-        "# HELP bot_render_cache_requests_total Total bot card render cache lookups by cache, tier, path, and result.",
+        "# HELP bot_render_cache_requests_total Total bot card render cache lookups by cache, path, and result.",
         "# TYPE bot_render_cache_requests_total counter",
-        r#"bot_render_cache_requests_total{cache="schedule",path="prewarm",result="miss",tier="shared"} 1"#,
+        r#"bot_render_cache_requests_total{cache="schedule",path="prewarm",result="miss"} 1"#,
         "# HELP bot_render_cache_stale_skips_total Total stale render writes skipped due to generation mismatch.",
         r#"bot_render_cache_stale_skips_total{cache="schedule"} 1"#,
         "# HELP bot_render_duration_seconds Bot card render operation duration in seconds.",

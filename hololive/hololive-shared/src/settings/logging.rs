@@ -12,7 +12,8 @@ const POLICY: ::logging::Policy = ::logging::Policy {
     dotted_groups: true,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum LogLevel {
     Debug,
     #[default]
@@ -22,15 +23,6 @@ pub enum LogLevel {
 }
 
 impl LogLevel {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Info => "info",
-            Self::Warn => "warn",
-            Self::Error => "error",
-        }
-    }
-
     const fn level(self) -> ::logging::LogLevel {
         match self {
             Self::Debug => ::logging::LogLevel::Debug,

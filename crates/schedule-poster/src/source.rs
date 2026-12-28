@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
+use bytes::Bytes;
 use hololive_api_shared::netguard::{self, Client, Options, Policy, Redirects};
 use hololive_api_shared::scheduleposter::{self as store, Image, sniff_image};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
@@ -18,8 +19,8 @@ pub const IMAGE_HOST: &str = "pbs.twimg.com";
 pub const COMMUNITY_HOST: &str = "yt3.ggpht.com";
 pub const THUMBNAIL_HOST: &str = "i.ytimg.com";
 const ALLOWED_HOSTS: [&str; 4] = [FXTWITTER_HOST, IMAGE_HOST, COMMUNITY_HOST, THUMBNAIL_HOST];
-const MAX_PAGE_BYTES: usize = 2 << 20;
-const MAX_SOURCE_BYTES: usize = 8 << 20;
+const MAX_PAGE_BYTES: u64 = 2 << 20;
+const MAX_SOURCE_BYTES: u64 = 8 << 20;
 const MAX_REDIRECTS: usize = 2;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -69,7 +70,8 @@ impl SourceError {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Route {
     Statuses,
     Media,
@@ -77,13 +79,6 @@ pub enum Route {
 
 impl Route {
     pub(super) const ALL: [Self; 2] = [Self::Statuses, Self::Media];
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Statuses => "statuses",
-            Self::Media => "media",
-        }
-    }
 
     const fn endpoint(self) -> (&'static str, &'static str) {
         match self {
@@ -268,8 +263,8 @@ impl Sources {
         }
     }
 
-    async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, SourceError> {
-        let mut response = self
+    async fn get(&self, url: &str, limit: u64) -> Result<Bytes, SourceError> {
+        let response = self
             .http
             .get(&self.target(url))
             .map_err(SourceError::Guard)?
@@ -280,14 +275,12 @@ impl Sources {
         if response.status() != reqwest::StatusCode::OK {
             return Err(SourceError::status(&response));
         }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(SourceError::Read)? {
-            if body.len().saturating_add(chunk.len()) > limit {
-                return Err(SourceError::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(body)
+        httputil::read_limited(reqwest::Body::from(response), limit)
+            .await
+            .map_err(|error| match error {
+                httputil::ReadError::TooLarge { .. } => SourceError::TooLarge,
+                httputil::ReadError::Body(error) => SourceError::Read(error),
+            })
     }
 
     pub(super) async fn timeline(
@@ -315,7 +308,7 @@ impl Sources {
             _ => return Err(SourceError::ImageHost),
         }
         let body = self.get(raw_url, MAX_SOURCE_BYTES).await?;
-        sniff_image(body).map_err(SourceError::Image)
+        sniff_image(body.into()).map_err(SourceError::Image)
     }
 }
 

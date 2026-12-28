@@ -167,7 +167,7 @@ pub async fn consume(
 ) -> Result<Consumed, ConsumeError> {
     let mut lease = pool.acquire_until(Instant::now() + DEADLINE).await?;
     let tx = lease.transaction().await?;
-    let code = region.code();
+    let code = region.into_str();
     let offset = tx.query_one(&LOCK_OFFSET, &[&code]).await?;
     let applied: i64 = offset.try_get(0).map_err(postgres::Error::Db)?;
     let published: i64 = offset.try_get(1).map_err(postgres::Error::Db)?;
@@ -288,13 +288,13 @@ async fn apply(
             let body = CatalogObservation::decode(payload)
                 .map_err(|error| ApplyError::Malformed(contract::KIND_CATALOG, error))?;
             observation::check_catalog(&body)?;
-            store_catalog(tx, region.code(), observation.observed, &body).await
+            store_catalog(tx, region.into_str(), observation.observed, &body).await
         }
         contract::KIND_CUTOFF => {
             let body = CutoffObservation::decode(payload)
                 .map_err(|error| ApplyError::Malformed(contract::KIND_CUTOFF, error))?;
             let border = observation::border(body, observation.started, observation.observed)?;
-            store_border(tx, region.code(), &border).await
+            store_border(tx, region.into_str(), &border).await
         }
         _ => Err(Rejected("unknown observation kind").into()),
     }

@@ -77,7 +77,7 @@ impl PageEnd {
         match self {
             Self::Completed => None,
             Self::MaxPages | Self::CursorLoop => {
-                Some(Arc::new(SourceError::Incomplete(self.result().label())))
+                Some(Arc::new(SourceError::Incomplete(self.result().into_str())))
             }
             Self::SourceError(error) => Some(error),
         }
@@ -295,13 +295,13 @@ fn log_start(shared: &Shared) {
         poll_interval = ?config.poll_interval(),
         auto_review = shared.judge.is_some(),
         rows_extract_model = rows.extract.model,
-        rows_extract_thinking_level = rows.extract.thinking_level.as_str(),
+        rows_extract_thinking_level = rows.extract.thinking_level.into_str(),
         rows_translate_model = rows.translate.model,
-        rows_translate_thinking_level = rows.translate.thinking_level.as_str(),
+        rows_translate_thinking_level = rows.translate.thinking_level.into_str(),
         change_detection = shared.detects_changes(),
         change_poll_interval = ?config.change_poll_interval(),
         rows_match_model = rows.matching.model,
-        rows_match_thinking_level = rows.matching.thinking_level.as_str(),
+        rows_match_thinking_level = rows.matching.thinking_level.into_str(),
         schedule_info_min = rows.decide.schedule_info_min,
         "Starting schedule poster service"
     );

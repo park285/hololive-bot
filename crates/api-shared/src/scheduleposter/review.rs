@@ -85,7 +85,7 @@ impl Store {
         let channels: Vec<&str> = candidates.iter().map(|c| c.channel_id.as_str()).collect();
         let videos: Vec<&str> = candidates.iter().map(|c| c.video_id.as_str()).collect();
         let data: Vec<&[u8]> = candidates.iter().map(|c| c.image.data.as_slice()).collect();
-        let mimes: Vec<&str> = candidates.iter().map(|c| c.image.mime.as_str()).collect();
+        let mimes: Vec<&str> = candidates.iter().map(|c| c.image.mime.into_str()).collect();
         let posted = candidates.iter().map(|c| c.posted_at).collect::<Vec<_>>();
         self.lease()
             .await?
@@ -108,7 +108,7 @@ impl Store {
                     &upload.channel_id,
                     &upload.post_url,
                     &upload.image.data,
-                    &upload.image.mime.as_str(),
+                    &upload.image.mime.into_str(),
                 ],
             )
             .await
@@ -149,7 +149,7 @@ impl Store {
         let affected = self
             .lease()
             .await?
-            .execute(&REQUEST_REVIEW, &[&id, &reason.as_str()])
+            .execute(&REQUEST_REVIEW, &[&id, &reason.into_str()])
             .await
             .map_err(db("request schedule poster review"))?;
         Ok(affected == 1)
@@ -162,7 +162,10 @@ impl Store {
     ) -> Result<u64, Error> {
         self.lease()
             .await?
-            .execute(&HAND_OVER_UNREVIEWED, &[&created_before, &reason.as_str()])
+            .execute(
+                &HAND_OVER_UNREVIEWED,
+                &[&created_before, &reason.into_str()],
+            )
             .await
             .map_err(db("hand over unreviewed schedule posters"))
     }
@@ -214,7 +217,7 @@ impl Store {
         let rows = self
             .lease()
             .await?
-            .query(&LIST, &[&status.as_str(), &list_limit(limit)])
+            .query(&LIST, &[&status.into_str(), &list_limit(limit)])
             .await
             .map_err(db("list schedule posters"))?;
         rows.iter().map(poster).collect()
@@ -245,7 +248,7 @@ impl Store {
         let tx = begin(&mut lease, TxOptions::default()).await?;
         let result = async {
             lock_channel(&tx, id).await?;
-            let reviewer = Reviewer::Admin.as_str();
+            let reviewer = Reviewer::Admin.into_str();
             change_week(&tx, &CONFIRM, id, expected_revision, week, &[&reviewer]).await
         }
         .await;
@@ -344,7 +347,7 @@ async fn auto_confirm(
     if overlapping {
         return Ok(AutoConfirm::Overlapping);
     }
-    let reviewer = Reviewer::Auto.as_str();
+    let reviewer = Reviewer::Auto.into_str();
     let revision = change_week(tx, &CONFIRM, id, expected_revision, week, &[&reviewer]).await?;
     Ok(AutoConfirm::Confirmed { revision })
 }
@@ -408,7 +411,7 @@ async fn reject(
     expected_revision: i64,
     reviewer: Reviewer,
 ) -> Result<i64, Error> {
-    let reviewer = reviewer.as_str();
+    let reviewer = reviewer.into_str();
     let revision = mutate(
         tx,
         "update schedule poster",

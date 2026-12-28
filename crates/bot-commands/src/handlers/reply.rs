@@ -185,7 +185,7 @@ pub async fn send_error<R: ReplySink>(
     if message.is_empty() {
         return Err(SendError::Failed(format!(
             "send error message: message_strings error/{} has no text",
-            key.as_str()
+            key.into_str()
         )));
     }
     reply.send_message(room, message).await

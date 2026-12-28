@@ -47,7 +47,7 @@ impl Decision {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Reconciled(outcome) => outcome.label(),
+            Self::Reconciled(outcome) => outcome.into_str(),
             Self::StaleSkipped => "STALE_SKIPPED",
             Self::Canonicalized => "CANONICALIZED",
             Self::NotNewerRetained => "NOT_NEWER_RETAINED",

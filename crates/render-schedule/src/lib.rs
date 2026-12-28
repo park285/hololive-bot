@@ -52,24 +52,13 @@ mod tests;
 pub const MAX_ITEMS: usize = 100;
 pub const MAX_PAGE_BYTES: usize = 20 << 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Status {
     Planned,
     Tentative,
     Cancelled,
     Off,
-}
-
-impl Status {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Planned => "planned",
-            Self::Tentative => "tentative",
-            Self::Cancelled => "cancelled",
-            Self::Off => "off",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

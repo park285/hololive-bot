@@ -17,7 +17,7 @@ use crate::collection::{
 fn lease(job: JobKind, generation: i64) -> LeaseProof {
     LeaseProof {
         job_key: "job-1".to_owned(),
-        collection_job_kind: job.as_str().to_owned(),
+        collection_job_kind: job.into_str().to_owned(),
         owner_instance: "collector-a".to_owned(),
         fence_epoch: 3,
         projection_generation: generation,
@@ -370,7 +370,7 @@ fn partial_results_keep_sorted_failed_kinds_and_cause() {
     assert_eq!(partial.cause().class(), FailureClass::Transient);
     let complete = CollectResult::complete(output());
     assert_eq!(
-        (complete.kind().as_str(), complete.output().len()),
+        (complete.kind().into_str(), complete.output().len()),
         ("COMPLETE", 1)
     );
 }

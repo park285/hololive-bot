@@ -51,7 +51,7 @@ pub(super) fn translation_lines(rows: &[Row], prior: &[Change], changes: &[Chang
 
 pub(super) fn slot_line(slot: &Slot) -> ExtractedRow {
     let mut row = ExtractedRow {
-        status: slot.row.status.as_str().to_owned(),
+        status: slot.row.status.into_str().to_owned(),
         text: slot.row.source_text.clone(),
         badges: slot.row.badges.clone(),
         ..ExtractedRow::default()

@@ -8,7 +8,7 @@ use super::{Calendar, CalendarError, CalendarKey, CalendarMonth, Inner, Plan, pl
 use crate::render::PrewarmError;
 use crate::render::draw::{Demand, Priority};
 use crate::render::metrics::Path;
-use crate::render::shared::Kept;
+use crate::render::photos::CachePolicy;
 
 struct Missing {
     key: CalendarKey,
@@ -22,7 +22,7 @@ impl Calendar {
         entries: &[CalendarEntry],
     ) -> Result<usize, PrewarmError<CalendarError>> {
         let scope = valid(month).map_err(|source| PrewarmError { warmed: 0, source })?;
-        let groups = self.inner.collect_missing(scope, entries).await;
+        let groups = self.inner.collect_missing(scope, entries);
         let mut warmed = 0;
         for items in groups {
             warmed += self
@@ -39,8 +39,8 @@ impl Calendar {
 }
 
 impl Inner {
-    async fn collect_missing(
-        self: &Arc<Self>,
+    fn collect_missing(
+        &self,
         scope: CalendarMonth,
         entries: &[CalendarEntry],
     ) -> Vec<Vec<Missing>> {
@@ -51,7 +51,7 @@ impl Inner {
             .flat_map(|theme| plan_pages(entries, |_| theme));
         for plan in plans {
             let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
-            if self.is_warm(&key).await {
+            if self.cache.is_warm(&key) {
                 continue;
             }
             if !order.contains(&plan.kind) {
@@ -63,19 +63,6 @@ impl Inner {
             .into_iter()
             .map(|kind| missing.extract_if(.., |m| m.plan.kind == kind).collect())
             .collect()
-    }
-
-    async fn is_warm(&self, key: &CalendarKey) -> bool {
-        let kept = Kept {
-            key,
-            scope: &key.scope,
-            shared_key: &key.album_key(),
-            hash: &key.record_hash(),
-            content_version: 0,
-        };
-        self.shared
-            .is_warm(&self.cache, &self.generations, kept)
-            .await
     }
 
     async fn prewarm_kind(
@@ -95,16 +82,12 @@ impl Inner {
             &self.metrics,
         );
         let fetched = Arc::new(loader.fetch(&urls, truncated).await);
-        if !fetched.policy.disk || !fetched.policy.memory {
+        if fetched.policy != CachePolicy::Complete {
             return Ok(0);
         }
         let mut warmed = 0;
         for Missing { key, mut plan } in items {
-            if self.cache.has_durable(&key) {
-                continue;
-            }
             plan.prefetched = Some(Arc::clone(&fetched));
-            plan.skip_shared_read = true;
             plan.path = Path::Prewarm;
             let (done, shared) = self
                 .coalesced(key, plan, Instant::now())

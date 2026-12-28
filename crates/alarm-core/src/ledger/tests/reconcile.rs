@@ -111,7 +111,7 @@ async fn a_completed_handoff_settles_the_send_unit_once() {
     let kv = Arc::new(MemoryKv::default());
     assert_eq!(reconcile(&fixture, "handoff_completed", &kv).await, 1);
     assert_eq!(reconcile(&fixture, "handoff_completed", &kv).await, 0);
-    assert_eq!(fixture.status(id).await, Status::Sent.label());
+    assert_eq!(fixture.status(id).await, Status::Sent.into_str());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -127,7 +127,7 @@ async fn a_failed_handoff_with_budget_reissues_after_the_attempt_backoff() {
             .await;
         let kv = Arc::new(MemoryKv::default());
         assert_eq!(reconcile(&fixture, "failed", &kv).await, 1);
-        assert_eq!(fixture.status(id).await, Status::Retry.label());
+        assert_eq!(fixture.status(id).await, Status::Retry.into_str());
         let retry = fixture.rows(RETRY_IN, &[&id, &seconds]).await;
         assert!(retry[0].get::<_, bool>(0), "attempt {attempt}");
     }
@@ -141,7 +141,7 @@ async fn a_failed_handoff_without_budget_dead_letters_and_releases_claim_keys() 
     let kv = Arc::new(MemoryKv::default());
     claimed_keys(&kv).await;
     assert_eq!(reconcile(&fixture, "failed", &kv).await, 1);
-    assert_eq!(fixture.status(id).await, Status::Dlq.label());
+    assert_eq!(fixture.status(id).await, Status::Dlq.into_str());
     assert_eq!(kv.value(CLAIM_KEY), None);
     assert_eq!(kv.value(OTHER_KEY).as_deref(), Some("1"));
 }
@@ -171,7 +171,7 @@ async fn an_unreleased_claim_key_is_reported_without_a_recheck() {
         "{error}"
     );
     assert_eq!(error.disposition(), Disposition::Failed);
-    assert_eq!(fixture.status(id).await, Status::Dlq.label());
+    assert_eq!(fixture.status(id).await, Status::Dlq.into_str());
     kv.fail(false);
     assert_eq!(kv.value(CLAIM_KEY).as_deref(), Some("1"));
 }

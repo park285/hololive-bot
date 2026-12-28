@@ -325,7 +325,7 @@ pub(super) fn match_changes(
             invitation.starts_at.hour(),
             invitation.starts_at.minute()
         )),
-        status: RowStatus::Planned.as_str().to_owned(),
+        status: RowStatus::Planned.into_str().to_owned(),
         text: invitation.text.clone(),
         evidence: time,
         ..MatchItem::default()

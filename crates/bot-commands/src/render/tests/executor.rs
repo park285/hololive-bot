@@ -7,7 +7,7 @@ use tokio::time::timeout;
 use super::schedule::{classic, req, until};
 use super::support::{
     FakeCalendar, FakeSchedule, PhotoServer, Reply, Rig, always, birthday, card_schedule,
-    extracted_page, photos, schedule_member, unique_year,
+    extracted_page, photos, schedule_member,
 };
 use crate::render::calendar::CalendarMonth;
 use crate::render::draw::{Priority, RenderExecutor};
@@ -48,7 +48,7 @@ async fn calendar_and_schedule_share_priority_and_promote_one_in_flight_drawing(
     let calendar = rig.calendar(Arc::new(FakeCalendar::default()));
     let high = tokio::spawn(async move {
         let month = CalendarMonth {
-            year: unique_year(),
+            year: 2026,
             month: 6,
         };
         let entries = birthday("달력", String::new());

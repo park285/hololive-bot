@@ -1,4 +1,3 @@
-use std::str::FromStr;
 use std::time::Duration;
 
 use hololive_db::postgres::{Json, Querier, Row, Statement, ToSql};
@@ -16,36 +15,12 @@ const BEGIN: Statement = Statement::asset(include_str!("queries/send_request_beg
 const REISSUE: Statement = Statement::asset(include_str!("queries/send_request_reissue.sql"));
 const MARK_SENT: Statement = Statement::asset(include_str!("queries/mark_sent.sql"));
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "lowercase")]
 pub enum Route {
     Text,
     RichText,
     KakaoCard,
-}
-
-impl Route {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::RichText => "richtext",
-            Self::KakaoCard => "kakaocard",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown send request route")]
-pub struct ParseRouteError;
-
-impl FromStr for Route {
-    type Err = ParseRouteError;
-
-    fn from_str(label: &str) -> Result<Self, Self::Err> {
-        [Self::Text, Self::RichText, Self::KakaoCard]
-            .into_iter()
-            .find(|route| route.label() == label)
-            .ok_or(ParseRouteError)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,7 +125,7 @@ async fn pin(querier: &impl Querier, unit: &Unit, request: &SendRequest) -> Resu
             &[
                 &unit.id,
                 &request.body,
-                &request.route.label(),
+                &request.route.into_str(),
                 &request.body_hash,
                 &request.delivery_ids,
                 &request.base_client_request_id,

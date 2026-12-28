@@ -184,7 +184,7 @@ pub(super) fn claim_fence(
         if let Some(row) = loaded.get(&claim.id) {
             observed.push(Observation {
                 id: row.id,
-                status: row.status.label().to_owned(),
+                status: row.status.into_str().to_owned(),
                 status_matches: row.status == DeliveryStatus::Pending,
                 owner_matches: row.locked_by == claim.locked_by,
                 version_matches: row.row_version == claim.row_version,
@@ -235,7 +235,7 @@ impl Store {
         for request in requested {
             for candidate in &request.candidates {
                 rooms.push(request.key.room_id.as_str());
-                kinds.push(request.key.kind.label());
+                kinds.push(request.key.kind.into_str());
                 candidates.push(candidate.as_str());
             }
         }

@@ -12,7 +12,8 @@ const STORED_ZONE: UtcOffset = match UtcOffset::from_hms(9, 0, 0) {
 };
 const MAX_ERROR_CODE: usize = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum Status {
     Pending,
     Retry,
@@ -22,45 +23,6 @@ pub enum Status {
     Dlq,
     Quarantined,
     Cancelled,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown dispatch status")]
-pub struct ParseStatusError;
-
-impl Status {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Retry => "retry",
-            Self::Leased => "leased",
-            Self::Sending => "sending",
-            Self::Sent => "sent",
-            Self::Dlq => "dlq",
-            Self::Quarantined => "quarantined",
-            Self::Cancelled => "cancelled",
-        }
-    }
-}
-
-impl std::str::FromStr for Status {
-    type Err = ParseStatusError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        [
-            Self::Pending,
-            Self::Retry,
-            Self::Leased,
-            Self::Sending,
-            Self::Sent,
-            Self::Dlq,
-            Self::Quarantined,
-            Self::Cancelled,
-        ]
-        .into_iter()
-        .find(|status| status.as_str() == value)
-        .ok_or(ParseStatusError)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,7 +78,7 @@ pub struct Delivery {
 
 impl Delivery {
     fn is(&self, status: Status) -> bool {
-        self.status == status.as_str()
+        self.status == status.into_str()
     }
 
     fn terminal_failure(&self) -> bool {
@@ -307,19 +269,11 @@ pub struct Replay {
     pub targets: Vec<Target>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
 pub enum SettleAction {
     Cancel,
     Quarantine,
-}
-
-impl SettleAction {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cancel => "cancel",
-            Self::Quarantine => "quarantine",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
