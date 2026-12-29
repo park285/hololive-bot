@@ -190,7 +190,6 @@ struct Vectors<'a> {
     next_versions: Vec<i64>,
     next_attempts: Vec<i32>,
     due_delays: Vec<Option<i64>>,
-    due_floors: Vec<Option<SystemTime>>,
     locks_from_clock: Vec<bool>,
     next_owners: Vec<Option<&'a str>>,
     sents_from_clock: Vec<bool>,
@@ -201,9 +200,9 @@ struct Vectors<'a> {
 impl<'a> Vectors<'a> {
     fn push(&mut self, transition: &'a Transition) {
         let (before, after) = (&transition.before, &transition.after);
-        let (delay, floor) = match transition.due {
-            Due::Keep => (None, None),
-            Due::Delay { delay, floor } => (Some(millis(delay)), floor),
+        let delay = match transition.due {
+            Due::Keep => None,
+            Due::After(delay) => Some(millis(delay)),
         };
         self.ids.push(before.id);
         self.expected_statuses.push(before.status.into_str());
@@ -213,7 +212,6 @@ impl<'a> Vectors<'a> {
         self.next_versions.push(after.row_version);
         self.next_attempts.push(after.attempt_count);
         self.due_delays.push(delay);
-        self.due_floors.push(floor);
         self.locks_from_clock.push(transition.lock_from_clock);
         self.next_owners.push(after.locked_by.as_deref());
         self.sents_from_clock.push(transition.sent_from_clock);
@@ -270,7 +268,6 @@ pub(super) async fn apply_rows(
                 &v.next_versions,
                 &v.next_attempts,
                 &v.due_delays,
-                &v.due_floors,
                 &v.locks_from_clock,
                 &v.next_owners,
                 &v.sents_from_clock,

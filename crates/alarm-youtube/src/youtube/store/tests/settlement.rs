@@ -40,7 +40,7 @@ async fn a_blocked_completion_ends_within_its_budget_and_stays_sending() {
     let fx = Fixture::new().await;
     let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
     let admitted = admission(&frozen);
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let sending = fx.state(owner).await;
 
     let miss = while_locked(
@@ -64,7 +64,7 @@ async fn a_blocked_completion_ends_within_its_budget_and_stays_sending() {
 async fn a_blocked_started_failure_ends_within_its_budget_and_stays_sending() {
     let fx = Fixture::new().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let sending = fx.state(owner).await;
 
     let miss = while_locked(
@@ -88,16 +88,13 @@ async fn a_blocked_started_failure_ends_within_its_budget_and_stays_sending() {
 async fn a_blocked_prepared_failure_ends_within_its_budget_and_keeps_the_claim() {
     let fx = Fixture::new().await;
     let delivery = fx.pending("video-0001").await;
-    let (active, outboxes) = fx.prepared().await;
+    let active = fx.prepared().await;
     let claimed = fx.state(delivery).await;
 
     let miss = while_locked(
         &fx,
         delivery,
-        Box::pin(
-            fx.store
-                .apply_prepared_failure(&active, &outboxes, REJECTED),
-        ),
+        Box::pin(fx.store.apply_prepared_failure(&active, REJECTED)),
     )
     .await
     .expect_err("blocked failure");
@@ -105,7 +102,7 @@ async fn a_blocked_prepared_failure_ends_within_its_budget_and_keeps_the_claim()
     assert_eq!(miss.result.outcome, ApplyOutcome::Indeterminate, "{miss}");
     assert_eq!(fx.state(delivery).await, claimed);
     fx.store
-        .apply_prepared_failure(&active, &outboxes, REJECTED)
+        .apply_prepared_failure(&active, REJECTED)
         .await
         .expect("the fence still admits the failure");
 }
@@ -114,7 +111,7 @@ async fn a_blocked_prepared_failure_ends_within_its_budget_and_keeps_the_claim()
 async fn a_blocked_reissue_ends_within_its_budget_and_keeps_the_generation() {
     let fx = Fixture::new().await;
     let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let sending = fx.state(owner).await;
 
     let miss = while_locked(
@@ -133,7 +130,7 @@ async fn a_blocked_reissue_ends_within_its_budget_and_keeps_the_generation() {
     assert_eq!(fx.state(owner).await, sending);
     let stored = fx
         .store
-        .load_frozen_requests(&operation.owner_ids())
+        .load_frozen_requests(&operation.delivery_ids())
         .await
         .expect("frozen requests");
     assert_eq!(stored, [frozen]);
@@ -226,7 +223,7 @@ async fn a_completion_that_cannot_be_read_back_is_not_reported_as_mixed() {
 async fn a_quarantine_that_cannot_be_read_back_is_not_reported_as_mixed() {
     let (fx, pool) = Fixture::reserving_one_connection().await;
     let (operation, _) = started(&fx, "video-0001", "base-request-1").await;
-    let keys = [operation.groups()[0].key.clone()];
+    let keys = [operation.deliveries()[0].key.clone()];
 
     let breach = fx
         .store
@@ -256,7 +253,7 @@ async fn an_interrupted_completion_is_read_back_and_retried_on_the_reserved_conn
     let (fx, pool) = Fixture::reserving_one_connection().await;
     let (operation, frozen) = started(&fx, "video-0001", "base-request-1").await;
     let admitted = admission(&frozen);
-    let owner = operation.groups()[0].owner.id;
+    let owner = operation.deliveries()[0].row.id;
     let held = pool.acquire().await.expect("ordinary capacity");
     let mut lease = fx.admin().acquire().await.expect("blocker");
     let blocker = lease.transaction().await.expect("blocker transaction");

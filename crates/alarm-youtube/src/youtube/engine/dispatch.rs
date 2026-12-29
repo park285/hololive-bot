@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fmt;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
@@ -23,11 +22,9 @@ use crate::youtube::store::{
 
 macro_rules! rows_event {
     ($level:ident, $meta:expr, $rows:expr; $($event:tt)+) => {{
-        use $crate::youtube::engine::dispatch::{FollowerIds, OwnerIds};
         let rows = &$rows;
         tracing::$level!(
-            delivery_ids = ?OwnerIds(rows),
-            follower_delivery_ids = rows.operation.map(FollowerIds).map(tracing::field::debug),
+            delivery_ids = ?rows.claimed.ids(),
             request_base_id = rows.request.map(|request| request.base_id.as_str()),
             generation = rows.request.map(|request| request.generation),
             room_id = identifier_token(&$meta.room_id),
@@ -92,31 +89,7 @@ struct Started {
 
 struct Rows<'a> {
     claimed: &'a Claimed,
-    operation: Option<&'a StartedOperation>,
     request: Option<&'a FrozenRequest>,
-}
-
-struct OwnerIds<'a>(&'a Rows<'a>);
-
-impl fmt::Debug for OwnerIds<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut ids = f.debug_list();
-        if let Some(operation) = self.0.operation {
-            ids.entries(operation.groups().iter().map(|group| group.owner.id));
-        } else {
-            ids.entries(self.0.claimed.rows.iter().map(|row| row.id));
-        }
-        ids.finish()
-    }
-}
-
-struct FollowerIds<'a>(&'a StartedOperation);
-
-impl fmt::Debug for FollowerIds<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let followers = self.0.groups().iter().flat_map(|group| &group.followers);
-        f.debug_list().entries(followers.map(|row| row.id)).finish()
-    }
 }
 
 struct Unit<'a> {
@@ -126,11 +99,7 @@ struct Unit<'a> {
 
 impl<'a> Rows<'a> {
     const fn claimed(claimed: &'a Claimed, request: Option<&'a FrozenRequest>) -> Self {
-        Self {
-            claimed,
-            operation: None,
-            request,
-        }
+        Self { claimed, request }
     }
 }
 
@@ -138,7 +107,6 @@ impl Started {
     const fn rows(&self) -> Rows<'_> {
         Rows {
             claimed: &self.claimed,
-            operation: Some(&self.operation),
             request: Some(&self.request),
         }
     }
@@ -311,7 +279,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
             .inspect_err(|error| tracing::error!(%error, delivery_count = rows.len(), "Failed to load outbox rows for version-fenced deliveries; preserving exact claims"))
             .ok()?;
         let prepared = store
-            .prepare_claimed(rows, &outboxes)
+            .prepare_claimed(rows)
             .await
             .inspect_err(|error| tracing::error!(%error, delivery_count = rows.len(), "Failed to prepare logical delivery groups; preserving exact claims"))
             .ok()?;
@@ -322,7 +290,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         let (outboxes, prepared) = self.load_prepared(&rows).await?;
         self.inner.metrics.resolutions(&prepared.resolutions);
         for blocked in &prepared.blocked {
-            tracing::error!(logical_key_hash = %blocked.key_hash, invariant_reason = blocked.reason.label(), "Blocked invalid logical delivery group");
+            tracing::error!(logical_key_hash = %blocked.key_hash, invariant_reason = blocked.reason.into_str(), "Blocked invalid logical delivery group");
         }
         let mut tally = Tally {
             touched: prepared.touched_outbox_ids,

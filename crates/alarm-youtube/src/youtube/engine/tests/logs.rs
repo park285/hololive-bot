@@ -11,7 +11,7 @@ use tracing::subscriber::DefaultGuard;
 use tracing::{Dispatch, Event, Metadata, Subscriber};
 
 use super::iris::Reply;
-use super::{CHANNEL, Fixture, video};
+use super::{CHANNEL, Fixture};
 
 const KIND: OutboxKind = OutboxKind::NewShort;
 const ROOM: &str = "room-a";
@@ -24,10 +24,8 @@ const SENT_ROWS: Statement = Statement::asset(
 const BASE_ID: Statement = Statement::asset(
     "SELECT base_id FROM youtube_notification_send_request WHERE cardinality(member_ids) = 2",
 );
-const OTHER_ROWS: Statement = Statement::asset(
-    "SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM youtube_notification_delivery
-     WHERE id <> ALL($1::bigint[])",
-);
+const ALL_ROWS: Statement =
+    Statement::asset("SELECT array_agg(id ORDER BY id) FROM youtube_notification_delivery");
 const REJECT_GROUPED_REQUEST: Statement = Statement::asset(
     "ALTER TABLE youtube_notification_send_request ADD CONSTRAINT reject_grouped
      CHECK (cardinality(member_ids) <> 2)",
@@ -131,20 +129,12 @@ async fn two_shorts(fx: &Fixture) {
     fx.video(KIND, "shrtlog0002", "two").await;
 }
 
-async fn two_shorts_and_an_alias(fx: &Fixture) {
-    two_shorts(fx).await;
-    fx.outbox(KIND, "shrtlog0001", &video(KIND, "shrtlog0001", "one"))
-        .await;
-}
-
 async fn started_rows(fx: &Fixture) -> Fields {
     let sent: Vec<i64> = fx.scalar(&SENT_ROWS, &[]).await;
-    let aliases: Vec<i64> = fx.scalar(&OTHER_ROWS, &[&sent]).await;
-    assert_eq!((sent.len(), aliases.len()), (2, 1));
+    assert_eq!(sent.len(), 2);
     let base_id: String = fx.scalar(&BASE_ID, &[]).await;
     fields(&[
         ("delivery_ids", &format!("{sent:?}")),
-        ("follower_delivery_ids", &format!("{aliases:?}")),
         ("request_base_id", &base_id),
         ("generation", "0"),
         ("room_id", &identifier_token(ROOM)),
@@ -163,9 +153,9 @@ fn grouped(rows: &Fields, message: &str) -> Fields {
 }
 
 #[tokio::test]
-async fn an_accepted_grouped_send_logs_its_rows_aliases_and_request() {
+async fn an_accepted_grouped_send_logs_its_rows_and_request() {
     let fx = Fixture::new().await;
-    two_shorts_and_an_alias(&fx).await;
+    two_shorts(&fx).await;
     let logs = Logs::start();
 
     fx.process().await;
@@ -204,11 +194,10 @@ async fn a_reissued_group_logs_the_generation_used_by_each_attempt() {
     assert_eq!(sent["generation"], "1");
     assert_eq!(failed["request_base_id"], sent["request_base_id"]);
     assert_eq!(failed["delivery_ids"], sent["delivery_ids"]);
-    assert_eq!(sent["follower_delivery_ids"], "[]");
 }
 
 #[tokio::test]
-async fn a_grouped_send_that_was_not_accepted_logs_its_rows_aliases_and_request() {
+async fn a_grouped_send_that_was_not_accepted_logs_its_rows_and_request() {
     for (reply, message) in [
         (RATE_LIMITED, "Failed to send grouped delivery"),
         (
@@ -221,7 +210,7 @@ async fn a_grouped_send_that_was_not_accepted_logs_its_rows_aliases_and_request(
         ),
     ] {
         let fx = Fixture::new().await;
-        two_shorts_and_an_alias(&fx).await;
+        two_shorts(&fx).await;
         fx.iris.script([reply]);
         let logs = Logs::start();
 
@@ -241,7 +230,7 @@ async fn a_grouped_send_that_was_not_accepted_logs_its_rows_aliases_and_request(
 #[tokio::test]
 async fn an_unfrozen_grouped_fallback_logs_the_rows_left_in_sending() {
     let fx = Fixture::new().await;
-    two_shorts_and_an_alias(&fx).await;
+    two_shorts(&fx).await;
     fx.run(&REJECT_SINGLE_REQUEST, &[]).await;
     fx.iris.script([REJECTED]);
     let logs = Logs::start();
@@ -262,7 +251,7 @@ async fn an_unfrozen_grouped_fallback_logs_the_rows_left_in_sending() {
 #[tokio::test]
 async fn an_unconfirmed_transition_logs_the_same_rows_as_the_grouped_logs() {
     let fx = Fixture::new().await;
-    two_shorts_and_an_alias(&fx).await;
+    two_shorts(&fx).await;
     fx.run(&REJECT_SENT, &[]).await;
     let logs = Logs::start();
 
@@ -295,7 +284,7 @@ async fn a_request_that_was_never_frozen_logs_only_the_claimed_rows() {
     fx.process().await;
 
     let message = "Failed to freeze delivery request; preserving preparation";
-    let claimed: Vec<i64> = fx.scalar(&OTHER_ROWS, &[&Vec::<i64>::new()]).await;
+    let claimed: Vec<i64> = fx.scalar(&ALL_ROWS, &[]).await;
     assert_eq!(claimed.len(), 2);
     let events: Vec<Fields> = logs
         .matching(message)

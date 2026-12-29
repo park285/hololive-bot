@@ -3,6 +3,7 @@
 - 작성일: 2026-08-31 KST
 - 규범 위치: [`youtube-egress-lifecycle-contract-20260831.md`](youtube-egress-lifecycle-contract-20260831.md)의 transaction 오류 해석 부록
 - Ledger 계약: [`youtube-egress-logical-delivery-ledger-20260831.md`](youtube-egress-logical-delivery-ledger-20260831.md)
+- 개정(2026-12-29): 한 논리 키의 retained 행은 하나뿐이므로 owner와 follower를 묶던 처리를 없앴습니다. 아래에서 owner는 그 행을 뜻하며, follower와 logical group 잠금·한도에 관한 문장은 설계 근거로만 읽습니다. 현재 규칙은 [`youtube-egress-lifecycle-contract-20260831.md`](youtube-egress-lifecycle-contract-20260831.md)의 "논리 키와 retained 행"과 "Logical resolution"에 있습니다.
 
 ## 목적
 
@@ -312,7 +313,7 @@ Provider success는 이미 확정됐으므로 provider를 다시 호출하지 �
 
 ## Handoff settlement ambiguity
 
-`youtube-delivery-handoff-reconciler`의 완료·재예약은 고정 요청 한 행의 단일 문장이며, commit 응답을 잃으면 다음 확인이 soft claim 토큰 CAS로 다시 판정합니다. 재발급·소진·격리는 고정 요청·논리 그룹 delivery·ledger를 바꾸고 마지막에 바뀐 delivery의 부모 outbox 집계를 canonical 집계 문장으로 다시 계산하는 한 트랜잭션이고, commit 오류 뒤 고정 요청을 primary에서 다시 읽어 판정합니다. 요청 갱신이 delivery·ledger 전이·부모 집계와 같은 트랜잭션이므로 요청의 post-state가 전체 commit의 증거입니다. 집계가 실패하면 정산 전체가 rollback되어 claim 토큰이 남고, soft claim 뒤 다음 확인이 다시 정산합니다. 정산 도중 논리 그룹의 부모 집합이 늘어 끝난 `membership_changed` fence 미스도 commit 전에 rollback되어 claim 토큰이 남으므로 commit 판정 대상이 아니며 다음 확인이 다시 정산합니다. Commit 뒤 별도 projector는 실행하지 않습니다.
+`youtube-delivery-handoff-reconciler`의 완료·재예약은 고정 요청 한 행의 단일 문장이며, commit 응답을 잃으면 다음 확인이 soft claim 토큰 CAS로 다시 판정합니다. 재발급·소진·격리는 고정 요청·고정 멤버 delivery·ledger를 바꾸고 마지막에 바뀐 delivery의 부모 outbox 집계를 canonical 집계 문장으로 다시 계산하는 한 트랜잭션이고, commit 오류 뒤 고정 요청을 primary에서 다시 읽어 판정합니다. 요청 갱신이 delivery·ledger 전이·부모 집계와 같은 트랜잭션이므로 요청의 post-state가 전체 commit의 증거입니다. 집계가 실패하면 정산 전체가 rollback되어 claim 토큰이 남고, soft claim 뒤 다음 확인이 다시 정산합니다. Commit 뒤 별도 projector는 실행하지 않습니다.
 
 - 요청이 claim 토큰(`handoff_next_check_at`)·requestId·세대를 그대로 가지고 확인이 끝나지 않았으면 confirmed not committed입니다. 같은 DB 정산만 한 번 다시 실행하고, 그래도 확인하지 못하면 `Conflict`(`confirmed_pre`)입니다.
 - 재발급은 세대 + 1이고 handoff 열이 모두 비었으면, 소진·격리·확인 종료는 같은 세대·requestId에서 `handoff_next_check_at IS NULL`이고 `handoff_checked_at IS NOT NULL`이면 `Applied`(`confirmed_post`)입니다.

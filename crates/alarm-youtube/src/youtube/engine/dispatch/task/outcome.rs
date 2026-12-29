@@ -224,7 +224,7 @@ impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
             let claimed = started.claimed.singleton(index);
             let id = claimed.rows[0].id;
             let (Some(operation), Some(request)) =
-                (started.operation.for_owner(id), by_owner.remove(&id))
+                (started.operation.for_delivery(id), by_owner.remove(&id))
             else {
                 return;
             };

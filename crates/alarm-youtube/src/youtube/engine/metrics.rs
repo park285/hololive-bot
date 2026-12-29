@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use hololive_shared::metrics::{Families, Metric, Observations};
 
-use crate::youtube::resolver::ResolutionKind;
+use crate::youtube::resolver::{Resolution, label};
 use crate::youtube::store::{ApplyError, ApplyOutcome, ApplyResult, CleanupReport, StoreError};
 
 const DEFAULT_BUCKETS: [f64; 11] = [
@@ -414,14 +414,14 @@ impl Metrics {
         }
     }
 
-    pub fn resolutions(&self, kinds: &[ResolutionKind]) {
-        for kind in kinds {
-            let result = if *kind == ResolutionKind::InvariantBreach {
-                "blocked"
-            } else {
+    pub fn resolutions(&self, resolutions: &[Resolution]) {
+        for &resolution in resolutions {
+            let result = if resolution.is_ok() {
                 "resolved"
+            } else {
+                "blocked"
             };
-            self.logical_group.add([kind.into_str(), result], 1);
+            self.logical_group.add([label(resolution), result], 1);
         }
     }
 

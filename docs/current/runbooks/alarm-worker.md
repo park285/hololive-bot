@@ -351,7 +351,7 @@ Diagnosis:
   `youtube-delivery-handoff-reconciler`가 `handoff_next_check_at`마다 확인합니다(첫 확인은 admission 뒤 min(5s, `youtube_delivery` `handoff_horizon_ms`)).
   지평을 넘긴 확인 대기 요청이 남아 있으면 reconciler 로그와 Iris 상태 조회 오류를 먼저 확인합니다.
   결과 코드는 멤버 delivery `error`의 앞부분(`handoff_failed: …` 등)에 남습니다.
-  `handoff_failed`는 세대·시도 예산 안이면 논리 그룹의 SENT 행이 `PENDING`으로 돌아가 같은 고정 본문을 `:r1`/`:r2`로 재발송하고, 아니면 `FAILED`입니다.
+  `handoff_failed`는 세대·시도 예산 안이면 고정 멤버가 `PENDING`으로 돌아가 같은 고정 본문을 `:r1`/`:r2`로 재발송하고, 아니면 `FAILED`입니다.
   나머지 세 코드는 `QUARANTINED`(같은 출처의 QUARANTINED 원장)이며 재발송하지 않습니다.
   부모 `youtube_notification_outbox` 집계는 같은 정산 트랜잭션에서 바뀌므로 delivery와 따로 어긋나지 않습니다.
   부모 `sent_at`은 지우지 않아 FAILED·PENDING 부모에도 처음 SENT 시각이 남습니다.
@@ -360,13 +360,10 @@ Diagnosis:
   원인은 `error`에 있습니다.
   로그에는 Iris requestId가 남지 않습니다.
   `subject` 문자열에 담긴 `delivery_ids.first_id`(첫 멤버)·`delivery_ids.count`(멤버 수)와 `generation`을 `youtube_notification_send_request`의 `member_ids`·`generation`과 맞춰 요청을 찾고, 필요하면 그 행의 `handoff_request_id`를 읽습니다.
-  - `youtube delivery handoff check closed; frozen members changed since admission`: 토큰·요청은 맞지만 멤버 row_version·상태, 논리 그룹(SENDING·QUARANTINED 행, 한도 초과) 또는 원장 출처가 admission 때와 달라 전이 없이 확인을 영구히 닫은 요청입니다.
+  - `youtube delivery handoff check closed; frozen members changed since admission`: 토큰·요청은 맞지만 멤버의 row_version·상태·요청 연결 또는 원장 출처가 admission 때와 달라 전이 없이 확인을 영구히 닫은 요청입니다.
     로그 문구와 달리 다시 확인하지 않으며, 요청의 `handoff_settled_action`이 `closed`로 남습니다.
     로그의 `action`(Iris 상태를 보고 하려던 정산)과 요청의 `member_ids`로 멤버와 원장을 맞춰 보고 수동 처리를 정합니다.
-  - `youtube delivery handoff check lost its claim or logical group changed; not applied`: 확인 claim을 잃었거나, 정산이 부모 outbox를 미리 잠근 뒤 같은 논리 키의 follower·outbox가 들어와 부모 집합이 늘어난 경우입니다.
-    로그만으로는 둘을 구분할 수 없습니다.
-    두 경우 모두 아무것도 바꾸지 않습니다.
-    부모 집합이 늘어난 경우에는 확인을 열어 두었으므로 soft claim(15s) 뒤 다음 확인이 늘어난 집합으로 정산합니다.
+  - `youtube delivery handoff check lost its claim; not applied`: 확인 claim을 잃은 경우입니다. 아무것도 바꾸지 않습니다.
   - `youtube delivery handoff settlement deadline exceeded`와 `wait for a handoff settlement slot: deadline exceeded`는 정산이나 정산 슬롯 대기가 제한 시간을 넘긴 경우이고, `youtube delivery store: commit response:`로 시작하는 오류는 정산 commit의 응답을 확인하지 못한 경우입니다.
     확인이 남아 있으면 soft claim(15s) 뒤 다음 확인이 다시 판정합니다.
 - `ledger`가 `youtube delivery`인 `handoff check failed` 오류가 나면 `error`와 `youtube_notification_send_request`의 `handoff_checked_at`, `handoff_next_check_at`을 확인합니다.
@@ -378,11 +375,6 @@ Diagnosis:
   `Invalid persisted provider request`, `Failed to freeze delivery request; preserving preparation`, `Invalid frozen delivery request` 오류 로그도 같습니다.
   `room_id`는 다른 YouTube 발송 로그와 같은 형식입니다.
   - `delivery_ids`: 발송하려고 잡은 `youtube_notification_delivery` 행 전체입니다. 요청을 고정했으면 그 요청의 `member_ids`와 같습니다.
-  - `follower_delivery_ids`: 같은 논리 키와 room을 가진 별칭 delivery입니다.
-    요청에는 들어가지 않고 `SENDING`으로 바뀌지도 않지만, 발송 완료나 실패를 기록하거나 오래된 `SENDING`을 격리할 때 `delivery_ids`의 행과 함께 바뀝니다.
-    별칭이 없으면 `[]`입니다.
-    `SENDING` 전이를 확인하기 전에 남는 로그(`operation`이 `begin_sending`인 오류 로그 포함)에는 별칭을 아직 알 수 없어 이 필드가 없습니다.
-    이때는 `delivery_ids`의 행과 같은 게시물·방송과 room의 다른 delivery를 DB에서 찾습니다.
   - `request_base_id`, `generation`: `youtube_notification_send_request`의 `base_id`, `generation`과 맞춰 봅니다.
     로그의 `generation`은 그 시도의 값이므로 재발급된 뒤에는 DB 값이 더 클 수 있습니다.
     요청을 고정하기 전에 실패한 `Failed to format grouped delivery`, `Failed to build grouped delivery request`, `Failed to freeze delivery request; preserving preparation`과 `operation`이 `prepared_failure`인 오류 로그에는 이 두 필드가 없습니다.

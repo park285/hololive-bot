@@ -1,14 +1,11 @@
-use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
-use hololive_model::youtube::contentid::LogicalKey;
 use hololive_shared::kakaobot;
 
 use super::super::apply::{Attempted, Plan, Transition, apply_rows};
-use super::super::claim::blocked;
-use super::super::failure::{mutated, row_snapshot};
-use super::super::groups::{Resolved, member_key};
+use super::super::failure::decided;
+use super::super::resolved::{Resolved, resolve};
 use super::super::{
     ApplyError, ApplyOutcome, ApplyResult, Blocked, Member, Store, StoreError, millis,
 };
@@ -19,7 +16,7 @@ use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::{
     KAKAO_TERMINAL_REASONS, ReviveInput, RevivePolicy, Rule, evaluate_revive,
 };
-use crate::youtube::resolver::{Outcome, Owned, Resolution};
+use crate::youtube::resolver::Outcome;
 
 const REVIVE_CANDIDATES: Statement = Statement::asset(include_str!(
     "../../queries/transition_revive_candidates.sql"
@@ -34,8 +31,7 @@ const REVIVE_PLAN: Plan = Plan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviveReport {
     pub result: ApplyResult,
-    pub revived_groups: usize,
-    pub revived_deliveries: usize,
+    pub revived: usize,
     pub blocked: Vec<Blocked>,
 }
 
@@ -56,7 +52,6 @@ impl ReviveBatch {
     }
 }
 
-type Revived = (Vec<Transition>, Rule);
 type RevivePage = (ReviveReport, ReviveCursor);
 
 #[derive(Default)]
@@ -65,105 +60,35 @@ struct Reviving {
     transitions: Vec<Transition>,
     rules: Vec<Rule>,
     blocked: Vec<Blocked>,
-    groups: usize,
 }
 
-struct ReviveScan<'a> {
+struct ReviveScan {
     policy: RevivePolicy,
     at: SystemTime,
-    keys: &'a HashSet<LogicalKey>,
-    resolved: &'a Resolved,
     lock_timeout: Duration,
 }
 
-impl ReviveScan<'_> {
-    fn input(&self, owned: &Owned, rows: &[&Member]) -> Result<ReviveInput, StoreError> {
-        let lead = self.resolved.member(&owned.owner)?;
-        Ok(ReviveInput {
-            owner: row_snapshot(&lead.delivery),
-            followers: owned
-                .followers
-                .iter()
-                .map(|row| {
-                    self.resolved
-                        .member(row)
-                        .map(|member| row_snapshot(&member.delivery))
-                })
-                .collect::<Result<_, _>>()?,
-            outbox_never_sent: rows.iter().all(|row| row.outbox_sent_at.is_none()),
-            source_observed_at: lead.outbox_created_at,
-            active_lock: rows
-                .iter()
-                .any(|row| active_lock(row, self.at, self.lock_timeout)),
-        })
-    }
-
-    fn evaluate(&self, owned: &Owned) -> Result<Option<Revived>, StoreError> {
-        let members = owned.members();
-        let rows = members
-            .iter()
-            .map(|member| self.resolved.member(member))
-            .collect::<Result<Vec<_>, _>>()?;
-        if rows.iter().any(|row| {
-            let reason = row.delivery.error.as_str();
-            TERMINAL_REASONS.contains(&reason)
-                || reason.starts_with(ROOM_NOT_JOINED_PREFIX)
-                || (kakaobot::is_room(&row.delivery.room_id)
-                    && KAKAO_TERMINAL_REASONS.contains(&reason))
-        }) {
-            return Ok(None);
-        }
-        let input = self.input(owned, &rows)?;
-        let Ok(decision) = evaluate_revive(self.policy, &input, self.at) else {
-            return Ok(None);
-        };
-        let transitions = decision
-            .mutations
-            .iter()
-            .map(|mutation| {
-                let before = rows
-                    .iter()
-                    .find(|row| row.delivery.id == mutation.id)
-                    .ok_or_else(|| StoreError::Atomicity {
-                        action: REVIVE_PLAN.action,
-                        detail: "revive mutation escaped logical group".to_owned(),
-                    })?;
-                Ok(mutated(before.delivery.clone(), mutation, ""))
-            })
-            .collect::<Result<Vec<_>, StoreError>>()?;
-        Ok(Some((transitions, decision.rule)))
-    }
-}
-
 impl Reviving {
-    fn resolution(
-        &mut self,
-        scan: &ReviveScan<'_>,
-        resolution: &Resolution,
-    ) -> Result<(), StoreError> {
-        if !resolution.key().is_some_and(|key| scan.keys.contains(key)) {
-            return Ok(());
+    fn add(&mut self, scan: &ReviveScan, resolved: &Resolved) {
+        match resolved.resolution {
+            Err(reason) => self.blocked.push(resolved.blocked(reason)),
+            Ok(Outcome::Failed) => self.revive(scan, &resolved.member),
+            Ok(Outcome::Active | Outcome::Fulfilled | Outcome::Unresolved | Outcome::InFlight) => {}
         }
-        let (key, owned) = match resolution {
-            Resolution::Breach(_) => {
-                self.blocked.extend(blocked(resolution));
-                return Ok(());
-            }
-            Resolution::Group {
-                key,
-                outcome: Outcome::Failed(owned),
-            } => (key, owned),
-            Resolution::Group { .. } => return Ok(()),
+    }
+
+    fn revive(&mut self, scan: &ReviveScan, member: &Member) {
+        let input = ReviveInput {
+            row: &member.delivery,
+            outbox_never_sent: member.outbox_sent_at.is_none(),
+            source_observed_at: member.outbox_created_at,
+            active_lock: active_lock(member, scan.at, scan.lock_timeout),
         };
-        if scan.resolved.ledger.contains_key(key) {
-            return Ok(());
+        if let Ok(decision) = evaluate_revive(scan.policy, input, scan.at) {
+            self.transitions
+                .push(decided(member.delivery.clone(), &decision, ""));
+            self.rules.push(decision.rule);
         }
-        if let Some((transitions, rule)) = scan.evaluate(owned)? {
-            self.transitions.extend(transitions);
-            self.rules.push(rule);
-            self.groups += 1;
-        }
-        Ok(())
     }
 }
 
@@ -219,21 +144,13 @@ impl Store {
             return Ok(Vec::new());
         };
         reviving.next = batch.next_cursor(&candidates.rows);
-        let keys = candidates
-            .rows
-            .iter()
-            .map(member_key)
-            .collect::<Result<HashSet<_>, _>>()?;
-        let resolved = self.resolve_members(&tx, &candidates.rows).await?;
         let scan = ReviveScan {
             policy: batch.policy,
             at: candidates.at,
-            keys: &keys,
-            resolved: &resolved,
             lock_timeout: self.config.lock_timeout,
         };
-        for resolution in &resolved.resolutions {
-            reviving.resolution(&scan, resolution)?;
+        for resolved in resolve(&tx, candidates.rows).await? {
+            reviving.add(&scan, &resolved);
         }
         reviving
             .transitions
@@ -248,8 +165,7 @@ impl Store {
         let outcome = self.revive_tx(batch, &mut reviving).await;
         let report = ReviveReport {
             result: ApplyResult::applied([]),
-            revived_groups: reviving.groups,
-            revived_deliveries: reviving.transitions.len(),
+            revived: reviving.transitions.len(),
             blocked: reviving.blocked,
         };
         Attempted {
@@ -281,8 +197,7 @@ impl Store {
                 StoreError::Invalid(format!("revive failed logical groups: {detail}")),
             )
         };
-        let policy = RevivePolicy::new(freshness, self.config.logical_group_limit)
-            .map_err(|error| conflict(&error.to_string()))?;
+        let policy = RevivePolicy::new(freshness).map_err(|error| conflict(&error.to_string()))?;
         if limit == 0 {
             return Err(conflict("limit must be positive"));
         }
@@ -298,8 +213,7 @@ impl Store {
             (
                 ReviveReport {
                     result: ApplyResult::applied([]),
-                    revived_groups: 0,
-                    revived_deliveries: 0,
+                    revived: 0,
                     blocked: Vec::new(),
                 },
                 ReviveCursor::default(),

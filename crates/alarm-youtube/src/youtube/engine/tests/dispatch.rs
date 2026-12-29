@@ -67,7 +67,7 @@ async fn different_kinds_for_one_room_are_sent_separately() {
     let post = fx
         .outbox(
             OutboxKind::CommunityPost,
-            "UgkxSEP0001",
+            "community:UgkxSEP0001",
             &community("UgkxSEP0001", "글"),
         )
         .await;
@@ -172,31 +172,24 @@ async fn confirmed_kakao_rejections_never_revive_a_failed_delivery() {
 }
 
 #[tokio::test]
-async fn a_blocked_kakao_group_cannot_starve_other_failed_deliveries() {
+async fn a_terminal_kakao_failure_does_not_take_the_revival_slot_of_another_delivery() {
     const FAILED: Statement = Statement::asset(
         "INSERT INTO youtube_notification_delivery (outbox_id, room_id, status, error, created_at)
-         VALUES ($1, $2, 'FAILED', $3, date_trunc('day', now()))",
+         VALUES ($1, $2, 'FAILED', 'provider_auth', date_trunc('day', now()))",
     );
     let mut settings = config();
     settings.batch_size = 1;
     let fx = Fixture::with(settings).await;
     let head = fx.outbox(OutboxKind::NewVideo, "video-0001", "{}").await;
-    let alias = fx.outbox(OutboxKind::NewVideo, " video-0001 ", "{}").await;
     let other = fx.outbox(OutboxKind::NewVideo, "video-0002", "{}").await;
-    for (outbox, room, error) in [
-        (head, "kakao:group", "provider_rejected"),
-        (alias, "kakao:group", "provider_auth"),
-        (other, "room-a", "provider_rejected"),
-    ] {
-        fx.run(&FAILED, &[&outbox, &room, &error]).await;
+    for (outbox, room) in [(head, "kakao:group"), (other, "room-a")] {
+        fx.run(&FAILED, &[&outbox, &room]).await;
     }
-    let mut cursor = ReviveCursor::default();
-    fx.engine.revive_once(&mut cursor).await;
-    assert_eq!(fx.deliveries(other).await, ["room-a:FAILED"]);
-    fx.engine.revive_once(&mut cursor).await;
+
+    fx.engine.revive_once(&mut ReviveCursor::default()).await;
+
     assert_eq!(fx.deliveries(other).await, ["room-a:PENDING"]);
     assert_eq!(fx.deliveries(head).await, ["kakao:group:FAILED"]);
-    assert_eq!(fx.deliveries(alias).await, ["kakao:group:FAILED"]);
 }
 
 #[tokio::test]

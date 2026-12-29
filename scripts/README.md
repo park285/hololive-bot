@@ -65,7 +65,6 @@ PR/릴리스 전 제품 결함 게이트와 운영 검증 기록 렌더링 도�
 호스트 배포용 systemd unit 정본입니다.
 
 - 중앙 container unit은 `deploy/quadlet/hololive-bot/`(Quadlet)이 소유합니다. `admin-dashboard-ingress-firewall.service`는 여기 있습니다.
-- `hololive-daily-log-rollup.service`/`.timer`
 - `hololive-main-log-mirror@.service`/`.timer`
 - `admin-dashboard-ingress`는 중앙 Quadlet의 host-networked Nginx 컨테이너로 중앙 단축 링크 `100.100.1.8:30192`만 제공합니다. 관리 앱은 iris-seoul의 Iris Console(`iris-console.service`)이 소유합니다.
 

@@ -11,8 +11,7 @@ use crate::youtube::store::{
     StoreError,
 };
 
-const FENCE_MISS: &str =
-    "youtube delivery handoff check lost its claim or logical group changed; not applied";
+const FENCE_MISS: &str = "youtube delivery handoff check lost its claim; not applied";
 const CHECK_CLOSED: &str =
     "youtube delivery handoff check closed; frozen members changed since admission";
 

@@ -34,7 +34,6 @@ alarm-worker는 발송 시도마다 DB 행을 쓰지 않습니다.
   발송 결과를 알 수 없거나 요청 재발급을 기록하지 못해 남은 행에는 이 로그 대신 Warning이 남습니다.
   per_room 발송은 `Per-room delivery send outcome unknown, holding row for stale sending quarantine`의 `delivery_id`로 찾습니다.
   grouped 발송은 `Grouped delivery send outcome unknown, holding rows for stale sending quarantine`의 `delivery_ids`로 찾습니다.
-  같은 게시물·room의 별칭 delivery는 `follower_delivery_ids`에 있으며, `SENDING`으로 바뀌지 않고 있다가 격리할 때 함께 `QUARANTINED`가 됩니다.
   두 Warning의 `error`에 `save generation`이 있으면 사유 없는 `CLIENT_REQUEST_ID_FAILED`의 재발급을 기록하지 못한 것이므로, 그 시도에서는 방에 보내지 않았습니다.
   `handoff_room_not_joined:`로 실패한 묶음은 방 미참여로 중지했습니다. 개별 발송으로 나누지 않으며 방을 재개해도 이 묶음은 다시 보내지 않습니다.
   grouped 발송이 거절된 뒤 개별 발송으로 바꾸지 못해 남은 행에는 `Grouped delivery send failed, falling back to version-fenced individual deliveries` Warning에 이어 `Failed to prepare grouped fallback` Warning이나 `Failed to freeze grouped fallback` Error가 남습니다.
@@ -50,6 +49,7 @@ alarm-worker는 발송 시도마다 DB 행을 쓰지 않습니다.
   이때는 delivery의 `status`와 마지막 실패 사유 `error`(시도마다 덮어씀)로 확인합니다.
   발송 전 식별자 오류는 claim한 batch 전체의 준비를 중단하고 `Failed to prepare logical delivery groups; preserving exact claims` Error 줄만 남깁니다.
   이때 행은 잠금이 걸린 PENDING으로 남고 `error`는 기록하지 않습니다.
+  식별자는 읽히지만 `content_id`가 표준형이 아니면 그 행만 `invariant_reason`이 `non_canonical_identity`인 Error를 남기고 보내지 않으며, 같은 batch의 다른 행은 계속 처리합니다.
 - `post_id`는 content_id와 payload `canonical_post_id`가 일치함을 검증한 logical key(`short:…`, `community:…`)입니다. 식별자가 잘못되면 대체 ID 없이 `invalid:<kind>:<reason>` 라벨을 남깁니다.
 
 ## Canonical Validation Log

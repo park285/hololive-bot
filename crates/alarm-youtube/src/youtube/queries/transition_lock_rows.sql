@@ -1,5 +1,3 @@
-WITH /* fragment:transition_group_candidates */
-
 SELECT delivery.id,
        delivery.outbox_id,
        delivery.room_id,
@@ -21,7 +19,6 @@ SELECT delivery.id,
        delivery.send_request_id
 FROM youtube_notification_delivery AS delivery
 JOIN youtube_notification_outbox AS outbox ON outbox.id = delivery.outbox_id
-JOIN candidate_ids ON candidate_ids.id = delivery.id
+WHERE delivery.id = ANY($1::bigint[])
 ORDER BY delivery.created_at, delivery.id
-LIMIT $5
 FOR UPDATE OF delivery;

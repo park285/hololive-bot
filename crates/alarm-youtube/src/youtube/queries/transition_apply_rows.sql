@@ -7,7 +7,6 @@ WITH input AS (
            next_version,
            next_attempt,
            due_delay_ms,
-           due_floor,
            lock_from_clock,
            next_locked_by,
            sent_from_clock,
@@ -22,12 +21,11 @@ WITH input AS (
         $6::bigint[],
         $7::integer[],
         $8::bigint[],
-        $9::timestamptz[],
-        $10::boolean[],
-        $11::text[],
-        $12::boolean[],
-        $13::timestamptz[],
-        $14::text[]
+        $9::boolean[],
+        $10::text[],
+        $11::boolean[],
+        $12::timestamptz[],
+        $13::text[]
     ) AS values(
         id,
         expected_status,
@@ -37,7 +35,6 @@ WITH input AS (
         next_version,
         next_attempt,
         due_delay_ms,
-        due_floor,
         lock_from_clock,
         next_locked_by,
         sent_from_clock,
@@ -59,7 +56,6 @@ WITH input AS (
            input.next_version,
            input.next_attempt,
            input.due_delay_ms,
-           input.due_floor,
            input.lock_from_clock,
            input.next_locked_by,
            input.sent_from_clock,
@@ -69,9 +65,9 @@ WITH input AS (
            locked.status = input.expected_status AS status_matches,
            locked.locked_by IS NOT DISTINCT FROM input.expected_locked_by AS owner_matches,
            locked.row_version = input.expected_version AS version_matches,
-           ($15::bigint IS NULL OR (
+           ($14::bigint IS NULL OR (
                locked.locked_at IS NOT NULL
-               AND locked.locked_at + $15::bigint * INTERVAL '1 millisecond' > (SELECT at FROM clock)
+               AND locked.locked_at + $14::bigint * INTERVAL '1 millisecond' > (SELECT at FROM clock)
            )) AS lease_valid
     FROM input
     JOIN locked ON locked.id = input.id
@@ -86,10 +82,7 @@ WITH input AS (
         attempt_count = checked.next_attempt,
         next_attempt_at = CASE
             WHEN checked.due_delay_ms IS NULL THEN delivery.next_attempt_at
-            ELSE GREATEST(
-                (SELECT at FROM clock) + checked.due_delay_ms * INTERVAL '1 millisecond',
-                checked.due_floor
-            )
+            ELSE (SELECT at FROM clock) + checked.due_delay_ms * INTERVAL '1 millisecond'
         END,
         locked_at = CASE WHEN checked.lock_from_clock THEN (SELECT at FROM clock) END,
         locked_by = checked.next_locked_by,

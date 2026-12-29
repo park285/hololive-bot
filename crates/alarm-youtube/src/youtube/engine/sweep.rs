@@ -15,7 +15,7 @@ fn log_blocked(blocked: &[Blocked], message: &'static str) {
     for entry in blocked {
         tracing::error!(
             logical_key_hash = %entry.key_hash,
-            invariant_reason = entry.reason.label(),
+            invariant_reason = entry.reason.into_str(),
             "{message}"
         );
     }
@@ -266,7 +266,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         inner.metrics.lifecycle(
             "revive_logical_group",
             Ok(&report.result),
-            report.revived_groups.max(1),
+            report.revived.max(1),
         );
         log_blocked(
             &report.blocked,
@@ -295,7 +295,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
         if let Err(error) = self.project(&touched).await {
             tracing::warn!(%error, "Immediate aggregate projection failed after logical group revive");
         }
-        let revived = report.revived_groups + fanout.len();
+        let revived = report.revived + fanout.len();
         inner.metrics.revived(revived);
         Ok(revived)
     }

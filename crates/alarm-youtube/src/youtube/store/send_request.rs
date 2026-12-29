@@ -6,7 +6,7 @@ use hololive_shared::hex::hex;
 use hololive_shared::sha256::sha256;
 
 use super::apply::apply_rows;
-use super::claim::StartedOperation;
+use super::claim::{StartedDelivery, StartedOperation};
 use super::failure::failure_transitions;
 use super::{
     Delivery, SETTLEMENT_DEADLINE, Store, StoreError, column, millis, parsed, sorted_unique,
@@ -250,12 +250,11 @@ async fn verify_owners(
     operation: &StartedOperation,
     base_id: &str,
 ) -> Result<(), StoreError> {
-    for group in operation.groups() {
-        let owner = &group.owner;
+    for StartedDelivery { row, .. } in operation.deliveries() {
         let valid: Option<bool> = querier
             .query_one(
                 &FENCE,
-                &[&owner.id, &owner.row_version, &base_id, &owner.locked_by],
+                &[&row.id, &row.row_version, &base_id, &row.locked_by],
             )
             .await?
             .try_get(0)
@@ -292,7 +291,7 @@ async fn freeze_fallback(
         ));
     }
     let original = load_request(querier, &bound).await?;
-    let owners: HashSet<i64> = operation.owner_ids().into_iter().collect();
+    let owners: HashSet<i64> = operation.delivery_ids().into_iter().collect();
     if original.member_ids.len() != owners.len() {
         return Err(invalid(
             "freeze fallback requests: original membership mismatch",
@@ -339,7 +338,7 @@ impl Store {
         operation: &StartedOperation,
         mut request: FrozenRequest,
     ) -> Result<FrozenRequest, StoreError> {
-        if operation.groups().is_empty() {
+        if operation.deliveries().is_empty() {
             return Err(invalid("advance request generation: invalid operation"));
         }
         if request.generation >= MAX_GENERATION {
@@ -382,7 +381,7 @@ impl Store {
         operation: &StartedOperation,
         requests: Vec<FrozenRequest>,
     ) -> Result<Vec<FrozenRequest>, StoreError> {
-        if operation.groups().is_empty() || requests.len() != operation.groups().len() {
+        if operation.deliveries().is_empty() || requests.len() != operation.deliveries().len() {
             return Err(invalid("freeze fallback requests: incomplete operation"));
         }
         let mut by_owner = HashMap::new();
@@ -395,8 +394,8 @@ impl Store {
         let mut lease = self.lease().await?;
         let tx = lease.transaction().await?;
         let mut frozen = Vec::with_capacity(by_owner.len());
-        for group in operation.groups() {
-            frozen.push(freeze_fallback(&tx, operation, &by_owner, &group.owner).await?);
+        for delivery in operation.deliveries() {
+            frozen.push(freeze_fallback(&tx, operation, &by_owner, &delivery.row).await?);
         }
         tx.commit().await.map_err(StoreError::Commit)?;
         Ok(frozen)

@@ -8,6 +8,9 @@
 
 - 렌더링한 달력과 일정표 이미지를 Valkey에 저장하지 않고 프로세스 메모리에만 둡니다. API를 재시작하면 약 70장을 낮은 우선순위로 다시 그립니다. 남아 있는 Valkey 기록은 3일 안에 만료됩니다. 지표 `bot_render_cache_requests_total`의 `tier` 라벨은 없어집니다.
 - 이미지의 글자 분류를 최신 Unicode 자료로 바꿔, 전에는 빠져 있던 기호 143자와 글자 12,500자도 바르게 구분합니다.
+- 기록할 파일이 없던 일일 로그 정리 스크립트와 타이머를 없앴습니다. 서비스 로그는 컨테이너의 파일 회전과 journald 보존 정책으로 관리합니다.
+- YouTube 알림에서 같은 게시물·방의 여러 발송 행을 한 묶음으로 처리하던 기능을 없앴습니다. 저장할 때 이미 한 행만 남기므로 알림 내용과 발송 횟수는 같습니다. 로그 필드 `follower_delivery_ids`, 지표 `hololive_youtube_delivery_logical_group_total`의 `owner_pending_elsewhere` 라벨, 정리 보류 사유 `active_logical_group`은 없어집니다.
+- 저장된 YouTube 알림의 `content_id`가 표준 형식이 아니면 보내지 않고 `invariant_reason`이 `non_canonical_identity`인 오류를 남깁니다. 전에는 앞뒤 공백이나 접두사만 다른 값도 보냈습니다. 지금은 모두 표준 형식으로 저장하므로 정상 알림에는 영향이 없습니다.
 - 리뷰 묶음 생성 스크립트를 없앴습니다. `git archive`로 같은 범위의 묶음을 만들며, 명령은 [리뷰 묶음](docs/current/architecture/review-bundles.md)에 있습니다.
 
 ## r1.2.103 - 2026-12-28

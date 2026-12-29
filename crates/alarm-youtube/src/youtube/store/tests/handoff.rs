@@ -67,7 +67,7 @@ async fn sent_claim(fx: &Fixture, content_id: &str) -> (HandoffClaim, i64, i64) 
         .complete_sent(&operation, &admission(&frozen))
         .await
         .expect("complete sent");
-    let owner = operation.groups()[0].owner.clone();
+    let owner = operation.deliveries()[0].row.clone();
     fx.run(&DUE, &[&base]).await;
     let mut claims = fx
         .store
@@ -253,6 +253,41 @@ async fn cleanup_deletes_ledgered_terminal_outboxes_and_guards_unledgered_ones()
 }
 
 #[tokio::test]
+async fn cleanup_keeps_an_outbox_whose_delivery_is_locked_by_another_writer() {
+    const LOCK_DELIVERY: Statement =
+        Statement::asset("SELECT id FROM youtube_notification_delivery WHERE id = $1 FOR UPDATE");
+    let fx = Fixture::new().await;
+    let (_, delivery, outbox) = sent_claim(&fx, "video-0001").await;
+    fx.store
+        .sync_outbox_aggregates(&[outbox])
+        .await
+        .expect("sync");
+    let cutoff = SystemTime::now() + Duration::from_hours(1);
+    let mut writer = fx.admin().acquire().await.expect("lease");
+    let tx = writer.transaction().await.expect("transaction");
+    tx.query(&LOCK_DELIVERY, &[&delivery]).await.expect("lock");
+
+    let held = fx
+        .store
+        .cleanup_terminal_outboxes(cutoff, CleanupCursor::default(), 10)
+        .await
+        .expect("cleanup beside a writer");
+    tx.rollback().await.expect("release");
+    let released = fx
+        .store
+        .cleanup_terminal_outboxes(cutoff, CleanupCursor::default(), 10)
+        .await
+        .expect("cleanup");
+
+    assert_eq!((held.deleted, held.guarded), (0, 1));
+    assert_eq!(
+        held.guards,
+        BTreeMap::from([(CleanupGuard::IncompleteLogicalGroup, 1)])
+    );
+    assert_eq!((released.deleted, released.guarded), (1, 0));
+}
+
+#[tokio::test]
 async fn terminal_short_results_count_rooms_and_join_failure_reasons() {
     let fx = Fixture::new().await;
     let outbox = fx
@@ -399,8 +434,7 @@ struct SentPair {
 impl SentPair {
     async fn new(fx: &Fixture) -> Self {
         let (claim, owner, _) = sent_claim(fx, "video-0001").await;
-        let alias = fx.outbox(" video-0001 ", Duration::ZERO).await;
-        let sibling = fx.delivery(alias, ROOM).await;
+        let sibling = fx.pending("video-0002").await;
         fx.run(&SET_STATUS, &[&sibling, &"SENT"]).await;
         Self {
             claim,
@@ -501,7 +535,7 @@ async fn changed_owner(change: &Statement, unbound: bool) {
 }
 
 #[tokio::test]
-async fn a_changed_request_binding_while_locking_the_group_cannot_exhaust_the_delivery() {
+async fn a_changed_request_binding_while_locking_the_members_cannot_exhaust_the_delivery() {
     const UNBIND: Statement = Statement::asset(
         "UPDATE youtube_notification_delivery SET send_request_id = NULL WHERE id = $1",
     );
@@ -509,7 +543,7 @@ async fn a_changed_request_binding_while_locking_the_group_cannot_exhaust_the_de
 }
 
 #[tokio::test]
-async fn a_changed_owner_key_while_locking_the_group_cannot_clear_the_old_ledger() {
+async fn a_changed_owner_key_while_locking_the_members_cannot_clear_the_old_ledger() {
     const MOVE: Statement = Statement::asset(
         "UPDATE youtube_notification_delivery SET room_id = 'room-2' WHERE id = $1",
     );
@@ -620,7 +654,7 @@ async fn delivery_readback_does_not_retry_an_unresolved_completion() {
 }
 
 #[tokio::test]
-async fn delivery_readback_does_not_block_revival_of_the_same_group() {
+async fn delivery_readback_does_not_block_revival_of_the_same_request() {
     use crate::youtube::lifecycle::Failure;
     use crate::youtube::store::failure::failure_transitions;
 
@@ -630,13 +664,13 @@ async fn delivery_readback_does_not_block_revival_of_the_same_group() {
          WHERE d.status = 'FAILED' AND o.created_at >= now() - INTERVAL '10 minutes'
          FOR UPDATE OF d SKIP LOCKED",
     );
-    const EXPAND: Statement = Statement::asset(
+    const FIRST: Statement = Statement::asset(
         "SELECT id FROM youtube_notification_delivery WHERE id = $1 FOR UPDATE SKIP LOCKED",
     );
     let fx = Fixture::new().await;
     let stale = fx.outbox("video-0001", Duration::from_mins(20)).await;
     let first = fx.delivery(stale, ROOM).await;
-    let (operation, _) = started(&fx, " video-0001 ", "base-1").await;
+    let (operation, _) = started(&fx, "video-0002", "base-1").await;
     let plan = failure_transitions(
         fx.store.retry,
         &operation,
@@ -662,9 +696,9 @@ async fn delivery_readback_does_not_block_revival_of_the_same_group() {
     let result = tokio::select! {
         result = &mut proof => result,
         () = wait_for_blocked_reader(&revival) => {
-            let available = revival.query_opt(&EXPAND, &[&first]).await.expect("expand group");
+            let available = revival.query_opt(&FIRST, &[&first]).await.expect("lock first row");
             revival.rollback().await.expect("release candidate");
-            assert!(available.is_some(), "readback holds the first row while waiting for its sibling");
+            assert!(available.is_some(), "readback holds the first row while waiting for the second");
             proof.await
         }
     };
@@ -969,6 +1003,6 @@ async fn a_delivery_cancelled_by_a_room_pause_is_not_revived_after_the_resume() 
         .await
         .expect("revive");
 
-    assert_eq!(revived.revived_deliveries, 0);
+    assert_eq!(revived.revived, 0);
     assert_eq!(fx.state(owner).await.status, "FAILED");
 }

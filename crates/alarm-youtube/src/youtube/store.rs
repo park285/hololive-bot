@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime};
@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use super::fence::FenceMiss;
 use super::lifecycle::{DecisionError, RetryPolicy};
-use super::resolver::{InvariantReason, Resolver};
+use super::resolver::InvariantReason;
 use super::{DeliveryStatus, OutboxStatus};
 
 mod aggregate;
@@ -20,9 +20,9 @@ mod cleanup;
 mod complete;
 mod failure;
 mod fanout;
-mod groups;
 mod handoff;
 mod ledger;
+mod resolved;
 mod send_request;
 mod sweep;
 mod terminal;
@@ -32,7 +32,7 @@ mod tests;
 
 pub use aggregate::{AGGREGATE_FAILED_ERROR, QueueSnapshot};
 pub use apply::{ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication};
-pub use claim::{HandoffAdmission, Prepared, StartedGroup, StartedOperation};
+pub use claim::{HandoffAdmission, Prepared, StartedDelivery, StartedOperation};
 pub use cleanup::{CleanupCursor, CleanupGuard, CleanupReport};
 pub use complete::{FIRST_CHECK_DELAY, RequestState};
 pub use failure::FailureCause;
@@ -63,7 +63,6 @@ pub struct Config {
     pub retry_backoff: Duration,
     pub lock_timeout: Duration,
     pub claim_freshness: Duration,
-    pub logical_group_limit: usize,
 }
 
 #[derive(Debug, Error)]
@@ -274,7 +273,6 @@ pub struct Store {
     pool: Pool,
     config: Config,
     retry: RetryPolicy,
-    resolver: Resolver,
 }
 
 impl fmt::Debug for Store {
@@ -297,17 +295,13 @@ impl Store {
         }
         let retry = RetryPolicy::new(config.max_retries, config.retry_backoff)
             .map_err(|_| StoreError::Config("max retries and retry backoff must be positive"))?;
-        if config.logical_group_limit == 0 || config.lock_timeout.is_zero() {
-            return Err(StoreError::Config(
-                "logical group limit and lock timeout must be positive",
-            ));
+        if config.lock_timeout.is_zero() {
+            return Err(StoreError::Config("lock timeout must be positive"));
         }
-        let resolver = Resolver::new(config.lock_timeout);
         Ok(Self {
             pool,
             config,
             retry,
-            resolver,
         })
     }
 
@@ -330,8 +324,4 @@ impl Store {
     async fn settlement_lease_until(&self, deadline: Instant) -> Result<Lease, StoreError> {
         Ok(self.pool.acquire_control_until(deadline).await?)
     }
-}
-
-fn by_id<T>(items: Vec<T>, id: impl Fn(&T) -> i64) -> HashMap<i64, T> {
-    items.into_iter().map(|item| (id(&item), item)).collect()
 }
