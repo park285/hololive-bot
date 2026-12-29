@@ -43,13 +43,7 @@ pub(super) fn sanitize(message: &str) -> String {
 }
 
 fn truncate(mut message: String) -> String {
-    if message.len() > STORED_LIMIT {
-        let mut cut = STORED_LIMIT;
-        while !message.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        message.truncate(cut);
-    }
+    message.truncate(message.floor_char_boundary(STORED_LIMIT));
     message
 }
 

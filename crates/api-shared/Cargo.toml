@@ -37,7 +37,7 @@ serde_json.workspace = true
 strum.workspace = true
 tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
-time = { workspace = true, features = ["formatting"] }
+time = { workspace = true, features = ["formatting", "macros"] }
 tokio = { workspace = true, features = ["macros"] }
 tracing.workspace = true
 zeroize.workspace = true
@@ -52,7 +52,6 @@ hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
-time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]

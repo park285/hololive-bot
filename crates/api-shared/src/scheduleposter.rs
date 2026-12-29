@@ -22,8 +22,8 @@ mod tests;
 mod types;
 
 pub use apply::{
-    ATTACHED_PHOTO_HEAD, MAX_CHANGE_ITEMS, MAX_CHANGE_TEXT_CHARS, MAX_POST_CHARS,
-    OFFICIAL_POST_HEAD, WEEKLY_POST_HEAD, WEEKLY_POST_MIN, apply_changes, jst, normalize_day_time,
+    ATTACHED_PHOTO_HEAD, JST, MAX_CHANGE_ITEMS, MAX_CHANGE_TEXT_CHARS, MAX_POST_CHARS,
+    OFFICIAL_POST_HEAD, WEEKLY_POST_HEAD, WEEKLY_POST_MIN, apply_changes, normalize_day_time,
     post_url, split_attached_photo, validate_changes, watch_url, weekly_source_url,
 };
 pub use attendance::{Attendance, CollabInput, CollabOutcome};

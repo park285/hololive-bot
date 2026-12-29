@@ -1,6 +1,6 @@
 use time::{Date, Duration, Month, OffsetDateTime};
 
-pub use hololive_api_shared::scheduleposter::jst;
+pub use hololive_api_shared::scheduleposter::JST;
 
 pub fn parse_date(text: &str) -> Option<Date> {
     let bytes = text.as_bytes();
@@ -17,16 +17,16 @@ pub fn parse_date(text: &str) -> Option<Date> {
     Date::from_calendar_date(number(0..4)?, month, u8::try_from(number(8..10)?).ok()?).ok()
 }
 
-pub fn posted_date(at: OffsetDateTime) -> Date {
-    at.to_offset(jst()).date()
+pub const fn posted_date(at: OffsetDateTime) -> Date {
+    at.to_offset(JST).date()
 }
 
-pub fn jst_midnight(day: Date) -> OffsetDateTime {
-    day.midnight().assume_offset(jst())
+pub const fn jst_midnight(day: Date) -> OffsetDateTime {
+    day.midnight().assume_offset(JST)
 }
 
 pub fn jst_clock(at: OffsetDateTime) -> String {
-    let local = at.to_offset(jst());
+    let local = at.to_offset(JST);
     format!("{} {:02}:{:02}", local.date(), local.hour(), local.minute())
 }
 

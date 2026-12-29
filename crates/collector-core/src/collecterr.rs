@@ -307,13 +307,7 @@ fn transient_sqlstate(code: &str) -> bool {
 }
 
 pub fn sanitize_detail(detail: &str) -> String {
-    let redacted = redact_diagnostic(&detail.replace('\0', "\u{FFFD}")).into_owned();
-    if redacted.len() <= MAX_DETAIL_BYTES {
-        return redacted;
-    }
-    let mut cut = MAX_DETAIL_BYTES;
-    while !redacted.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    redacted[..cut].to_owned()
+    let mut redacted = redact_diagnostic(&detail.replace('\0', "\u{FFFD}")).into_owned();
+    redacted.truncate(redacted.floor_char_boundary(MAX_DETAIL_BYTES));
+    redacted
 }

@@ -504,9 +504,8 @@ fn preview(body: &[u8]) -> String {
     if trimmed.len() <= PREVIEW_BYTES {
         return trimmed.to_owned();
     }
-    let mut end = PREVIEW_BYTES;
-    while !trimmed.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &trimmed[..end])
+    format!(
+        "{}...",
+        &trimmed[..trimmed.floor_char_boundary(PREVIEW_BYTES)]
+    )
 }

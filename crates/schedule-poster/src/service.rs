@@ -437,7 +437,7 @@ pub fn ago(now: OffsetDateTime, duration: Duration) -> OffsetDateTime {
 }
 
 pub fn purge_cutoff(now: OffsetDateTime) -> time::Date {
-    ago(now, RETENTION).to_offset(super::dates::jst()).date()
+    ago(now, RETENTION).to_offset(super::dates::JST).date()
 }
 
 impl Shared {
