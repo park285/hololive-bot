@@ -1,8 +1,12 @@
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
 use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
 use aws_lc_rs::rsa::{KeyPair, KeySize};
 use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use envutil::{ReadError, SecretProblem};
 use serde_json::{Value, json};
 
 use super::{AdcError, SCOPE, ServiceAccount, Settings, TokenSource};
@@ -231,7 +235,7 @@ async fn oversized_token_responses_and_non_regular_credential_paths_are_rejected
 }
 
 #[test]
-fn credential_files_over_64_kib_are_rejected_instead_of_truncated() {
+fn credential_files_must_be_private_and_at_most_64_kib() {
     let fx = fixture("");
     let dir = tempfile::tempdir().expect("dir");
     let path = dir.path().join("adc.json");
@@ -241,6 +245,16 @@ fn credential_files_over_64_kib_are_rejected_instead_of_truncated() {
         raw
     };
     std::fs::write(&path, padded(64 << 10)).expect("write");
+    for mode in [0o640, 0o644] {
+        std::fs::set_permissions(&path, Permissions::from_mode(mode)).expect("chmod");
+        assert!(matches!(
+            ServiceAccount::load(&path),
+            Err(AdcError::Read(ReadError::Refused(
+                SecretProblem::Permissions { .. }
+            )))
+        ));
+    }
+    std::fs::set_permissions(&path, Permissions::from_mode(0o600)).expect("chmod");
     assert!(ServiceAccount::load(&path).is_ok());
     std::fs::write(&path, padded((64 << 10) + 1)).expect("write");
     assert!(matches!(

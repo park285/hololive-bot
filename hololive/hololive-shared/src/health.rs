@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use hololive_process::duration;
+use envutil::duration;
 use serde::Serialize;
 
 const DEFAULT_VERSION: &str = "dev";

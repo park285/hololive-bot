@@ -157,6 +157,6 @@ fn radix(digits: &str) -> (u32, &str) {
 }
 
 pub fn parse_duration(text: &str) -> Option<(bool, Duration)> {
-    let nanos = crate::duration::parse(text)?;
+    let nanos = envutil::duration::parse(text)?;
     Some((nanos < 0, Duration::from_nanos(nanos.unsigned_abs())))
 }

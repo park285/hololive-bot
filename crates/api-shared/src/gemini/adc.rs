@@ -1,7 +1,4 @@
 use std::fmt;
-use std::fs::File;
-use std::io::Read;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,11 +7,10 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use envutil::Env;
+use envutil::{Env, FileAccess, ReadError, read_protected};
 use hololive_shared::failure::Failure;
 use reqwest::header::{CONTENT_TYPE, HeaderValue};
 use reqwest::redirect::Policy;
-use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -43,7 +39,7 @@ const MAX_TOKEN_RESPONSE_BYTES: usize = 64 << 10;
 #[derive(Debug, thiserror::Error)]
 pub enum AdcError {
     #[error("read application default credentials")]
-    Read(#[source] std::io::Error),
+    Read(#[source] ReadError),
     #[error("parse application default credentials")]
     Parse,
     #[error(
@@ -171,36 +167,8 @@ impl ServiceAccount {
     }
 
     pub fn load(path: &Path) -> Result<Self, AdcError> {
-        let preflight = std::fs::metadata(path).map_err(AdcError::Read)?;
-        if !preflight.is_file() {
-            return Err(AdcError::Read(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "application default credentials must be a regular file",
-            )));
-        }
-        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let file = File::from(
-            rustix::fs::open(path, flags, Mode::empty())
-                .map_err(|errno| AdcError::Read(std::io::Error::from(errno)))?,
-        );
-        let opened = file.metadata().map_err(AdcError::Read)?;
-        if !opened.is_file() || opened.dev() != preflight.dev() || opened.ino() != preflight.ino() {
-            return Err(AdcError::Read(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "application default credentials must be a regular file",
-            )));
-        }
-        let capacity = usize::try_from(opened.len().min(MAX_CREDENTIALS_BYTES)).unwrap_or(0);
-        let mut raw = Zeroizing::new(Vec::with_capacity(capacity));
-        file.take(MAX_CREDENTIALS_BYTES + 1)
-            .read_to_end(&mut raw)
+        let raw = read_protected(path, MAX_CREDENTIALS_BYTES, FileAccess::OwnerOnly)
             .map_err(AdcError::Read)?;
-        if raw.len() as u64 > MAX_CREDENTIALS_BYTES {
-            return Err(AdcError::Read(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "application default credentials exceed 64 KiB",
-            )));
-        }
         Self::from_json(&raw)
     }
 

@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use envutil::Env;
+use envutil::duration;
 use hololive_collector_lease::{MAX_ACQUISITION_BATCH, MAX_QUEUE_CAPACITY};
-use hololive_process::duration;
 use hololive_shared::failure::{Context, Failure};
 use hololive_shared::settings::{Strict, required_positive_int, required_seconds};
 use workercontract::MAX_FIXED_DURATION_MS;
