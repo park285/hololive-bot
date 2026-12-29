@@ -121,16 +121,10 @@ fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
     let roots = iris_h3::parse_trust_anchors(identity.authority.as_bytes()).expect("roots");
     let config =
         iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
-    iris_h3::Client::new(
-        config,
-        iris_h3::ClientOptions {
-            host: address.ip().to_string(),
-            port: address.port(),
-            server_name: Some("localhost".to_owned()),
-            guard: None,
-            handshake_timeout: Some(Duration::from_secs(5)),
-        },
-    )
+    let mut options = iris_h3::ClientOptions::new(address.ip().to_string(), address.port());
+    options.server_name = Some("localhost".to_owned());
+    options.handshake_timeout = Some(Duration::from_secs(5));
+    iris_h3::Client::new(config, options)
 }
 
 async fn get(client: &iris_h3::Client, path: &str) -> (StatusCode, http::HeaderMap, Vec<u8>) {

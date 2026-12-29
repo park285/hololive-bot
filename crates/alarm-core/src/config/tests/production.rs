@@ -30,7 +30,7 @@ const PRODUCTION_FAILURES: &[(Overrides<'_>, &str)] = &[
             ("IRIS_BASE_URL_FILE", "/nonexistent/iris/base-url"),
             ("IRIS_H3_SERVER_NAME", "iris.internal"),
         ],
-        "stat file",
+        "read IRIS_BASE_URL_FILE",
     ),
 ];
 

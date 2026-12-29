@@ -300,6 +300,8 @@ async fn leap_day_birthdays_are_celebrated_on_february_28_in_common_years() {
     );
 }
 
+const FORGET_SEEDED_DATES: Statement =
+    Statement::asset("UPDATE members SET birthday = NULL, debut_date = NULL");
 const BORN_TODAY: Statement = Statement::asset(
     "INSERT INTO members (slug, channel_id, english_name, korean_name, short_korean_name, photo, org, sync_source, birthday, debut_date, status, is_graduated)
      VALUES ('today', 'UC_a', 'Today', '오늘', '', NULL, 'Hololive', 'manual', CAST($1::text AS date), DATE '2020-01-01', 'active', false)",
@@ -315,6 +317,10 @@ async fn a_failed_run_is_retried_the_same_day() {
     let lease = admin.acquire().await.expect("admin lease");
     let now = OffsetDateTime::now_utc().to_offset(kst());
     let born = format!("2000-{:02}-{:02}", now.month() as u8, now.day());
+    lease
+        .execute(&FORGET_SEEDED_DATES, &[])
+        .await
+        .expect("forget seeded dates");
     lease
         .execute(&BORN_TODAY, &[&born])
         .await

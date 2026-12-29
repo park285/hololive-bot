@@ -1,3 +1,4 @@
+use gemini::ApiError;
 use hololive_api_shared::scheduleposter::{RowsStatus, Term, Week};
 use hololive_store::member::Member;
 
@@ -13,7 +14,7 @@ use super::super::prompt::{
     TranslateInput, build_extract_prompt, build_translate_prompt, earlier_renderings,
     name_table_members, poster_owner, poster_zone,
 };
-use super::super::vertex::{ApiError, VertexError};
+use super::super::vertex::VertexError;
 use super::{RowsLoop, any_rejected, combine, service_failure};
 use crate::tests::harness::{
     date, members as harness_members, rows_fixture as fixture, rows_text as fixture_text,

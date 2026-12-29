@@ -1,6 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use ::gemini::endpoint::API_KEY_HEADER;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde::de::DeserializeOwned;
 
@@ -108,7 +109,7 @@ impl Client {
             .timeout(self.timeout)
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")
-            .header("x-goog-api-key", self.key.header())
+            .header(API_KEY_HEADER, self.key.header())
             .body(body)
             .send()
             .await

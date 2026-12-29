@@ -2,6 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gemini::endpoint::vertex_base_url;
 use hololive_api_shared::gemini::adc::{AdcError, TokenSource};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use tokio::time::Instant;
@@ -12,13 +13,11 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-pub use error::{ApiError, VertexError};
+pub use error::VertexError;
 pub use request::{Content, GenerationConfig, Part, Schema, ThinkingConfig};
 pub use stream::Response;
 
 const API_VERSION: &str = "v1";
-const GLOBAL_BASE_URL: &str = "https://aiplatform.googleapis.com/";
-const MULTI_REGIONAL: [&str; 2] = ["us", "eu"];
 pub const BASE_URL_ENV: &str = "GOOGLE_VERTEX_BASE_URL";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,16 +36,9 @@ impl Usage {
 }
 
 pub fn base_url(location: &str, override_url: Option<&str>) -> String {
-    if let Some(url) = override_url.filter(|url| !url.is_empty()) {
-        return url.to_owned();
-    }
-    if location == "global" {
-        GLOBAL_BASE_URL.to_owned()
-    } else if MULTI_REGIONAL.contains(&location) {
-        format!("https://aiplatform.{location}.rep.googleapis.com/")
-    } else {
-        format!("https://{location}-aiplatform.googleapis.com/")
-    }
+    override_url
+        .filter(|url| !url.is_empty())
+        .map_or_else(|| vertex_base_url(location), str::to_owned)
 }
 
 #[derive(Clone)]

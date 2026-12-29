@@ -1,14 +1,11 @@
-use std::fs::{self, File};
-use std::io::{self, Read as _};
-use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
+use envutil::{FileAccess, ReadError, SecretProblem, read_protected};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
 const KEY_BYTES: usize = 32;
 const FILE_LIMIT: u64 = 65;
-const GROUP_OTHER_MODE: u32 = 0o077;
 
 #[derive(Debug, Error)]
 pub enum KeyError {
@@ -19,7 +16,7 @@ pub enum KeyError {
     #[error("x session key must be a private regular hex key file")]
     NotPrivate,
     #[error("read X session key failed")]
-    Read(#[source] io::Error),
+    Read(#[source] ReadError),
     #[error("invalid X session key encoding")]
     Encoding,
     #[error("x session key must be 32 bytes")]
@@ -27,31 +24,18 @@ pub enum KeyError {
 }
 
 pub(super) fn read(path: &Path) -> Result<Zeroizing<[u8; KEY_BYTES]>, KeyError> {
-    let mut text = Zeroizing::new(Vec::with_capacity(66));
-    open_private(path)?
-        .take(FILE_LIMIT + 1)
-        .read_to_end(&mut text)
-        .map_err(KeyError::Read)?;
-    decode(text.trim_ascii()).ok_or(KeyError::Encoding)
-}
-
-fn open_private(path: &Path) -> Result<File, KeyError> {
     if !path.is_absolute() {
         return Err(KeyError::Relative);
     }
-    let linked = fs::symlink_metadata(path).map_err(KeyError::Read)?;
-    if !linked.is_file() {
-        return Err(KeyError::NotRegular);
-    }
-    let file = File::open(path).map_err(KeyError::Read)?;
-    let opened = file.metadata().map_err(KeyError::Read)?;
-    let same = opened.dev() == linked.dev() && opened.ino() == linked.ino();
-    let private = opened.mode() & GROUP_OTHER_MODE == 0 && opened.len() <= FILE_LIMIT;
-    if same && opened.is_file() && private {
-        Ok(file)
-    } else {
-        Err(KeyError::NotPrivate)
-    }
+    let text =
+        read_protected(path, FILE_LIMIT, FileAccess::OwnerOnly).map_err(|error| match error {
+            ReadError::Refused(SecretProblem::Symlink | SecretProblem::NotRegular) => {
+                KeyError::NotRegular
+            }
+            ReadError::Refused(_) => KeyError::NotPrivate,
+            error => KeyError::Read(error),
+        })?;
+    decode(text.trim_ascii()).ok_or(KeyError::Encoding)
 }
 
 fn decode(text: &[u8]) -> Option<Zeroizing<[u8; KEY_BYTES]>> {

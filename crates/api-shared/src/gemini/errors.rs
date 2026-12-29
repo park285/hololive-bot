@@ -1,14 +1,6 @@
 use std::io;
 
-const SAFETY_CODES: [&str; 5] = [
-    "safety",
-    "prohibited_content",
-    "blocklist",
-    "image_safety",
-    "content_blocked",
-];
-const FAILED_PRECONDITION: &str = "FAILED_PRECONDITION";
-const API_KEY_INVALID: &str = "API_KEY_INVALID";
+use ::gemini::decisions::BadRequest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("gemini request failed{}", cause.map_or_default(|kind| format!(": {kind}")))]
@@ -147,32 +139,18 @@ impl Error {
     }
 }
 
-fn known(value: Option<&str>, candidates: &[&'static str]) -> Option<&'static str> {
-    value.and_then(|value| candidates.iter().copied().find(|known| *known == value))
-}
-
 pub(super) fn bad_request(raw: &[u8]) -> Error {
-    let mut status = StatusError::new(400);
-    let body = serde_json::from_slice::<serde_json::Value>(raw).ok();
-    let error = body.as_ref().and_then(|body| body.get("error"));
-    let text = |key| {
-        error
-            .and_then(|error| error.get(key))
-            .and_then(serde_json::Value::as_str)
+    let BadRequest {
+        safety_code,
+        status,
+        reason,
+    } = BadRequest::from_body(raw);
+    let status = StatusError {
+        safety_code,
+        status,
+        reason,
+        ..StatusError::new(400)
     };
-    status.safety_code = known(text("code"), &SAFETY_CODES);
-    status.status = known(text("status"), &[FAILED_PRECONDITION]);
-    status.reason = error
-        .and_then(|error| error.get("details"))
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .find_map(|detail| {
-            known(
-                detail.get("reason").and_then(serde_json::Value::as_str),
-                &[API_KEY_INVALID],
-            )
-        });
     if status.safety_blocked() {
         Error::Blocked(Some(status))
     } else if status.configuration_failure() {

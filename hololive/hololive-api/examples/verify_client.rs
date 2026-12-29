@@ -2,6 +2,7 @@ use std::error::Error;
 use std::future;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -19,6 +20,7 @@ const CA_FILE: &str = "/fixture/ca.pem";
 const CERT_FILE: &str = "/fixture/cert.pem";
 const KEY_FILE: &str = "/fixture/key.pem";
 const IRIS: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 3443);
+const MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).expect("non-zero");
 const DEADLINE: Duration = Duration::from_mins(1);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const ROUTES: [(&str, u16); 3] = [
@@ -87,15 +89,12 @@ fn pool_options() -> Options {
 }
 
 async fn serve_iris() -> Result<(), Failure> {
-    let server = iris_h3::Server::bind(&iris_h3::ServerOptions {
-        address: IRIS,
-        cert_file: CERT_FILE.into(),
-        key_file: KEY_FILE.into(),
-        reload_interval: Duration::from_hours(1),
-        header_read_timeout: Duration::from_secs(10),
-        body_read_timeout: Some(Duration::from_secs(10)),
-        max_connections: None,
-    })?;
+    let server = iris_h3::Server::bind(&iris_h3::ServerOptions::new(
+        IRIS,
+        CERT_FILE,
+        KEY_FILE,
+        MAX_CONNECTIONS,
+    ))?;
     server
         .serve(|request| async move { ready(&request) }, future::pending())
         .await;
@@ -122,16 +121,9 @@ async fn request(method: &str, path: &str, expected: &str, body: &str) -> Result
         .ok_or("path outside verification routes")?;
     let anchors = iris_h3::load_trust_anchors(Path::new(CA_FILE))?;
     let config = iris_h3::client_config(&anchors, iris_h3::QuicSettings::STACK)?;
-    let client = iris_h3::Client::new(
-        config,
-        iris_h3::ClientOptions {
-            host: Ipv4Addr::LOCALHOST.to_string(),
-            port,
-            server_name: None,
-            guard: None,
-            handshake_timeout: Some(REQUEST_TIMEOUT),
-        },
-    );
+    let mut options = iris_h3::ClientOptions::new(Ipv4Addr::LOCALHOST.to_string(), port);
+    options.handshake_timeout = Some(REQUEST_TIMEOUT);
+    let client = iris_h3::Client::new(config, options);
     let call = Call {
         method,
         path,

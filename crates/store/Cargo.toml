@@ -14,6 +14,7 @@ templates = ["dep:kakaoformat", "dep:minijinja", "dep:templates", "dep:templates
 [dependencies]
 aws-lc-rs.workspace = true
 cache = { workspace = true, optional = true }
+envutil.workspace = true
 hololive-db.workspace = true
 hololive-model.workspace = true
 hololive-shared.workspace = true

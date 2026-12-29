@@ -2,7 +2,6 @@ use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -13,7 +12,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use iris_h3::{DEFAULT_RELOAD_INTERVAL, Drained, RemoteAddr, RequestBody, Server, ServerOptions};
+use iris_h3::{Drained, RemoteAddr, RequestBody, Server, ServerOptions};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::task::JoinHandle;
@@ -108,16 +107,15 @@ impl Bound {
 }
 
 fn bind_h3(server: &ServerSettings) -> Result<Server, Failure> {
-    Server::bind(&ServerOptions {
-        address: resolve(&server.h3_addr).context("H3 server: resolve HOLOLIVE_H3_ADDR")?,
-        cert_file: PathBuf::from(&server.h3_cert_file),
-        key_file: PathBuf::from(&server.h3_key_file),
-        reload_interval: DEFAULT_RELOAD_INTERVAL,
-        header_read_timeout: READ_HEADER_TIMEOUT,
-        body_read_timeout: Some(BODY_READ_TIMEOUT),
-        max_connections: Some(MAX_H3_CONNECTIONS),
-    })
-    .context("H3 server")
+    let mut options = ServerOptions::new(
+        resolve(&server.h3_addr).context("H3 server: resolve HOLOLIVE_H3_ADDR")?,
+        &server.h3_cert_file,
+        &server.h3_key_file,
+        MAX_H3_CONNECTIONS,
+    );
+    options.header_read_timeout = READ_HEADER_TIMEOUT;
+    options.body_read_timeout = Some(BODY_READ_TIMEOUT);
+    Server::bind(&options).context("H3 server")
 }
 
 fn bind_optional_tcp(

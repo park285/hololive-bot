@@ -1,14 +1,6 @@
-use serde::Deserialize;
+use gemini::ApiError;
 
 const MAX_ERROR_BODY_BYTES: usize = 64 << 10;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct ApiError {
-    pub code: i64,
-    pub message: String,
-    pub status: String,
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum VertexError {
@@ -57,18 +49,8 @@ impl VertexError {
     }
 }
 
-#[derive(Deserialize)]
-struct Envelope {
-    error: Option<ApiError>,
-}
-
 pub(super) async fn read_api_error(mut response: reqwest::Response) -> ApiError {
     let status = response.status();
-    let fallback = || ApiError {
-        code: i64::from(status.as_u16()),
-        status: status.to_string(),
-        message: String::new(),
-    };
     let mut body = Vec::new();
     while let Ok(Some(chunk)) = response.chunk().await {
         body.extend_from_slice(&chunk);
@@ -76,15 +58,15 @@ pub(super) async fn read_api_error(mut response: reqwest::Response) -> ApiError 
             break;
         }
     }
-    match serde_json::from_slice::<Envelope>(&body) {
-        Ok(Envelope {
-            error: Some(mut error),
-        }) => {
-            if error.code == 0 {
-                error.code = i64::from(status.as_u16());
-            }
-            error
-        }
-        _ => fallback(),
+    let Some(mut error) = ApiError::from_body(&body) else {
+        return ApiError {
+            code: i64::from(status.as_u16()),
+            status: status.to_string(),
+            message: String::new(),
+        };
+    };
+    if error.code == 0 {
+        error.code = i64::from(status.as_u16());
     }
+    error
 }

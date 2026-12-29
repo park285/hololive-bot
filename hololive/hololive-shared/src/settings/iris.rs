@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
-use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
-use envutil::Env;
+use envutil::{Env, FileAccess, read_protected};
 use iris_client::{Client, ClientBuilder, TransportKind, parse_base_endpoint};
 use percent_encoding::percent_decode_str;
 
@@ -13,8 +11,7 @@ use crate::failure::{Context, Failure};
 use crate::runtimepolicy;
 use crate::secret::Secret;
 
-const MAX_FILE_MODE: u32 = 0o644;
-const WORLD_WRITABLE: u32 = 0o002;
+const MAX_BASE_URL_FILE_BYTES: u64 = 4096;
 const FILE_HOSTS_REQUIRED: &str =
     "IRIS_BASE_URL_FILE requires IRIS_H3_SERVER_NAME or IRIS_BASE_URL_ALLOWED_HOSTS";
 
@@ -120,11 +117,15 @@ impl IrisSettings {
         }
         let path = file_path(raw, self.verify_base_url_file)
             .context("validate IRIS_BASE_URL_FILE path")?;
-        if self.verify_base_url_file {
-            verify_file(&path).context("validate IRIS_BASE_URL_FILE")?;
-        }
-        let text = fs::read_to_string(&path).context("read IRIS_BASE_URL_FILE")?;
-        file_endpoint(&text, &allowed).context("validate IRIS_BASE_URL_FILE URL")
+        let access = if self.verify_base_url_file {
+            FileAccess::TrustedOwner
+        } else {
+            FileAccess::Unrestricted
+        };
+        let bytes = read_protected(&path, MAX_BASE_URL_FILE_BYTES, access)
+            .context("read IRIS_BASE_URL_FILE")?;
+        let text = str::from_utf8(&bytes).context("read IRIS_BASE_URL_FILE")?;
+        file_endpoint(text, &allowed).context("validate IRIS_BASE_URL_FILE URL")
     }
 }
 
@@ -165,54 +166,6 @@ fn file_path(raw: &str, strict: bool) -> Result<PathBuf, Failure> {
         }
     }
     std::path::absolute(path).context("resolve absolute path")
-}
-
-fn verify_file(path: &Path) -> Result<(), Failure> {
-    let metadata = fs::symlink_metadata(path).context("stat file")?;
-    if metadata.file_type().is_symlink() {
-        return Err(Failure::new("file must not be a symlink"));
-    }
-    if !metadata.is_file() {
-        return Err(Failure::new("file must be regular"));
-    }
-    let owner = metadata.uid();
-    if owner != 0 && owner != rustix::process::geteuid().as_raw() {
-        return Err(Failure::new(format!(
-            "file owner uid {owner} must be root or the running uid"
-        )));
-    }
-    let mode = metadata.permissions().mode() & 0o777;
-    if mode & !MAX_FILE_MODE != 0 || mode & WORLD_WRITABLE != 0 {
-        return Err(Failure::new(format!(
-            "file permission {mode:04o} exceeds 0644"
-        )));
-    }
-    verify_parents(path)
-}
-
-fn verify_parents(path: &Path) -> Result<(), Failure> {
-    let mut current = PathBuf::new();
-    for part in path.parent().into_iter().flat_map(Path::components) {
-        current.push(part);
-        if !matches!(part, Component::Normal(_)) {
-            continue;
-        }
-        let metadata = fs::symlink_metadata(&current)
-            .context(format!("stat parent path component {}", current.display()))?;
-        if metadata.file_type().is_symlink() {
-            return Err(Failure::new(format!(
-                "parent directory path must not include symlink: {}",
-                current.display()
-            )));
-        }
-        if !metadata.is_dir() {
-            return Err(Failure::new(format!(
-                "parent path component must be directory: {}",
-                current.display()
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn file_endpoint(raw: &str, allowed: &BTreeSet<String>) -> Result<String, Failure> {
