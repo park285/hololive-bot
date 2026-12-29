@@ -30,4 +30,4 @@ pub use config::{
 pub use metrics::Metrics;
 pub use service::{Clock, CollectTrigger, Deps, Members, MembersUnavailable, Service};
 pub use source::SourceError;
-pub use vertex::{ApiError, BASE_URL_ENV, Vertex, VertexError, base_url};
+pub use vertex::{BASE_URL_ENV, Vertex, VertexError, base_url};

@@ -1,13 +1,16 @@
 use std::collections::HashSet;
 
-use serde::Deserialize;
-use serde_json::Value;
+use gemini::DecodeError;
+use gemini::generate::{Chunk, UsageMetadata};
+use gemini::sse::{Decoder, LimitError, Limits};
 
 use super::Usage;
-use super::error::{ApiError, VertexError};
+use super::error::VertexError;
 
-pub(super) const MAX_EVENT_BYTES: usize = 16 << 20;
-pub(super) const MAX_STREAM_BYTES: usize = 64 << 20;
+pub(super) const LIMITS: Limits = Limits {
+    event_bytes: 16 << 20,
+    stream_bytes: 64 << 20,
+};
 const MAX_CONTINUATION_HOPS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,61 +121,13 @@ impl Response {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct ChunkPart {
-    text: String,
-    thought: bool,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct ChunkContent {
-    parts: Vec<ChunkPart>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct ChunkCandidate {
-    content: Option<ChunkContent>,
-    finish_reason: String,
-    continuation_token: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct ChunkFeedback {
-    block_reason: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct ChunkUsage {
-    #[serde(rename = "promptTokenCount")]
-    prompt: i32,
-    #[serde(rename = "candidatesTokenCount")]
-    candidates: i32,
-    #[serde(rename = "thoughtsTokenCount")]
-    thoughts: i32,
-    #[serde(rename = "toolUsePromptTokenCount")]
-    tool_use_prompt: i32,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Chunk {
-    candidates: Vec<Option<ChunkCandidate>>,
-    prompt_feedback: Option<ChunkFeedback>,
-    usage_metadata: Option<ChunkUsage>,
-}
-
 pub(super) struct Streamed {
     model: String,
     response: Response,
     feedback: bool,
     seen_tokens: HashSet<String>,
     hops: usize,
-    hop_usage: Option<ChunkUsage>,
+    hop_usage: Option<UsageMetadata>,
     spent: Usage,
 }
 
@@ -197,15 +152,18 @@ impl Streamed {
         let Some(hop) = self.hop_usage.take() else {
             return;
         };
+        let prompt = hop.prompt_token_count.unwrap_or_default();
+        let candidates = hop.candidates_token_count.unwrap_or_default();
+        let thoughts = hop.thoughts_token_count.unwrap_or_default();
         self.spent.model.clone_from(&self.model);
-        self.spent.prompt += hop.prompt;
-        self.spent.tool_use_prompt += hop.tool_use_prompt;
-        self.spent.thoughts += hop.thoughts;
-        self.spent.output += hop.candidates;
+        self.spent.prompt += prompt;
+        self.spent.tool_use_prompt += hop.tool_use_prompt_token_count.unwrap_or_default();
+        self.spent.thoughts += thoughts;
+        self.spent.output += candidates;
         let total = self.response.usage.get_or_insert_default();
-        total.prompt += hop.prompt;
-        total.candidates += hop.candidates;
-        total.thoughts += hop.thoughts;
+        total.prompt += prompt;
+        total.candidates += candidates;
+        total.thoughts += thoughts;
     }
 
     fn merge(&mut self, chunk: Chunk) {
@@ -224,6 +182,7 @@ impl Streamed {
             let mut texts = content
                 .parts
                 .into_iter()
+                .flatten()
                 .filter(|part| !part.thought && !part.text.is_empty())
                 .map(|part| part.text)
                 .peekable();
@@ -282,95 +241,38 @@ impl Streamed {
     }
 }
 
-fn split_event(buffer: &[u8]) -> Option<(usize, usize)> {
-    let lf = buffer
-        .windows(2)
-        .position(|w| w == b"\n\n")
-        .map(|index| (index, index + 2));
-    let crlf = buffer
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|index| (index, index + 4));
-    match (lf, crlf) {
-        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
+const fn over_limit(error: LimitError) -> VertexError {
+    match error {
+        LimitError::Event(_) => VertexError::InvalidChunk,
+        LimitError::Stream(_) => VertexError::TooLarge,
     }
 }
 
-fn drop_cr(line: &[u8]) -> &[u8] {
-    line.trim_suffix(b"\r")
-}
-
-fn handle_event(block: &[u8], streamed: &mut Streamed) -> Result<(), VertexError> {
-    let mut data: Option<Vec<u8>> = None;
-    for line in block.split(|&b| b == b'\n').map(drop_cr) {
-        if line.is_empty() || line.starts_with(b":") {
-            continue;
-        }
-        let (field, value) = line.split_once(|&byte| byte == b':').unwrap_or((line, &[]));
-        let value = value.trim_prefix(b" ");
-        match field {
-            b"data" => {
-                let data = data.get_or_insert_default();
-                if !data.is_empty() {
-                    data.push(b'\n');
-                }
-                data.extend_from_slice(value);
-            }
-            b"event" | b"id" | b"retry" => {}
-            _ => {
-                return Err(serde_json::from_slice::<ErrorEnvelope>(block)
-                    .ok()
-                    .and_then(|envelope| envelope.error)
-                    .map_or(VertexError::InvalidChunk, VertexError::Api));
-            }
-        }
+fn undecodable(error: DecodeError) -> VertexError {
+    match error {
+        DecodeError::Api(error) => VertexError::Api(error),
+        DecodeError::Syntax | DecodeError::Shape | DecodeError::Field => VertexError::InvalidChunk,
     }
-    let Some(data) = data else {
-        return Ok(());
-    };
-    let raw: Value = serde_json::from_slice(&data).map_err(|_| VertexError::InvalidChunk)?;
-    if raw.get("error").is_some_and(|error| !error.is_null())
-        && let Ok(ErrorEnvelope { error: Some(error) }) = serde_json::from_value(raw.clone())
-    {
-        return Err(VertexError::Api(error));
-    }
-    let chunk: Chunk = serde_json::from_value(raw).map_err(|_| VertexError::InvalidChunk)?;
-    streamed.merge(chunk);
-    Ok(())
-}
-
-#[derive(Deserialize)]
-struct ErrorEnvelope {
-    error: Option<ApiError>,
 }
 
 pub(super) async fn read(
     mut response: reqwest::Response,
     streamed: &mut Streamed,
 ) -> Result<(), VertexError> {
-    let mut buffer: Vec<u8> = Vec::new();
-    let mut received = 0_usize;
-    loop {
-        while let Some((end, next)) = split_event(&buffer) {
-            handle_event(drop_cr(&buffer[..end]), streamed)?;
-            buffer.drain(..next);
+    let mut decoder = Decoder::new(LIMITS);
+    let mut open = true;
+    while open {
+        if let Some(chunk) = response.chunk().await.map_err(VertexError::from_reqwest)? {
+            decoder.feed(&chunk).map_err(over_limit)?;
+        } else {
+            decoder.finish();
+            open = false;
         }
-        match response.chunk().await.map_err(VertexError::from_reqwest)? {
-            Some(chunk) => {
-                received = received.saturating_add(chunk.len());
-                if received > MAX_STREAM_BYTES {
-                    return Err(VertexError::TooLarge);
-                }
-                if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
-                    return Err(VertexError::InvalidChunk);
-                }
-                buffer.extend_from_slice(&chunk);
+        while let Some(event) = decoder.next_event().map_err(over_limit)? {
+            if let Some(chunk) = Chunk::from_event(event).map_err(undecodable)? {
+                streamed.merge(chunk);
             }
-            None => break,
         }
     }
-    handle_event(drop_cr(&buffer), streamed)
+    Ok(())
 }

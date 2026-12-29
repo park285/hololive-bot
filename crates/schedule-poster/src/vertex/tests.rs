@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use gemini::ApiError;
 use hololive_api_shared::scheduleposter::{Image, ImageType};
 use tokio::time::Instant;
 
@@ -433,15 +434,15 @@ async fn a_stream_of_small_events_has_a_total_size_limit() {
         let body = comment.repeat(size / comment.len());
         streamed_body(format!("{body}data: {answer}\n\n"))
     };
-    let allowed = stream(stream::MAX_STREAM_BYTES / 2).await;
+    let allowed = stream(stream::LIMITS.stream_bytes / 2).await;
     assert_eq!(allowed.expect("response").content().as_deref(), Some("[]"));
-    let refused = stream(stream::MAX_STREAM_BYTES + (1 << 20)).await;
+    let refused = stream(stream::LIMITS.stream_bytes + (1 << 20)).await;
     std::assert_matches!(refused, Err(VertexError::TooLarge));
 }
 
 #[tokio::test]
 async fn oversized_event_chunk_is_rejected() {
-    let payload = vec![b'a'; stream::MAX_EVENT_BYTES + 1];
+    let payload = vec![b'a'; stream::LIMITS.event_bytes + 1];
     let server = serve(move |seen| {
         fixture::token_reply(seen).unwrap_or_else(|| Reply {
             status: 200,

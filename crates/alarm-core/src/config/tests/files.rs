@@ -121,8 +121,12 @@ fn production_checks_the_base_url_file_before_startup() {
     let (_guard, dir) = canonical_dir();
     let good = write_mode(&dir.join("base-url"), "https://iris.internal:3443", 0o644);
     let open = write_mode(&dir.join("open-url"), "https://iris.internal:3443", 0o666);
+    let large = write_mode(&dir.join("large-url"), &" ".repeat(4097), 0o644);
     let link = dir.join("link-url");
     symlink(&good, &link).expect("symlink");
+    let linked_parent = dir.join("linked-parent");
+    symlink(&dir, &linked_parent).expect("parent symlink");
+    let behind_link = linked_parent.join("base-url");
     let unclean = format!("{}/./base-url", dir.display());
     let with_file = |path: &str| {
         production_env(&[
@@ -132,8 +136,13 @@ fn production_checks_the_base_url_file_before_startup() {
     };
     RuntimeConfig::load(&with_file(&good)).expect("regular 0644 file");
     for (path, want) in [
-        (open.as_str(), "file permission 0666 exceeds 0644"),
-        (&link.to_string_lossy(), "file must not be a symlink"),
+        (open.as_str(), "has insecure permissions 0666"),
+        (&large, "is larger than 4096 bytes"),
+        (&link.to_string_lossy(), "path must not contain a symlink"),
+        (
+            &behind_link.to_string_lossy(),
+            "path must not contain a symlink",
+        ),
         (&unclean, "path must be clean"),
     ] {
         let got = rejection(&with_file(path));

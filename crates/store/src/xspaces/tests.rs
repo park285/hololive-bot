@@ -155,8 +155,10 @@ fn key_files_must_be_absolute_regular_files() {
 #[test]
 fn key_files_must_be_private_hex() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let shared = key_file(dir.path(), &"ab".repeat(32), 0o640);
-    assert!(matches!(key::read(&shared), Err(KeyError::NotPrivate)));
+    for (text, mode) in [("ab".repeat(32), 0o640), ("ab".repeat(33), 0o600)] {
+        let path = key_file(dir.path(), &text, mode);
+        assert!(matches!(key::read(&path), Err(KeyError::NotPrivate)));
+    }
     for text in ["zz".repeat(32), "ab".repeat(16)] {
         let path = key_file(dir.path(), &text, 0o600);
         assert!(matches!(key::read(&path), Err(KeyError::Encoding)));

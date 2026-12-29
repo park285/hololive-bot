@@ -11,7 +11,7 @@ name = "hololive_shared"
 path = "src/lib.rs"
 
 [features]
-iris = ["dep:iris-client", "dep:percent-encoding", "dep:rustix"]
+iris = ["dep:iris-client", "dep:percent-encoding"]
 
 [dependencies]
 aws-lc-rs.workspace = true
@@ -25,7 +25,6 @@ icu_normalizer.workspace = true
 jsonv.workspace = true
 kakaoformat.workspace = true
 regex.workspace = true
-rustix = { workspace = true, optional = true, features = ["process"] }
 rustls-platform-verifier.workspace = true
 rustls.workspace = true
 serde.workspace = true

@@ -238,21 +238,12 @@ impl Client {
         let roots = iris_h3::load_trust_anchors(trust.ca_cert_file).map_err(Error::Transport)?;
         let config = iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK)
             .map_err(Error::Transport)?;
-        let h3 = iris_h3::Client::new(
-            config,
-            iris_h3::ClientOptions {
-                host: url
-                    .host_str()
-                    .unwrap_or_default()
-                    .trim_matches(['[', ']'])
-                    .to_owned(),
-                port: url.port_or_known_default().unwrap_or(443),
-                server_name: Some(trust.server_name.trim().to_owned()),
-                guard: None,
-                handshake_timeout: Some(TIMEOUT),
-            },
-        );
-        Self::new(h3, base_url, api_key)
+        let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+        let port = url.port_or_known_default().unwrap_or(443);
+        let mut options = iris_h3::ClientOptions::new(host, port);
+        options.server_name = Some(trust.server_name.trim().to_owned());
+        options.handshake_timeout = Some(TIMEOUT);
+        Self::new(iris_h3::Client::new(config, options), base_url, api_key)
     }
 
     async fn exchange<B: Serialize + Sync>(

@@ -57,16 +57,10 @@ pub fn client(identity: &Identity, bound: SocketAddr) -> iris_h3::Client {
     let roots = iris_h3::parse_trust_anchors(identity.authority.as_bytes()).expect("roots");
     let config =
         iris_h3::client_config(&roots, iris_h3::QuicSettings::STACK).expect("client config");
-    iris_h3::Client::new(
-        config,
-        iris_h3::ClientOptions {
-            host: Ipv4Addr::LOCALHOST.to_string(),
-            port: bound.port(),
-            server_name: Some("localhost".to_owned()),
-            guard: None,
-            handshake_timeout: Some(Duration::from_secs(5)),
-        },
-    )
+    let mut options = iris_h3::ClientOptions::new(Ipv4Addr::LOCALHOST.to_string(), bound.port());
+    options.server_name = Some("localhost".to_owned());
+    options.handshake_timeout = Some(Duration::from_secs(5));
+    iris_h3::Client::new(config, options)
 }
 
 pub struct Call<'a> {
