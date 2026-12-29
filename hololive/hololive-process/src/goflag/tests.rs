@@ -102,7 +102,7 @@ fn durations_accept_compound_values_and_one_optional_sign() {
         parse_duration("-1.5h"),
         Some((true, Duration::from_mins(90)))
     );
-    for zero in ["0", "-0", "+0", ".00000000001h"] {
+    for zero in ["0", "-0", "+0"] {
         assert_eq!(parse_duration(zero), Some((false, Duration::ZERO)));
     }
 }
@@ -136,6 +136,10 @@ fn durations_preserve_signed_limits_and_fractional_precision() {
     assert_eq!(
         parse_duration("0.0000000001h"),
         Some((false, Duration::from_nanos(360)))
+    );
+    assert_eq!(
+        parse_duration(".00000000001h"),
+        Some((false, Duration::from_nanos(36)))
     );
     assert_eq!(
         parse_duration("1us2µs3μs"),

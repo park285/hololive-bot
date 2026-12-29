@@ -11,6 +11,7 @@ name = "hololive_process"
 path = "src/lib.rs"
 
 [dependencies]
+envutil.workspace = true
 signal-hook.workspace = true
 thiserror.workspace = true
 

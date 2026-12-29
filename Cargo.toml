@@ -40,7 +40,7 @@ resolver = "3"
 
 [workspace.dependencies]
 cache = { package = "iris-shared-cache", version = "0.1.3" }
-envutil = { package = "iris-shared-envutil", version = "0.2.2" }
+envutil = { package = "iris-shared-envutil", version = "0.2.3" }
 workercontract = { package = "iris-shared-workercontract", version = "0.2.3" }
 iris-h3 = { package = "iris-shared-h3", version = "0.3.5" }
 iris-client = { package = "iris-client-rs", git = "https://github.com/park285/iris-client-rs.git", rev = "662531c62e609a97c5a08bbc388aac6e8cd828c1" }
@@ -49,9 +49,9 @@ httputil = { package = "iris-shared-httputil", version = "0.2.3" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.2" }
 kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.3" }
 logging = { package = "iris-shared-logging", version = "0.2.4" }
-sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.3" }
+sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.4" }
 templates = { package = "iris-shared-templates", version = "0.1.1", features = ["minijinja"] }
-templates-sqlite = { package = "iris-shared-templates-sqlite", version = "0.1.1", features = ["minijinja"] }
+templates-sqlite = { package = "iris-shared-templates-sqlite", version = "0.1.2", features = ["minijinja"] }
 hololive-process = { path = "hololive/hololive-process" }
 hololive-shared = { path = "hololive/hololive-shared" }
 hololive-model = { path = "crates/model" }

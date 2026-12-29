@@ -22,7 +22,7 @@ admin plane은 `SCHEDULE_POSTER_CONFIG_FILE`이 있으면 X·유튜브의 멤버
 설정 파일에 적은 키는 기본값보다 앞서므로, `translation.rows.extract`나 `translation.rows.translate`에 `model`·`thinking_level`·`timeout_seconds`를 직접 적어 둔 설정은 그 단계의 기본값이 바뀌어도 적어 둔 값을 계속 씁니다.
 예: `"rows":{"translate":{"thinking_level":"HIGH"}}`.
 변경 감지의 `change_poll_seconds`, `translation.rows.match`, `translation.rows.decide`는 [일정 변경 감지](schedule-poster-changes.md)에 있습니다.
-Vertex 인증은 `GOOGLE_APPLICATION_CREDENTIALS`(서비스 계정 ADC)로 공급합니다.
+Vertex 인증은 `GOOGLE_APPLICATION_CREDENTIALS`(서비스 계정 ADC)로 공급합니다. 이 파일은 실행 UID가 소유하고 권한이 0400이나 0600이어야 합니다.
 Quadlet은 `HOLOLIVE_SCHEDULE_POSTER_ENABLED=1`일 때 `optional/schedule-poster` drop-in으로 두 파일을 mount합니다.
 자동 검토 키는 `HOLOLIVE_SCHEDULE_POSTER_REVIEW_ENABLED=1`일 때 `optional/schedule-poster-review` drop-in이 `/etc/stack-secrets/hololive-bot/gemini/api-key`(키 한 줄, 실행 UID 전용 0600)를 mount합니다.
 이 파일이 없으면 hololive-api 컨테이너가 시작하지 않으므로 키를 먼저 등록한 뒤 켭니다.

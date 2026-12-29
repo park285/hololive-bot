@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use envutil::Env;
-use hololive_process::duration;
+use envutil::duration;
 
 use crate::runtimepolicy::{
     self, NOTIFICATION_EGRESS_ROLE_ENV, NOTIFICATION_EGRESS_ROLE_OFF, SslModeError,
