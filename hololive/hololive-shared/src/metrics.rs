@@ -3,7 +3,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use workercontract::{MetricFamily, MetricType};
+use workercontract::{MetricFamily, MetricType, escape_help, escape_label_value};
 
 const LOGGING: [Metric<'static>; 4] = [
     Metric::counter(
@@ -223,7 +223,7 @@ impl Families {
                 "# HELP ",
                 name,
                 " ",
-                &escape(&family.help, false),
+                &escape_help(&family.help),
                 "\n# TYPE ",
                 name,
                 " ",
@@ -252,25 +252,12 @@ fn label_text(labels: &[(&str, &str)]) -> String {
         if position > 0 {
             text.push(',');
         }
-        for part in [*name, "=\"", &escape(value, true), "\""] {
+        for part in [*name, "=\"", &escape_label_value(value), "\""] {
             text.push_str(part);
         }
     }
     text.push('}');
     text
-}
-
-fn escape(text: &str, quotes: bool) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '\\' => escaped.push_str("\\\\"),
-            '\n' => escaped.push_str("\\n"),
-            '"' if quotes => escaped.push_str("\\\""),
-            other => escaped.push(other),
-        }
-    }
-    escaped
 }
 
 fn format_float(value: f64) -> String {

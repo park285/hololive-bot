@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use hololive_render_schedule::same_text;
+use time::macros::offset;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::Error;
@@ -25,6 +26,7 @@ pub const WEEKLY_POST_HEAD: &str = "주간 일정표 합방 · ";
 pub const WEEKLY_POST_MIN: i64 = 1 << 62;
 const WATCH_URL_HEAD: &str = "https://www.youtube.com/watch?v=";
 const X_URL_HEAD: &str = "https://x.com/i/status/";
+pub const JST: UtcOffset = offset!(+9);
 
 pub fn watch_url(video_id: &str) -> Option<String> {
     let valid = video_id.len() == 11
@@ -104,10 +106,6 @@ pub fn normalize_day_time(day: Date, start: &str) -> (Date, String) {
     (rolled, format!("{:02}:{minute}", hour % 24))
 }
 
-pub fn jst() -> UtcOffset {
-    UtcOffset::from_whole_seconds(9 * 3600).unwrap_or(UtcOffset::UTC)
-}
-
 impl Row {
     pub fn jst_start(&self) -> Option<OffsetDateTime> {
         let (day, start) = normalize_day_time(self.day, &self.start);
@@ -115,7 +113,7 @@ impl Row {
         Some(
             day.with_hms(hour.parse().ok()?, minute.parse().ok()?, 0)
                 .ok()?
-                .assume_offset(jst()),
+                .assume_offset(JST),
         )
     }
 }

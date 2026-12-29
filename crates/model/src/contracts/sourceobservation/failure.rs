@@ -281,11 +281,7 @@ pub struct FailureDiagnostic {
 impl FailureDiagnostic {
     pub fn storable(tuple: DurableTuple, detail: &str) -> Self {
         let cleaned = detail.replace('\0', "\u{FFFD}");
-        let mut cut = cleaned.len().min(MAX_FAILURE_DETAIL_BYTES);
-        while !cleaned.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        let trimmed = cleaned[..cut].trim();
+        let trimmed = cleaned[..cleaned.floor_char_boundary(MAX_FAILURE_DETAIL_BYTES)].trim();
         let detail = if trimmed.is_empty() {
             tuple.code().as_str()
         } else {

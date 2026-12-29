@@ -146,6 +146,9 @@ rust-version = "1.101.0"
 license = "Apache-2.0"
 publish = false
 
+[workspace.lints.cargo]
+unused_workspace_dependencies = "deny"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unused_must_use = "deny"

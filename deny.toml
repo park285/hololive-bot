@@ -32,6 +32,8 @@ deny = [
     { crate = "native-tls", reason = "aws-lc-rs is the only TLS crypto provider" },
     { crate = "aes", reason = "direct cryptography uses aws-lc-rs" },
     { crate = "cbc", reason = "direct cryptography uses aws-lc-rs" },
+    { crate = "hmac", wrappers = ["postgres-protocol"], reason = "direct cryptography uses aws-lc-rs; postgres-protocol computes SCRAM proofs with RustCrypto" },
+    { crate = "sha2", wrappers = ["postgres-protocol", "tokio-postgres-rustls"], reason = "direct cryptography uses aws-lc-rs; the PostgreSQL driver hashes SCRAM and channel-binding data with RustCrypto" },
     { crate = "sha1", wrappers = ["tungstenite"], reason = "direct cryptography uses aws-lc-rs; tungstenite computes the RFC 6455 Sec-WebSocket-Accept digest for the kakaotalk-bot gateway" },
 ]
 skip = [
@@ -45,6 +47,9 @@ skip = [
 [bans.build]
 executables = "deny"
 interpreted = "deny"
+enable-builtin-globs = true
+include-dependencies = true
+include-archives = true
 allow-build-scripts = [
     { name = "aws-lc-rs" },
     { name = "aws-lc-sys" },
@@ -75,14 +80,20 @@ allow-build-scripts = [
     { name = "thiserror" },
     { name = "zmij" },
 ]
-
-[[bans.build.bypass]]
-name = "aws-lc-rs"
-allow-globs = ["scripts/*.sh", "util/*.rs"]
-
-[[bans.build.bypass]]
-name = "aws-lc-sys"
-allow-globs = ["aws-lc/crypto/**/*.pl", "builder/prebuilt-nasm.sh"]
+bypass = [
+    { crate = "arc-swap", allow-globs = ["ci-check.sh"] },
+    { crate = "aws-lc-rs", allow-globs = ["scripts/*.sh", "util/process-criterion-csv.rs"] },
+    { crate = "aws-lc-sys", allow-globs = ["aws-lc/crypto/**/*.pl", "aws-lc/crypto/err/err_data_generate.go", "builder/*.bat", "builder/*.sh"] },
+    { crate = "deadpool-postgres", allow-globs = ["check_api_leaks.py"] },
+    { crate = "read-fonts", allow-globs = ["scripts/*.py"] },
+    { crate = "rustls-platform-verifier", allow-globs = ["src/tests/verification_mock/ca.go"] },
+    { crate = "sharded-slab", allow-globs = ["bin/loom.sh"] },
+    { crate = "skrifa", allow-globs = ["scripts/*.py"] },
+    { crate = "tokio-postgres-rustls", allow-globs = ["tests/support/sql_setup.sh"] },
+    { crate = "unicode-normalization", allow-globs = ["scripts/unicode.py"] },
+    { crate = "untrusted", allow-globs = ["mk/*"] },
+    { crate = "vcpkg", allow-globs = ["*.sh", "tests/*.sh"] },
+]
 
 [bans.std-replacements]
 

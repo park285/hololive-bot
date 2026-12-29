@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use hololive_render::Photo;
 use hololive_render::draw::unicode::{is_decimal_digit, is_format, is_letter};
 use icu_normalizer::ComposingNormalizerBorrowed;
+use time::macros::offset;
 use time::{Date, Duration, UtcOffset};
 
 use super::{Card, InvalidCard, Item, ItemError, RenderError, Status};
@@ -18,6 +19,7 @@ const MAX_WITH_SHOWN: usize = 6;
 const MAX_TAGS_SHOWN: usize = 3;
 const MAX_FOLD_DAYS: i64 = 2;
 const OTHERS_MARKER: &str = "그 외 참가자";
+const JST: UtcOffset = offset!(+9);
 pub const NO_TIME: i32 = 30 * 60;
 
 pub const DOW_EN: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -130,8 +132,7 @@ fn month_day(d: Date) -> String {
 }
 
 fn updated_label(at: time::OffsetDateTime, provisional: bool) -> String {
-    let jst = UtcOffset::from_hms(9, 0, 0).unwrap_or(UtcOffset::UTC);
-    let t = at.checked_to_offset(jst).unwrap_or(at);
+    let t = at.checked_to_offset(JST).unwrap_or(at);
     if provisional {
         format!(
             "수집 일정 · {:04}.{:02}.{:02} {:02}:{:02}",
