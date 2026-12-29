@@ -1,4 +1,4 @@
-use super::super::errors::failure;
+use super::super::errors::bad_request;
 use crate::gemini::{Cause, Error};
 
 type BadRequest = (&'static str, &'static str, &'static str);
@@ -93,7 +93,7 @@ const BAD_REQUESTS: [BadRequest; 20] = [
 #[test]
 fn a_bad_request_body_is_read_field_by_field_in_any_order() {
     for (body, class, status) in BAD_REQUESTS {
-        let error = failure(400, body.as_bytes());
+        let error = bad_request(body.as_bytes());
         let got = match &error {
             Error::Blocked(Some(_)) => "blocked",
             Error::Unavailable(Cause::Status(_)) => "unavailable",

@@ -6,6 +6,7 @@ use bytes::Bytes;
 use envutil::Env;
 use hololive_api_shared::acl::Acl;
 use hololive_api_shared::alarmhttp::InternalH3Options;
+use hololive_api_shared::gemini::fixture::{Reply, serve};
 use hololive_api_shared::officialidentity::Directory;
 use hololive_api_shared::scheduleposter::ChangeTarget;
 use hololive_http::exposition::Sources;
@@ -23,7 +24,7 @@ use crate::config::{AdminPlaneConfig, IngestionConfig};
 use crate::photosync::{Photos, PhotosUpdated, Service};
 
 use super::foundation::{build_settings, load_x_spaces};
-use super::posters::{build_schedule_poster_service, map_change_target};
+use super::posters::{build_schedule_poster_service, map_change_target, vertex_http_client};
 use super::server::build_router;
 use super::tasks::AdminPhotosUpdated;
 use super::{AdminPlane, CardDataChange, Dependencies};
@@ -89,6 +90,25 @@ async fn x_spaces_empty_and_schedule_poster_disabled_short_circuit_without_adc()
     let service = build_schedule_poster_service(&cfg, &empty_env, store, rx)
         .expect("disabled poster ignores missing GOOGLE_APPLICATION_CREDENTIALS");
     assert!(service.is_none());
+}
+
+#[tokio::test]
+async fn the_poster_model_client_does_not_resend_a_prompt_to_a_redirect_target() {
+    let target = serve(vec![Reply::json(200, "{}")]).await;
+    let origin = serve(vec![Reply {
+        headers: vec![("location", target.url.clone())],
+        ..Reply::json(307, "")
+    }])
+    .await;
+    let response = vertex_http_client()
+        .expect("client")
+        .post(&origin.url)
+        .body("prompt")
+        .send()
+        .await
+        .expect("response");
+    assert_eq!(response.status().as_u16(), 307);
+    assert!(target.seen().is_empty());
 }
 
 async fn admin_dependencies() -> (hololive_dbtest::TestDatabase, Dependencies) {

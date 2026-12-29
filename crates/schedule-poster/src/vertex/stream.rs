@@ -7,6 +7,7 @@ use super::Usage;
 use super::error::{ApiError, VertexError};
 
 pub(super) const MAX_EVENT_BYTES: usize = 16 << 20;
+pub(super) const MAX_STREAM_BYTES: usize = 64 << 20;
 const MAX_CONTINUATION_HOPS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +35,7 @@ impl FinishReason {
     }
 
     const fn complete(&self) -> bool {
-        matches!(self, Self::Stop | Self::MaxTokens)
+        matches!(self, Self::Stop)
     }
 
     const fn terminal(&self) -> bool {
@@ -84,6 +85,12 @@ impl Response {
             .as_ref()
             .and_then(|candidate| candidate.texts.as_ref())
             .map(|texts| texts.concat())
+    }
+
+    pub(crate) fn truncated(&self) -> bool {
+        self.candidate
+            .as_ref()
+            .is_some_and(|candidate| candidate.finish_reason == Some(FinishReason::MaxTokens))
     }
 
     pub(crate) fn empty_reason(&self) -> String {
@@ -345,6 +352,7 @@ pub(super) async fn read(
     streamed: &mut Streamed,
 ) -> Result<(), VertexError> {
     let mut buffer: Vec<u8> = Vec::new();
+    let mut received = 0_usize;
     loop {
         while let Some((end, next)) = split_event(&buffer) {
             handle_event(drop_cr(&buffer[..end]), streamed)?;
@@ -352,6 +360,10 @@ pub(super) async fn read(
         }
         match response.chunk().await.map_err(VertexError::from_reqwest)? {
             Some(chunk) => {
+                received = received.saturating_add(chunk.len());
+                if received > MAX_STREAM_BYTES {
+                    return Err(VertexError::TooLarge);
+                }
                 if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
                     return Err(VertexError::InvalidChunk);
                 }

@@ -108,21 +108,23 @@ impl Client {
             .timeout(self.timeout)
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")
-            .header("x-goog-api-key", self.key.expose())
+            .header("x-goog-api-key", self.key.header())
             .body(body)
             .send()
             .await
             .map_err(|error| Error::Transport(Transport::from_reqwest(&error)))?;
         let status = response.status().as_u16();
-        let raw = httputil::read_limited(reqwest::Body::from(response), MAX_RESPONSE_BYTES)
-            .await
-            .map_err(|error| match error {
-                httputil::ReadError::TooLarge { .. } => Error::ResponseTooLarge,
-                httputil::ReadError::Body(error) => Error::Read(Transport::from_reqwest(&error)),
-            })?;
-        if status != 200 {
-            return Err(errors::failure(status, &raw));
+        if !matches!(status, 200 | 400) {
+            return Err(errors::failure(status));
         }
+        let raw = httputil::read_limited(reqwest::Body::from(response), MAX_RESPONSE_BYTES).await;
+        if status == 400 {
+            return Err(errors::bad_request(&raw.unwrap_or_default()));
+        }
+        let raw = raw.map_err(|error| match error {
+            httputil::ReadError::TooLarge { .. } => Error::ResponseTooLarge,
+            httputil::ReadError::Body(error) => Error::Read(Transport::from_reqwest(&error)),
+        })?;
         serde_json::from_slice(&raw).map_err(|_| Error::InvalidResponse)
     }
 

@@ -19,6 +19,17 @@ pub struct PosterBuildInput {
     pub on_changed: Option<OnCardDataChanged>,
 }
 
+pub(super) fn vertex_http_client() -> Result<reqwest::Client, Failure> {
+    let tls = hololive_shared::tls::platform_client_config()
+        .map_err(|error| Failure::wrap("build schedule poster TLS config", error))?;
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|error| Failure::wrap("build schedule poster HTTP client", error))
+}
+
 pub fn build_schedule_posters(
     config: &AdminPlaneConfig,
     env: &Env,
@@ -54,12 +65,7 @@ pub fn build_schedule_poster_service(
         gemini::adc::TokenSource::new(account)
             .map_err(|error| Failure::wrap("create schedule poster token source", error))?,
     );
-    let tls = hololive_shared::tls::platform_client_config()
-        .map_err(|error| Failure::wrap("build schedule poster TLS config", error))?;
-    let http = reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
-        .build()
-        .map_err(|error| Failure::wrap("build schedule poster HTTP client", error))?;
+    let http = vertex_http_client()?;
     let vertex_base_url = env
         .get(BASE_URL_ENV)
         .map(|raw| raw.trim().to_owned())

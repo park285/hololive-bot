@@ -22,6 +22,8 @@ pub enum VertexError {
     Timeout,
     #[error("vertex ai sent an invalid stream chunk")]
     InvalidChunk,
+    #[error("vertex ai response exceeds the size limit")]
+    TooLarge,
     #[error("schedule poster model stream ended before the model finished")]
     Incomplete,
 }
@@ -47,7 +49,11 @@ impl VertexError {
     }
 
     pub const fn retryable(&self) -> bool {
-        !matches!(self.api_code(), Some(400 | 401 | 403 | 404))
+        match self.api_code() {
+            Some(408 | 409 | 429 | 499) => true,
+            Some(400..=499) => false,
+            _ => true,
+        }
     }
 }
 

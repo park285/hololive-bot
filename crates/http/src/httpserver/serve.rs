@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -30,6 +31,7 @@ const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 const ACCEPT_BACKOFF_FLOOR: Duration = Duration::from_millis(5);
 const ACCEPT_BACKOFF_CEILING: Duration = Duration::from_secs(1);
 pub(super) const MAX_METRICS_CONNECTIONS: usize = 64;
+const MAX_H3_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 const DEADLINE_EXCEEDED: &str = "deadline exceeded";
 
 pub struct Bound {
@@ -113,7 +115,7 @@ fn bind_h3(server: &ServerSettings) -> Result<Server, Failure> {
         reload_interval: DEFAULT_RELOAD_INTERVAL,
         header_read_timeout: READ_HEADER_TIMEOUT,
         body_read_timeout: Some(BODY_READ_TIMEOUT),
-        max_connections: None,
+        max_connections: Some(MAX_H3_CONNECTIONS),
     })
     .context("H3 server")
 }
