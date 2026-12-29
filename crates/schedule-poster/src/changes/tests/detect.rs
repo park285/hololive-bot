@@ -677,3 +677,26 @@ async fn official_reload_keeps_x_posts_pending_after_a_source_error() {
 async fn official_reload_processes_x_posts_after_complete_collection() {
     official_reload_preserves_collection_scope(CollectionResult::Completed).await;
 }
+
+#[tokio::test]
+async fn an_answer_cut_off_at_the_token_limit_closes_the_post_as_a_bad_answer() {
+    let cut_off = serde_json::json!({
+        "candidates": [{"content": {"parts": [{"text": "{\"items\":[{"}]}, "finishReason": "MAX_TOKENS"}],
+    })
+    .to_string();
+    let fx = Pipeline::new(false, move |_| Reply::events(&[cut_off.as_str()])).await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    let error = fx
+        .shared
+        .match_items(7, "prompt", deadline)
+        .await
+        .expect_err("cut off");
+    std::assert_matches!(
+        error,
+        super::super::ChangeError::Fault {
+            reason: super::super::REASON_BAD_ANSWER,
+            ..
+        }
+    );
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 3);
+}

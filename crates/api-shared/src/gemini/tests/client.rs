@@ -141,6 +141,20 @@ async fn statuses_map_to_unavailable_or_plain_status_errors_after_one_attempt() 
 }
 
 #[tokio::test]
+async fn an_oversized_error_body_keeps_the_http_status() {
+    let body = "x".repeat(65 << 10);
+    for status in [429, 503] {
+        let (result, _) = decide(vec![Reply::json(status, body.clone())]).await;
+        let error = result.expect_err("status");
+        assert!(error.is_unavailable(), "{status} {error:?}");
+        assert_eq!(error.status().map(StatusError::http_status), Some(status));
+    }
+    let (result, _) = decide(vec![Reply::json(400, body)]).await;
+    let error = result.expect_err("rejected");
+    std::assert_matches!(error, Error::Rejected(status) if status.http_status() == 400);
+}
+
+#[tokio::test]
 async fn redirects_are_not_followed() {
     for status in [301, 307, 308] {
         let mut reply = Reply::json(status, "");
@@ -190,6 +204,10 @@ async fn connect_failures_are_unavailable_but_response_timeouts_are_unknown() {
         panic!("expected unavailable transport, got {error:?}");
     };
     assert!(!transport.outcome_unknown() && !transport.timed_out());
+    assert_eq!(
+        transport.to_string(),
+        "gemini request failed: connection refused"
+    );
 
     let mut slow = Reply::json(200, "{}");
     slow.delay = Duration::from_secs(5);
@@ -214,6 +232,7 @@ fn decisions_use_a_thirty_second_request_deadline() {
 fn api_keys_are_never_formatted() {
     let key: ApiKey = KEY.parse().expect("key");
     assert_eq!(format!("{key:?}"), "ApiKey(..)");
+    assert!(key.header().is_sensitive());
     let client = client("http://127.0.0.1:9", Duration::from_secs(1));
     assert!(!format!("{client:?}").contains(KEY));
 }

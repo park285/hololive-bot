@@ -390,6 +390,56 @@ async fn alternating_continuation_tokens_stop_as_incomplete() {
 }
 
 #[tokio::test]
+async fn a_token_limited_answer_has_no_content_and_names_the_limit() {
+    let event = serde_json::json!({
+        "candidates": [{"content": {"parts": [{"text": "{\"rows\":[{"}]}, "finishReason": "MAX_TOKENS"}],
+        "usageMetadata": {"candidatesTokenCount": 40, "thoughtsTokenCount": 7},
+    });
+    let response = streamed_body(format!("data: {event}\n\n"))
+        .await
+        .expect("response");
+    assert_eq!(response.content(), None);
+    assert_eq!(
+        response.empty_reason(),
+        "finish reason MAX_TOKENS; thoughts 7 tokens, output 40 tokens"
+    );
+}
+
+#[test]
+fn only_transient_client_errors_are_retried() {
+    let retried = |code| {
+        VertexError::Api(ApiError {
+            code,
+            ..ApiError::default()
+        })
+        .retryable()
+    };
+    for code in [408, 409, 429, 499, 500, 503] {
+        assert!(retried(code), "{code}");
+    }
+    for code in [400, 401, 403, 404, 413, 422] {
+        assert!(!retried(code), "{code}");
+    }
+    assert!(VertexError::Timeout.retryable());
+}
+
+#[tokio::test]
+async fn a_stream_of_small_events_has_a_total_size_limit() {
+    let comment = format!(":{}\n\n", "x".repeat(64 << 10));
+    let answer = serde_json::json!({
+        "candidates": [{"content": {"parts": [{"text": "[]"}]}, "finishReason": "STOP"}],
+    });
+    let stream = |size: usize| {
+        let body = comment.repeat(size / comment.len());
+        streamed_body(format!("{body}data: {answer}\n\n"))
+    };
+    let allowed = stream(stream::MAX_STREAM_BYTES / 2).await;
+    assert_eq!(allowed.expect("response").content().as_deref(), Some("[]"));
+    let refused = stream(stream::MAX_STREAM_BYTES + (1 << 20)).await;
+    std::assert_matches!(refused, Err(VertexError::TooLarge));
+}
+
+#[tokio::test]
 async fn oversized_event_chunk_is_rejected() {
     let payload = vec![b'a'; stream::MAX_EVENT_BYTES + 1];
     let server = serve(move |seen| {

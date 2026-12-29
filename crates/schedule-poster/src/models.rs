@@ -22,6 +22,8 @@ pub enum StageError {
     },
     #[error("{what} response has no candidate ({reason})")]
     NoCandidate { what: &'static str, reason: String },
+    #[error("{what} response was cut off ({reason})")]
+    Truncated { what: &'static str, reason: String },
     #[error("schedule poster match input blocked: {reason}")]
     Blocked { reason: String },
     #[error("decode {what} response")]
@@ -59,7 +61,7 @@ impl StageError {
     }
 
     pub(super) const fn bad_answer(&self) -> bool {
-        matches!(self, Self::Decode { .. })
+        matches!(self, Self::Decode { .. } | Self::Truncated { .. })
     }
 
     pub(super) fn rejected(&self) -> bool {
@@ -168,10 +170,18 @@ fn rows_text(
     action: &'static str,
 ) -> Result<String, StageError> {
     let response = response.map_err(|source| StageError::Vertex { action, source })?;
-    response.content().ok_or_else(|| StageError::NoCandidate {
-        what: "poster rows",
-        reason: response.empty_reason(),
-    })
+    response
+        .content()
+        .ok_or_else(|| no_content("poster rows", &response))
+}
+
+fn no_content(what: &'static str, response: &Response) -> StageError {
+    let reason = response.empty_reason();
+    if response.truncated() {
+        StageError::Truncated { what, reason }
+    } else {
+        StageError::NoCandidate { what, reason }
+    }
 }
 
 fn decode_poster_rows<T: for<'de> serde::Deserialize<'de>>(
@@ -196,8 +206,5 @@ fn match_text(response: &Response) -> Result<String, StageError> {
             reason: response.empty_reason(),
         });
     }
-    Err(StageError::NoCandidate {
-        what: "match",
-        reason: response.empty_reason(),
-    })
+    Err(no_content("match", response))
 }

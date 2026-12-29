@@ -4,6 +4,7 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use reqwest::header::HeaderValue;
 use rustix::fs::{Mode, OFlags};
 use zeroize::Zeroizing;
 
@@ -18,8 +19,10 @@ pub struct ApiKey(Zeroizing<String>);
 pub struct ParseApiKeyError;
 
 impl ApiKey {
-    pub(super) fn expose(&self) -> &str {
-        &self.0
+    pub(super) fn header(&self) -> HeaderValue {
+        let mut header = HeaderValue::from_str(&self.0).expect("a parsed api key is ascii");
+        header.set_sensitive(true);
+        header
     }
 }
 

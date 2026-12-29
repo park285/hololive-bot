@@ -1,3 +1,5 @@
+use std::io;
+
 const SAFETY_CODES: [&str; 5] = [
     "safety",
     "prohibited_content",
@@ -9,21 +11,31 @@ const FAILED_PRECONDITION: &str = "FAILED_PRECONDITION";
 const API_KEY_INVALID: &str = "API_KEY_INVALID";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("gemini request failed")]
+#[error("gemini request failed{}", cause.map_or_default(|kind| format!(": {kind}")))]
 pub struct Transport {
     timed_out: bool,
     outcome_unknown: bool,
+    cause: Option<io::ErrorKind>,
 }
 
 impl Transport {
     pub(super) fn from_reqwest(error: &reqwest::Error) -> Self {
-        Self::new(error.is_timeout(), !error.is_connect())
+        let timed_out = error.is_timeout();
+        let cause = std::iter::successors(Some(error as &dyn std::error::Error), |e| e.source())
+            .find_map(|e| e.downcast_ref::<io::Error>())
+            .map(io::Error::kind)
+            .or_else(|| timed_out.then_some(io::ErrorKind::TimedOut));
+        Self {
+            cause,
+            ..Self::new(timed_out, !error.is_connect())
+        }
     }
 
     pub(super) const fn new(timed_out: bool, outcome_unknown: bool) -> Self {
         Self {
             timed_out,
             outcome_unknown,
+            cause: None,
         }
     }
 
@@ -139,7 +151,7 @@ fn known(value: Option<&str>, candidates: &[&'static str]) -> Option<&'static st
     value.and_then(|value| candidates.iter().copied().find(|known| *known == value))
 }
 
-fn bad_request(raw: &[u8]) -> Error {
+pub(super) fn bad_request(raw: &[u8]) -> Error {
     let mut status = StatusError::new(400);
     let body = serde_json::from_slice::<serde_json::Value>(raw).ok();
     let error = body.as_ref().and_then(|body| body.get("error"));
@@ -170,9 +182,8 @@ fn bad_request(raw: &[u8]) -> Error {
     }
 }
 
-pub(super) fn failure(http_status: u16, raw: &[u8]) -> Error {
+pub(super) const fn failure(http_status: u16) -> Error {
     match http_status {
-        400 => bad_request(raw),
         401 | 403 | 404 | 429 | 503 => {
             Error::Unavailable(Cause::Status(StatusError::new(http_status)))
         }
