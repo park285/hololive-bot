@@ -5,13 +5,13 @@ use std::time::Duration;
 use bytes::Bytes;
 use hololive_store::member::Member;
 
-use super::schedule::{classic, highlighted, highlighted_titles, req};
+use super::schedule::{classic, highlighted, highlighted_titles, req, until};
 use super::support::{
     FakeSchedule, Hold, PhotoServer, Reply, Rig, always, card_schedule, extracted_page,
     kyoko_member, photos, png_page, schedule_member,
 };
 use crate::render::ScheduleRequest;
-use crate::render::metrics::{CacheName, Lookup, Path};
+use crate::render::metrics::{CacheName, Lookup, Outcome, Path};
 
 fn with_photo(server: &PhotoServer) -> Member {
     Member {
@@ -104,6 +104,26 @@ async fn highlighted_cards_are_never_cached() {
 }
 
 #[tokio::test]
+async fn highlighted_cards_are_not_counted_as_cache_lookups() {
+    let rig = Rig::new(photos());
+    let renderer = rig.schedule(FakeSchedule::new(extracted_page), 4);
+    let (member, schedule) = (schedule_member(), highlighted());
+    for _ in 0..2 {
+        renderer
+            .render_changes(req(&member, &schedule), &[102])
+            .await
+            .expect("change");
+    }
+    let count = |result| {
+        rig.metrics
+            .lookups((CacheName::Schedule, Path::Request, result))
+    };
+    assert_eq!((count(Lookup::Hit), count(Lookup::Miss)), (0, 0));
+    let drawn = (CacheName::Schedule, Path::Request, Outcome::Rendered);
+    assert_eq!(rig.metrics.durations(drawn), 2);
+}
+
+#[tokio::test]
 async fn a_generation_bump_keeps_a_late_render_out_of_the_cache() {
     let hold = Hold::new("/v1");
     let server = PhotoServer::start_with(always(Reply::Png), Some(hold.clone())).await;
@@ -144,6 +164,30 @@ async fn a_generation_bump_keeps_a_late_render_out_of_the_cache() {
         renderer.render(req(member, schedule)).await.expect("again");
         assert_eq!(fake.calls(), draws);
     }
+}
+
+#[tokio::test]
+async fn a_card_dropped_by_a_generation_bump_is_reported_as_unfinished() {
+    let rig = Rig::new(photos());
+    let (fake, open) = FakeSchedule::gated(extracted_page);
+    let renderer = rig.schedule(fake.clone(), 16);
+    let warming = {
+        let renderer = renderer.clone();
+        tokio::spawn(async move {
+            renderer
+                .prewarm(&schedule_member(), &card_schedule(1))
+                .await
+        })
+    };
+    until(|| fake.calls() == 1).await;
+    renderer.advance_all_generations();
+    open.send(()).expect("open");
+    let error = warming.await.expect("join").expect_err("dropped");
+    assert_eq!(error.warmed, 0);
+    let again = renderer
+        .prewarm(&schedule_member(), &card_schedule(1))
+        .await;
+    assert_eq!(again.expect("prewarm"), 1);
 }
 
 #[tokio::test]

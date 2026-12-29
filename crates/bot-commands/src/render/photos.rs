@@ -40,6 +40,13 @@ pub(super) enum CachePolicy {
 pub(super) struct Fetched {
     pub(super) photos: HashMap<String, Arc<Photo>>,
     pub(super) policy: CachePolicy,
+    requested: usize,
+}
+
+impl Fetched {
+    pub(super) fn missing_photos(&self) -> usize {
+        self.requested - self.photos.len()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -324,7 +331,11 @@ fn collect(urls: &[String], slots: Vec<Option<Slot>>, mut policy: CachePolicy) -
             Some(Slot::Failed) | None => policy = policy.max(CachePolicy::MissingPhoto),
         }
     }
-    Fetched { photos, policy }
+    Fetched {
+        photos,
+        policy,
+        requested: urls.len(),
+    }
 }
 
 pub(super) fn thumbnail_url(original: &str, size: u32) -> String {

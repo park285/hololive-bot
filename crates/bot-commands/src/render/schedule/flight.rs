@@ -74,8 +74,10 @@ impl Inner {
         let started = Instant::now();
         let (path, cached) = if priority == Priority::Prewarm {
             (Path::Prewarm, self.cache.get_quiet(&key))
-        } else {
+        } else if highlight.is_empty() {
             (Path::Request, self.cache.get(&key, Path::Request))
+        } else {
+            (Path::Request, None)
         };
         if let Some(image) = cached {
             self.record(path, Outcome::Hit, started);

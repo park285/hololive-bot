@@ -10,7 +10,8 @@ use super::metrics::{CacheName, Lookup, Metrics, Path};
 struct Slot {
     image: Bytes,
     generation: u64,
-    complete: bool,
+    missing_photos: usize,
+    provisional: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26,11 +27,18 @@ pub(super) struct ImageCache<K> {
     cache: ConcurrentSieveCache<K, Slot>,
 }
 
-struct Put<'a, K> {
-    key: &'a K,
-    image: &'a Bytes,
-    generation: u64,
-    complete: bool,
+pub(super) struct Put<'a, K> {
+    pub(super) key: &'a K,
+    pub(super) image: &'a Bytes,
+    pub(super) generation: u64,
+    pub(super) missing_photos: usize,
+    pub(super) provisional: bool,
+}
+
+impl Slot {
+    fn servable(&self) -> Option<Bytes> {
+        (!self.provisional).then(|| self.image.clone())
+    }
 }
 
 impl<K: Clone + Eq + Hash> ImageCache<K> {
@@ -44,24 +52,34 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
     }
 
     pub(super) fn is_warm(&self, key: &K) -> bool {
-        let complete = self.cache.get_with(key, |slot| slot.complete);
+        let complete = self.cache.get_with(key, |slot| slot.missing_photos == 0);
         self.record_lookup(Path::Prewarm, complete.is_some());
         complete.unwrap_or(false)
     }
 
     pub(super) fn get(&self, key: &K, path: Path) -> Option<Bytes> {
-        let found = self.cache.get_with(key, |slot| slot.image.clone());
+        let found = self.cache.get_with(key, Slot::servable).flatten();
         self.record_lookup(path, found.is_some());
         found
     }
 
     pub(super) fn get_quiet(&self, key: &K) -> Option<Bytes> {
-        self.cache.peek_with(key, |slot| slot.image.clone())
+        self.cache.peek_with(key, Slot::servable).flatten()
     }
 
-    pub(super) fn complete_image(&self, key: &K) -> Option<Bytes> {
+    pub(super) fn confirm(&self, key: &K) {
+        self.cache.with_write(|cache| {
+            if let Some(slot) = cache.get_mut(key) {
+                slot.provisional = false;
+            }
+        });
+    }
+
+    pub(super) fn image_missing_at_most(&self, key: &K, photos: usize) -> Option<Bytes> {
         self.cache
-            .peek_with(key, |slot| slot.complete.then(|| slot.image.clone()))
+            .peek_with(key, |slot| {
+                (slot.missing_photos <= photos).then(|| slot.image.clone())
+            })
             .flatten()
     }
 
@@ -75,20 +93,12 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
             key,
             image,
             generation,
-            complete: true,
+            missing_photos: 0,
+            provisional: false,
         })
     }
 
-    pub(super) fn put_incomplete(&self, key: &K, image: &Bytes, generation: u64) -> bool {
-        self.insert(&Put {
-            key,
-            image,
-            generation,
-            complete: false,
-        })
-    }
-
-    fn insert(&self, put: &Put<'_, K>) -> bool {
+    pub(super) fn insert(&self, put: &Put<'_, K>) -> bool {
         if put.image.is_empty() || self.limits.entries == 0 {
             return false;
         }
@@ -116,7 +126,8 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
         let slot = Slot {
             image: put.image.clone(),
             generation: put.generation,
-            complete: put.complete,
+            missing_photos: put.missing_photos,
+            provisional: put.provisional,
         };
         let outcome = cache.insert_with(
             put.key.clone(),

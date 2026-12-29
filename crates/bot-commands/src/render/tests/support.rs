@@ -183,12 +183,26 @@ impl Gate {
 
 #[derive(Default)]
 pub(super) struct FakeCalendar {
+    entered: AtomicUsize,
     calls: AtomicUsize,
     gate: Gate,
     photos: Mutex<Vec<bool>>,
 }
 
 impl FakeCalendar {
+    pub(super) fn gated() -> (Arc<Self>, mpsc::Sender<()>) {
+        let (gate, open) = Gate::closed();
+        let fake = Self {
+            gate,
+            ..Self::default()
+        };
+        (Arc::new(fake), open)
+    }
+
+    pub(super) fn entered(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+
     pub(super) fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
     }
@@ -206,6 +220,7 @@ impl CalendarDraw for FakeCalendar {
         &self,
         page: &hololive_render_calendar::Page,
     ) -> Result<Vec<u8>, hololive_render_calendar::RenderError> {
+        self.entered.fetch_add(1, Ordering::SeqCst);
         self.gate.pass();
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let photo = page

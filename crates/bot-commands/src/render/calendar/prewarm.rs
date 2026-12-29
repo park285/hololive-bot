@@ -24,17 +24,20 @@ impl Calendar {
         let scope = valid(month).map_err(|source| PrewarmError { warmed: 0, source })?;
         let groups = self.inner.collect_missing(scope, entries);
         let mut warmed = 0;
+        let mut unfinished = None;
         for items in groups {
-            warmed += self
-                .inner
-                .prewarm_kind(items)
-                .await
-                .map_err(|e| PrewarmError {
-                    warmed: warmed + e.warmed,
-                    source: e.source,
-                })?;
+            let (stored, problem) =
+                self.inner
+                    .prewarm_kind(items)
+                    .await
+                    .map_err(|e| PrewarmError {
+                        warmed: warmed + e.warmed,
+                        source: e.source,
+                    })?;
+            warmed += stored;
+            unfinished = unfinished.or(problem);
         }
-        Ok(warmed)
+        unfinished.map_or(Ok(warmed), |source| Err(PrewarmError { warmed, source }))
     }
 }
 
@@ -68,35 +71,41 @@ impl Inner {
     async fn prewarm_kind(
         self: &Arc<Self>,
         items: Vec<Missing>,
-    ) -> Result<usize, PrewarmError<CalendarError>> {
+    ) -> Result<(usize, Option<CalendarError>), PrewarmError<CalendarError>> {
         let Some(first) = items.first() else {
-            return Ok(0);
+            return Ok((0, None));
         };
-        if first.plan.global_truncated {
-            return Ok(0);
-        }
         let (urls, truncated) = super::unique_photo_urls(&first.plan.entries, super::MAX_FETCHES);
+        if truncated {
+            return Ok((0, None));
+        }
         let loader = self.photos.on(
             &self.draw.executor,
             &Demand::new(Priority::Prewarm),
             &self.metrics,
         );
         let fetched = Arc::new(loader.fetch(&urls, truncated).await);
-        if fetched.policy != CachePolicy::Complete {
-            return Ok(0);
+        if fetched.policy == CachePolicy::Uncacheable {
+            return Ok((0, Some(CalendarError::MissingPhoto)));
         }
+        let missing_photos = fetched.missing_photos();
+        let mut problem = (missing_photos > 0).then_some(CalendarError::MissingPhoto);
         let mut warmed = 0;
         for Missing { key, mut plan } in items {
             plan.prefetched = Some(Arc::clone(&fetched));
             plan.path = Path::Prewarm;
             let (done, shared) = self
-                .coalesced(key, plan, Instant::now())
+                .coalesced(key.clone(), plan, Instant::now())
                 .await
                 .map_err(|source| PrewarmError { warmed, source })?;
             if done.stored && !shared {
                 warmed += 1;
             }
+            let kept = self.cache.image_missing_at_most(&key, missing_photos);
+            if kept.is_none() {
+                problem.get_or_insert(CalendarError::NotKept);
+            }
         }
-        Ok(warmed)
+        Ok((warmed, problem))
     }
 }

@@ -41,6 +41,10 @@ pub enum ScheduleError {
     Panicked,
     #[error("wait for schedule card: abandoned")]
     Abandoned,
+    #[error("prewarm schedule card: member photo unavailable")]
+    MissingPhoto,
+    #[error("prewarm schedule card: card was not kept in memory")]
+    NotKept,
 }
 
 impl ScheduleError {

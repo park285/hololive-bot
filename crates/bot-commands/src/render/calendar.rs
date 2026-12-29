@@ -17,7 +17,7 @@ use tokio::time::Instant;
 use super::cache::{ImageCache, Limits};
 use super::draw::{CalendarDraw, Drawing, RenderExecutor};
 use super::metrics::{CacheName, Metrics, Outcome, Path};
-use super::photos::{CachePolicy, Fetched, MAX_FETCHES, Photos};
+use super::photos::{Fetched, MAX_FETCHES, Photos};
 use super::variant::{IndexFn, VariantPicker, random_index};
 
 use flight::Flights;
@@ -38,6 +38,10 @@ pub enum CalendarError {
     Panicked,
     #[error("await calendar render: abandoned")]
     Abandoned,
+    #[error("prewarm calendar album: member photo unavailable")]
+    MissingPhoto,
+    #[error("prewarm calendar album: page was not kept in memory")]
+    NotKept,
 }
 
 pub struct CalendarConfig {
@@ -74,14 +78,8 @@ pub(super) struct Plan {
     kind: PageKind,
     theme: Theme,
     entries: Arc<[CalendarEntry]>,
-    global_truncated: bool,
     prefetched: Option<Arc<Fetched>>,
     path: Path,
-}
-
-pub(super) struct Rendered {
-    image: Bytes,
-    policy: CachePolicy,
 }
 
 impl Calendar {
@@ -182,12 +180,10 @@ pub(super) fn plan_pages(
     entries: &[CalendarEntry],
     mut theme: impl FnMut(PageKind) -> Theme,
 ) -> Vec<Plan> {
-    let global_truncated = unique_photo_urls(entries, MAX_FETCHES).1;
     let plan = |kind, theme, entries: Vec<CalendarEntry>| Plan {
         kind,
         theme,
         entries: entries.into(),
-        global_truncated,
         prefetched: None,
         path: Path::Request,
     };
