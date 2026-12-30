@@ -9,6 +9,7 @@ use super::support::{
     FakeCalendar, FakeSchedule, PhotoServer, Reply, Rig, always, birthday, card_schedule,
     extracted_page, photos, schedule_member,
 };
+use crate::render::ScheduleError;
 use crate::render::calendar::CalendarMonth;
 use crate::render::draw::{Priority, RenderExecutor};
 
@@ -91,12 +92,13 @@ async fn expired_prewarm_removes_photo_decode_from_the_shared_render_queue() {
     tokio::time::pause();
     tokio::time::advance(super::super::photos::FETCH_BUDGET).await;
     tokio::time::resume();
-    let count = timeout(WAIT, warming)
+    let error = timeout(WAIT, warming)
         .await
         .expect("deadline")
         .expect("task")
-        .expect("warm");
-    assert_eq!(count, 0);
+        .expect_err("photo expired");
+    std::assert_matches!(error.source, ScheduleError::MissingPhoto);
+    assert_eq!(error.warmed, 0);
     assert_eq!(rig.executor.queued(), Vec::<Priority>::new());
     release.send(()).expect("unblock");
     running.await.expect("first").expect("draw");

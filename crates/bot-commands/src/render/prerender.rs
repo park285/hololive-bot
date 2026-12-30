@@ -1,6 +1,8 @@
 mod dirty;
+mod retry;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::PublishedSchedule;
@@ -17,6 +19,9 @@ use super::schedule::Schedule;
 use crate::failuretext::distinct_causes;
 
 pub(super) use dirty::{Dirty, adjacent_months, jst_day};
+#[cfg(test)]
+pub(super) use retry::RETRY_DELAY;
+use retry::{Retries, Target};
 
 pub const INTERVAL: Duration = Duration::from_mins(30);
 pub const ITEM_TIMEOUT: Duration = Duration::from_mins(2);
@@ -44,6 +49,7 @@ pub struct Prerenderer<Src> {
     schedule: Schedule,
     metrics: Arc<Metrics>,
     dirty: Mutex<Dirty>,
+    retries: Mutex<Retries>,
     wake: Notify,
     interval: Duration,
     clock: fn() -> OffsetDateTime,
@@ -66,6 +72,7 @@ impl<Src: Sources> Prerenderer<Src> {
                 full_schedule: true,
                 ..Dirty::default()
             }),
+            retries: Mutex::default(),
             wake: Notify::new(),
             interval: INTERVAL,
             clock: OffsetDateTime::now_utc,
@@ -80,6 +87,36 @@ impl<Src: Sources> Prerenderer<Src> {
 
     fn update(&self, f: impl FnOnce(&mut Dirty)) {
         f(&mut self.dirty.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    fn retries(&self) -> MutexGuard<'_, Retries> {
+        self.retries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn settle(&self, target: Target, mode: Mode, done: bool) {
+        if done {
+            self.retries().succeeded(&target);
+        } else {
+            self.retries()
+                .failed(target, mode, Instant::now(), self.interval);
+        }
+    }
+
+    pub(super) fn requeue_due(&self, now: Instant) {
+        let due = self.retries().take_due(now);
+        self.update(|d| {
+            for target in due {
+                match target {
+                    Target::Members => {}
+                    Target::Month(month) => {
+                        d.calendar_months.insert(month);
+                    }
+                    Target::Channel(channel) => {
+                        d.schedule_channels.insert(channel);
+                    }
+                }
+            }
+        });
     }
 
     pub fn trigger(&self) {
@@ -162,12 +199,21 @@ impl<Src: Sources> Prerenderer<Src> {
     }
 
     async fn idle(&self, ticker: &mut tokio::time::Interval) {
+        let next_retry = self.retries().next_due();
+        let retry = async {
+            match next_retry {
+                Some(due) => tokio::time::sleep_until(due).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
-            () = self.wake.notified() => {}
+            biased;
             _ = ticker.tick() => self.update(|d| {
                 d.full_calendar = true;
                 d.full_schedule = true;
             }),
+            () = self.wake.notified() => {}
+            () = retry => self.requeue_due(Instant::now()),
         }
     }
 
@@ -214,7 +260,9 @@ impl<Src: Sources> Prerenderer<Src> {
         if !batch.needs_members() {
             return empty(false);
         }
-        match self.sources.members().await {
+        let loaded = self.sources.members().await;
+        self.settle(Target::Members, Mode::Full, loaded.is_ok());
+        match loaded {
             Ok(members) => batch.select(members, adjacent),
             Err(error) => {
                 self.update(|d| d.merge_member_work(batch.clone()));
@@ -228,28 +276,24 @@ impl<Src: Sources> Prerenderer<Src> {
         let mut warmed = 0;
         for target in targets {
             self.metrics.dirty_item(PrerenderKind::Calendar, mode);
-            warmed += self.prerender_month(*target).await;
+            warmed += self.prerender_month(*target, mode).await;
         }
         warmed
     }
 
-    async fn prerender_month(&self, month: CalendarMonth) -> usize {
-        let warmed = match tokio::time::timeout(ITEM_TIMEOUT, self.warm_month(month)).await {
-            Ok(Ok(warmed)) => return warmed,
-            Ok(Err(warmed)) => warmed,
-            Err(_) => {
+    async fn prerender_month(&self, month: CalendarMonth, mode: Mode) -> usize {
+        let result = tokio::time::timeout(ITEM_TIMEOUT, self.warm_month(month))
+            .await
+            .unwrap_or_else(|_| {
                 tracing::warn!(
                     year = month.year,
                     month = month.month,
                     "Calendar prerender failed: item timeout"
                 );
-                0
-            }
-        };
-        self.update(|d| {
-            d.calendar_months.insert(month);
-        });
-        warmed
+                Err(0)
+            });
+        self.settle(Target::Month(month), mode, result.is_ok());
+        result.unwrap_or_else(|warmed| warmed)
     }
 
     async fn warm_month(&self, month: CalendarMonth) -> Result<usize, usize> {
@@ -277,33 +321,40 @@ impl<Src: Sources> Prerenderer<Src> {
 
     async fn prerender_schedules(&self, members: &[Member], day: Date, mode: Mode) -> usize {
         let mut warmed = 0;
+        let mut channels: HashMap<&str, bool> = HashMap::new();
         for member in members.iter().filter(|m| !m.is_graduated) {
             self.metrics.dirty_item(PrerenderKind::Schedule, mode);
-            warmed += tokio::time::timeout(ITEM_TIMEOUT, self.prerender_member(member, day))
-                .await
-                .unwrap_or_else(|_| {
-                    tracing::warn!(channel_id = %member.channel_id, "Schedule prerender failed: item timeout");
-                    0
-                });
+            let result = self.prerender_member(member, day).await;
+            *channels.entry(&member.channel_id).or_insert(true) &= result.is_ok();
+            warmed += result.unwrap_or_else(|warmed| warmed);
+        }
+        for (channel, done) in channels {
+            self.settle(Target::Channel(channel.to_owned()), mode, done);
         }
         warmed
     }
 
-    async fn prerender_member(&self, member: &Member, day: Date) -> usize {
+    async fn prerender_member(&self, member: &Member, day: Date) -> Result<usize, usize> {
+        tokio::time::timeout(ITEM_TIMEOUT, self.warm_member(member, day))
+            .await
+            .unwrap_or_else(|_| {
+                tracing::warn!(channel_id = %member.channel_id, "Schedule prerender failed: item timeout");
+                Err(0)
+            })
+    }
+
+    async fn warm_member(&self, member: &Member, day: Date) -> Result<usize, usize> {
         let card = match self.sources.published_card(member, day).await {
             Ok(Some(card)) => card,
-            Ok(None) => return 0,
+            Ok(None) => return Ok(0),
             Err(error) => {
                 tracing::warn!(channel_id = %member.channel_id, error = %error, "Schedule prerender load failed");
-                return 0;
+                return Err(0);
             }
         };
-        match self.schedule.prewarm(member, &card).await {
-            Ok(warmed) => warmed,
-            Err(error) => {
-                tracing::warn!(channel_id = %member.channel_id, warmed = error.warmed, error = %error.source, "Schedule prerender failed");
-                error.warmed
-            }
-        }
+        self.schedule.prewarm(member, &card).await.map_err(|error| {
+            tracing::warn!(channel_id = %member.channel_id, warmed = error.warmed, error = %error.source, "Schedule prerender failed");
+            error.warmed
+        })
     }
 }

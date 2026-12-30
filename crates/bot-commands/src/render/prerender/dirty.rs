@@ -59,6 +59,7 @@ impl Dirty {
         let merged: BTreeSet<CalendarMonth> = self
             .calendar_months
             .union(profile_months)
+            .filter(|month| adjacent.contains(month))
             .copied()
             .collect();
         (merged.into_iter().collect(), Mode::Dirty)

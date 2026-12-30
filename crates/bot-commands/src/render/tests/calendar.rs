@@ -1,11 +1,13 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use bytes::Bytes;
 use hololive_model::contracts::alarm::CelebrationKind;
 use hololive_render_calendar::{Page, PageKind, RenderError, Theme};
 use hololive_store::member::CalendarEntry;
 
+use super::schedule::until;
 use super::support::{
     FakeCalendar, Hold, PhotoServer, Reply, Rig, Route, always, birthday, entry, member, png,
 };
@@ -88,7 +90,7 @@ async fn changed_entries_render_again() {
 }
 
 #[tokio::test]
-async fn a_globally_truncated_month_is_never_cached() {
+async fn a_page_over_the_photo_limit_is_never_cached_or_prewarmed() {
     let server = PhotoServer::start(always(Reply::Png)).await;
     let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
@@ -108,7 +110,43 @@ async fn a_globally_truncated_month_is_never_cached() {
             .await
             .expect("render");
     }
+    assert_eq!(prewarmed(&calendar, &entries).await, (0, true));
     assert_eq!((server.traffic.requests(), fake.calls()), (24, 2));
+}
+
+fn celebrations(server: &PhotoServer, kind: CelebrationKind, count: i32) -> Vec<CalendarEntry> {
+    (1..=count)
+        .map(|day| {
+            let mut m = member(day, "UCpage", "Page");
+            m.photo = server.url(&format!("/{}-{day}=s88-c", kind.into_str()));
+            entry(kind, day, m)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn pages_within_the_photo_limit_are_cached_even_when_the_month_exceeds_it() {
+    let server = PhotoServer::start(always(Reply::Png)).await;
+    let rig = Rig::new(server.photos());
+    let fake = Arc::new(FakeCalendar::default());
+    let calendar = rig.calendar(fake.clone());
+    let entries = [
+        celebrations(&server, CelebrationKind::Birthday, 13),
+        celebrations(&server, CelebrationKind::Anniversary, 12),
+    ]
+    .concat();
+    for _ in 0..2 {
+        let pages = calendar
+            .render_with_theme(month(), THEME, &entries)
+            .await
+            .expect("render");
+        assert_eq!(pages.len(), 2);
+    }
+    assert_eq!((server.traffic.requests(), fake.calls()), (25, 2));
+    assert_eq!(
+        calendar.prewarm(month(), &entries).await.expect("prewarm"),
+        2 * (Theme::POOL.len() - 1)
+    );
 }
 
 #[tokio::test]
@@ -310,6 +348,13 @@ fn photo_once_healthy(healthy: &AtomicBool) -> Reply {
     }
 }
 
+async fn prewarmed(calendar: &Calendar, entries: &[CalendarEntry]) -> (usize, bool) {
+    match calendar.prewarm(month(), entries).await {
+        Ok(warmed) => (warmed, true),
+        Err(error) => (error.warmed, false),
+    }
+}
+
 #[tokio::test]
 async fn prewarm_redraws_a_month_held_without_its_photo_once_the_photo_loads() {
     let healthy = Arc::new(AtomicBool::new(false));
@@ -319,42 +364,172 @@ async fn prewarm_redraws_a_month_held_without_its_photo_once_the_photo_loads() {
     let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
     let calendar = rig.calendar(fake.clone());
-    let month = month();
     let entries = birthday("페코라", server.url("/avatar=s88-c"));
+    let pool = Theme::POOL.len();
     for _ in 0..2 {
         calendar
-            .render_with_theme(month, THEME, &entries)
+            .render_with_theme(month(), THEME, &entries)
             .await
             .expect("render");
     }
     assert_eq!(fake.calls(), 1);
-    assert_eq!(
-        calendar.prewarm(month, &entries).await.expect("degraded"),
-        0
-    );
+    assert_eq!(prewarmed(&calendar, &entries).await, (pool - 1, false));
+    assert_eq!(prewarmed(&calendar, &entries).await, (0, false));
+    assert_eq!(fake.calls(), pool);
     healthy.store(true, Ordering::SeqCst);
-    assert_eq!(
-        calendar.prewarm(month, &entries).await.expect("healthy"),
-        Theme::POOL.len()
-    );
-    assert_eq!(fake.calls(), 1 + Theme::POOL.len());
+    assert_eq!(prewarmed(&calendar, &entries).await, (pool, true));
+    assert_eq!(fake.calls(), 2 * pool);
+}
+
+struct Flaky {
+    healthy: Arc<AtomicBool>,
+    server: PhotoServer,
+    rig: Rig,
+}
+
+async fn flaky() -> Flaky {
+    let healthy = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&healthy);
+    let route: Route = Arc::new(move |_: &str| photo_once_healthy(&flag));
+    let server = PhotoServer::start(route).await;
+    let rig = Rig::new(server.photos());
+    Flaky {
+        healthy,
+        server,
+        rig,
+    }
 }
 
 #[tokio::test]
-async fn prewarm_skips_a_month_whose_photo_fails() {
-    let server = PhotoServer::start(always(Reply::Status(503))).await;
+async fn a_request_checks_the_photo_before_taking_a_page_prewarmed_without_it() {
+    let s = flaky().await;
+    let fake = Arc::new(FakeCalendar::default());
+    let calendar = s.rig.calendar(fake.clone());
+    let entries = birthday("페코라", s.server.url("/avatar=s88-c"));
+    let pool = Theme::POOL.len();
+    assert_eq!(prewarmed(&calendar, &entries).await, (pool, false));
+    for theme in [Theme::POOL[0], Theme::POOL[0], Theme::POOL[1]] {
+        calendar
+            .render_with_theme(month(), theme, &entries)
+            .await
+            .expect("still broken");
+    }
+    assert_eq!((s.server.traffic.requests(), fake.calls()), (3, pool));
+
+    s.healthy.store(true, Ordering::SeqCst);
+    calendar
+        .render_with_theme(month(), Theme::POOL[2], &entries)
+        .await
+        .expect("recovered");
+    assert_eq!(fake.calls(), pool + 1);
+    assert_eq!(fake.photo_seen().last(), Some(&true));
+}
+
+#[tokio::test]
+async fn a_photo_check_that_ran_out_of_time_is_repeated_on_the_next_request() {
+    let phase = Arc::new(AtomicUsize::new(0));
+    let current = Arc::clone(&phase);
+    let route: Route = Arc::new(move |_: &str| {
+        [Reply::Status(503), Reply::Hang, Reply::Png][current.load(Ordering::SeqCst)].clone()
+    });
+    let server = PhotoServer::start(route).await;
+    let rig = Rig::new(server.photos().with_budget(Duration::from_millis(200)));
+    let fake = Arc::new(FakeCalendar::default());
+    let calendar = rig.calendar(fake.clone());
+    let entries = birthday("지연", server.url("/slow-avatar=s88-c"));
+    let pool = Theme::POOL.len();
+    assert_eq!(prewarmed(&calendar, &entries).await, (pool, false));
+    for (next, draws) in [(1, pool), (2, pool + 1)] {
+        phase.store(next, Ordering::SeqCst);
+        calendar
+            .render_with_theme(month(), THEME, &entries)
+            .await
+            .expect("render");
+        assert_eq!(fake.calls(), draws);
+    }
+    assert_eq!(fake.photo_seen().last(), Some(&true));
+}
+
+#[tokio::test]
+async fn a_request_joining_a_prewarm_without_the_photo_draws_its_own_page() {
+    let s = flaky().await;
+    let (fake, open) = FakeCalendar::gated();
+    let calendar = s.rig.calendar(fake.clone());
+    let entries = birthday("페코라", s.server.url("/avatar=s88-c"));
+    let warming = {
+        let (calendar, entries) = (calendar.clone(), entries.clone());
+        tokio::spawn(async move { prewarmed(&calendar, &entries).await })
+    };
+    until(|| fake.entered() == 1).await;
+    s.healthy.store(true, Ordering::SeqCst);
+    let request = tokio::spawn(async move {
+        calendar
+            .render_with_theme(month(), Theme::POOL[0], &entries)
+            .await
+    });
+    tokio::task::yield_now().await;
+    open.send(()).expect("open");
+    let pages = request.await.expect("join").expect("render");
+    warming.await.expect("prewarm");
+    let drawn = fake.photo_seen().iter().position(|seen| *seen);
+    let tag = u8::try_from(drawn.expect("a page with the photo")).expect("tag");
+    assert_eq!(pages, [Bytes::from(png(64, tag))]);
+}
+
+#[tokio::test]
+async fn a_page_dropped_by_a_generation_bump_is_reported_as_unfinished() {
+    let rig = Rig::new(super::support::photos());
+    let (fake, open) = FakeCalendar::gated();
+    let calendar = rig.calendar(fake.clone());
+    let entries = birthday("세대", String::new());
+    let warming = {
+        let (calendar, entries) = (calendar.clone(), entries.clone());
+        tokio::spawn(async move { prewarmed(&calendar, &entries).await })
+    };
+    until(|| fake.entered() == 1).await;
+    calendar.advance_all_generations();
+    open.send(()).expect("open");
+    let pool = Theme::POOL.len();
+    assert_eq!(warming.await.expect("join"), (pool - 1, false));
+    assert_eq!(prewarmed(&calendar, &entries).await, (1, true));
+}
+
+#[tokio::test]
+async fn one_failed_photo_does_not_stop_the_prewarm_of_its_month() {
+    let route: Route = Arc::new(|path: &str| {
+        let broken = path.starts_with("/birthday-1");
+        [Reply::Png, Reply::Status(503)][usize::from(broken)].clone()
+    });
+    let server = PhotoServer::start(route).await;
     let rig = Rig::new(server.photos());
     let fake = Arc::new(FakeCalendar::default());
-    let month = month();
-    let entries = birthday("실패", server.url("/fail-avatar=s88-c"));
-    assert_eq!(
-        rig.calendar(fake.clone())
-            .prewarm(month, &entries)
+    let calendar = rig.calendar(fake.clone());
+    let entries = [
+        celebrations(&server, CelebrationKind::Birthday, 2),
+        celebrations(&server, CelebrationKind::Anniversary, 2),
+    ]
+    .concat();
+    let pages = 2 * Theme::POOL.len();
+    assert_eq!(prewarmed(&calendar, &entries).await, (pages, false));
+    assert_eq!(fake.photo_seen(), vec![true; pages]);
+    for theme in Theme::POOL {
+        calendar
+            .render_with_theme(month(), theme, &entries)
             .await
-            .expect("prewarm"),
-        0
-    );
-    assert_eq!((server.traffic.requests(), fake.calls()), (1, 0));
+            .expect("render");
+    }
+    assert_eq!(fake.calls(), pages);
+}
+
+#[tokio::test]
+async fn prewarm_skips_a_month_whose_photos_run_out_of_time() {
+    let server = PhotoServer::start(always(Reply::Hang)).await;
+    let rig = Rig::new(server.photos().with_budget(Duration::from_millis(100)));
+    let fake = Arc::new(FakeCalendar::default());
+    let calendar = rig.calendar(fake.clone());
+    let entries = birthday("지연", server.url("/slow-avatar=s88-c"));
+    assert_eq!(prewarmed(&calendar, &entries).await, (0, false));
+    assert_eq!(fake.calls(), 0);
 }
 
 #[tokio::test]

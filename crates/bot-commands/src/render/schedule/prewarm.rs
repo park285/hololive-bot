@@ -45,13 +45,17 @@ impl Inner {
         let fetched = Arc::new(self.member_photo(member, &demand).await);
         let photo_missing = !member.photo.is_empty() && !fetched.photos.contains_key(&member.photo);
         if fetched.policy == CachePolicy::Uncacheable || photo_missing {
-            return Ok(0);
+            return Err(PrewarmError {
+                warmed: 0,
+                source: ScheduleError::MissingPhoto,
+            });
         }
         let mut warmed = 0;
+        let mut kept = true;
         for key in missing {
             match self
                 .flight(
-                    key,
+                    key.clone(),
                     member,
                     schedule,
                     Vec::new(),
@@ -60,12 +64,21 @@ impl Inner {
                 )
                 .await
             {
-                Ok((_, true)) => warmed += 1,
-                Ok((_, false)) => {}
+                Ok((_, stored)) => {
+                    warmed += usize::from(stored);
+                    kept &= self.cache.get_quiet(&key).is_some();
+                }
                 Err(error) if error.is_budget() => return Ok(warmed),
                 Err(source) => return Err(PrewarmError { warmed, source }),
             }
         }
-        Ok(warmed)
+        if kept {
+            Ok(warmed)
+        } else {
+            Err(PrewarmError {
+                warmed,
+                source: ScheduleError::NotKept,
+            })
+        }
     }
 }

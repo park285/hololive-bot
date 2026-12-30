@@ -5,6 +5,7 @@ use super::support::{
     FakeSchedule, KYOKO_CHANNEL, PNG_SIGNATURE, PhotoServer, Reply, Rig, always, card_schedule,
     extracted_page, kyoko_member, photos, png_page, schedule_member,
 };
+use crate::render::ScheduleError;
 
 #[tokio::test]
 async fn a_render_budget_error_is_returned_and_not_cached() {
@@ -118,7 +119,9 @@ async fn prewarm_skips_a_member_whose_photo_fails() {
         .schedule(fake.clone(), 8)
         .prewarm(&member, &schedule)
         .await;
-    assert_eq!((warmed.expect("prewarm"), fake.calls()), (0, 0));
+    let error = warmed.expect_err("prewarm");
+    std::assert_matches!(error.source, ScheduleError::MissingPhoto);
+    assert_eq!((error.warmed, fake.calls()), (0, 0));
     assert_eq!(server.traffic.requests(), 1);
 }
 

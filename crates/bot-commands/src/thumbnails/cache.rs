@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::{InsertOptions, Limits};
 
@@ -31,8 +32,12 @@ impl ThumbnailCache {
         self.put_at(key, thumbnail, Instant::now());
     }
 
-    pub(super) fn put_at(&self, key: String, thumbnail: Thumbnail, now: Instant) {
+    pub(super) fn put_at(&self, key: String, mut thumbnail: Thumbnail, now: Instant) {
         let len = thumbnail.data.len();
+        if len > CACHE_ENTRY_MAX_BYTES {
+            return;
+        }
+        thumbnail.data = Bytes::copy_from_slice(&thumbnail.data);
         let _ = self
             .cache
             .insert_with(key, thumbnail, InsertOptions::weighted(len).at(now));

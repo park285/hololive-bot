@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use super::support::{image, png};
-use crate::render::cache::{ImageCache, Limits};
+use crate::render::cache::{ImageCache, Limits, Put};
 use crate::render::metrics::{CacheName, Eviction, Lookup, Metrics, Path};
 
 fn cache(entries: usize, bytes: usize) -> (ImageCache<String>, Arc<Metrics>) {
@@ -100,11 +100,21 @@ fn slicing_a_returned_image_does_not_change_the_cache() {
 fn an_incomplete_image_is_served_but_never_counts_as_warm() {
     let (cache, metrics) = cache(8, 4096);
     assert!(!cache.is_warm(&key("k")));
-    assert!(cache.put_incomplete(&key("k"), &image(8, 1), 1));
-    assert!(!cache.is_warm(&key("k")) && cache.complete_image(&key("k")).is_none());
+    assert!(cache.insert(&Put {
+        key: &key("k"),
+        image: &image(8, 1),
+        generation: 1,
+        missing_photos: 2,
+        provisional: true,
+    }));
+    assert!(!cache.is_warm(&key("k")));
+    assert!(cache.image_missing_at_most(&key("k"), 1).is_none());
+    assert_eq!(cache.image_missing_at_most(&key("k"), 2), Some(image(8, 1)));
+    assert!(cache.get_quiet(&key("k")).is_none());
+    cache.confirm(&key("k"));
     assert_eq!(cache.get_quiet(&key("k")), Some(image(8, 1)));
     assert!(cache.put(&key("k"), &image(8, 2), 1));
     assert!(cache.is_warm(&key("k")));
-    assert_eq!(cache.complete_image(&key("k")), Some(image(8, 2)));
+    assert_eq!(cache.image_missing_at_most(&key("k"), 0), Some(image(8, 2)));
     assert_eq!(hits_and_misses(&metrics, Path::Prewarm), (2, 1));
 }

@@ -343,6 +343,22 @@ fn cache_evicts_by_bytes_and_expires_after_ttl() {
     assert!(cache.get_at("b", base + Duration::from_secs(60)).is_none());
 }
 
+#[test]
+fn cached_thumbnails_do_not_retain_the_download_buffer() {
+    let cache = ThumbnailCache::new(4, 1024, Duration::from_mins(1));
+    let buffer = Bytes::from(vec![7; 4096]);
+    let data = buffer.slice(..16);
+    cache.put(
+        "a".to_owned(),
+        Thumbnail {
+            data: data.clone(),
+            content_type: "image/jpeg",
+        },
+    );
+    assert_eq!(cache.get("a").map(|cached| cached.data), Some(data));
+    assert!(buffer.is_unique());
+}
+
 #[tokio::test]
 async fn downloader_recovers_after_leader_panic_in_singleflight() {
     let (base, server) = serve(|_| Answer {
