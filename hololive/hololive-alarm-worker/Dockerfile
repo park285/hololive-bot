@@ -14,7 +14,7 @@ FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${A
 
 FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS glibc-runtime
 
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS builder
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS builder
 ARG TARGETARCH
 ARG BUILDARCH
 ARG CARGO_AUDITABLE_VERSION=0.7.8
