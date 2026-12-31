@@ -6,6 +6,8 @@ use crate::migration_runner::{Mode, Outcome};
 
 const REVERT_COLLABS: &str =
     include_str!("../../../scripts/migrations/revert/002_epoch5_collab_decisions.sql");
+const REVERT_RETIRED: &str =
+    include_str!("../../../scripts/migrations/revert/003_epoch5_drop_retired_tables.sql");
 const BASELINE_LEDGER: &str = "SELECT (SELECT array_agg(filename) FROM public.schema_migrations) = ARRAY['001_schema_epoch5_baseline.sql']
     AND (SELECT array_agg(filename) FROM public.schema_migration_checksums) = ARRAY['001_schema_epoch5_baseline.sql']";
 
@@ -21,6 +23,18 @@ async fn reverting_the_suffix_restores_the_baseline_and_replays_it() {
     let db = TestDatabase::blank().await;
     let files = all_files();
     migrate(&db, &files, Mode::Migrate).await.expect("head");
+    assert!(!table_exists(&db, "notification_templates").await);
+
+    exec(&db, REVERT_RETIRED).await;
+    assert_eq!(
+        migrate(&db, &files[..2], Mode::Check)
+            .await
+            .expect("002 contract")
+            .applied,
+        0
+    );
+    assert!(table_exists(&db, "notification_templates").await);
+    assert!(table_exists(&db, "member_schedule_card_templates").await);
 
     exec(&db, REVERT_COLLABS).await;
     assert!(truth(&db, BASELINE_LEDGER).await);
@@ -52,20 +66,32 @@ async fn revert_refuses_while_later_receipts_or_attendance_evidence_remain() {
         .await
         .expect("head");
 
-    exec(
-        &db,
-        "INSERT INTO public.schema_migrations (filename) VALUES ('003_epoch5_later.sql')",
-    )
-    .await;
     let error = refused(&db, REVERT_COLLABS).await;
     assert!(
-        error.contains("revert 003_epoch5_later.sql first"),
+        error.contains("revert 003_epoch5_drop_retired_tables.sql first"),
+        "{error}"
+    );
+
+    exec(
+        &db,
+        "INSERT INTO public.schema_migrations (filename) VALUES ('004_epoch5_later.sql')",
+    )
+    .await;
+    let error = refused(&db, REVERT_RETIRED).await;
+    assert!(
+        error.contains("revert 004_epoch5_later.sql first"),
         "{error}"
     );
     exec(
         &db,
-        "DELETE FROM public.schema_migrations WHERE filename = '003_epoch5_later.sql';
-         INSERT INTO public.youtube_collab_decisions (video_id, input_hash, model, outcome)
+        "DELETE FROM public.schema_migrations WHERE filename = '004_epoch5_later.sql'",
+    )
+    .await;
+
+    exec(&db, REVERT_RETIRED).await;
+    exec(
+        &db,
+        "INSERT INTO public.youtube_collab_decisions (video_id, input_hash, model, outcome)
          VALUES ('fixture', sha256('fixture'::bytea), 'fixture', 'requested')",
     )
     .await;

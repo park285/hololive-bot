@@ -113,7 +113,7 @@ scripttest_packages_for() {
         hololive/hololive-collector/po-sandbox/package.json|hololive/hololive-collector/po-sandbox/package-lock.json|\
         hololive/hololive-collector/po-sandbox/src/*|hololive/hololive-collector/youtubejs/package.json|\
         hololive/hololive-collector/youtubejs/package-lock.json|hololive/hololive-collector/youtubejs/src/*|\
-        hololive/hololive-collector/eventgrade/server.mjs|hololive/hololive-alarm-worker/xspaces/package.json|\
+        hololive/hololive-alarm-worker/xspaces/package.json|\
         hololive/hololive-alarm-worker/xspaces/package-lock.json|hololive/hololive-alarm-worker/xspaces/src/*)
             SCRIPTTEST_MATCHES+=(imagepermissions) ;;
     esac

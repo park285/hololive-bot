@@ -17,6 +17,8 @@ use super::VERSION;
 use crate::runtime::{self, DATABASE_POOL, Infrastructure, RUNTIME_NAME, Runtime};
 
 const FAILURE: u8 = 1;
+const USAGE: u8 = 2;
+const USAGE_LINE: &str = "usage: alarm-worker [--check-templates | --check-worker-profile]";
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
 const LOG_FILE: &str = "alarm-worker.log";
 
@@ -34,11 +36,16 @@ pub fn run(invocation: &Invocation<'_>, stderr: &mut impl Write) -> u8 {
     {
         return code;
     }
+    let check_templates = invocation.args == ["--check-templates"];
+    if !check_templates && !invocation.args.is_empty() {
+        let _ = writeln!(stderr, "{USAGE_LINE}");
+        return USAGE;
+    }
     match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime) if invocation.args == ["--check-templates"] => {
+        Ok(runtime) if check_templates => {
             let result = runtime.block_on(async {
                 let directory = template::snapshot_directory(env.path(template::SNAPSHOT_DIR_ENV))?;
                 Renderer::reader(&directory).await

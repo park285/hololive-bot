@@ -24,6 +24,7 @@ hololive-schedule-poster.workspace = true
 hololive-shared.workspace = true
 http.workspace = true
 iris-client.workspace = true
+percent-encoding.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

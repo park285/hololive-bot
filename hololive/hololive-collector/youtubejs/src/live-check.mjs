@@ -1,9 +1,8 @@
 import { classifyUpstreamError, failureTuples, upstreamHTTPFailureCode } from "./upstream-errors.mjs";
 import { FetchTransportError } from "./fetch-transport.mjs";
-import { epochSecondsPattern } from "./live-metadata.mjs";
+import { parseEpochSecondsTimestamp, parseRFC3339Timestamp, playerPayload } from "./player-common.mjs";
 import { currentRequestSignal } from "./request-context.mjs";
-import { hasRFC3339Shape, isCalendarRFC3339 } from "./rfc3339.mjs";
-import { maxChannelIdentifierBytes, maxVideoIdentifierBytes } from "./rpc-validation-primitives.mjs";
+import { isRecord, maxChannelIdentifierBytes, maxVideoIdentifierBytes } from "./rpc-validation-primitives.mjs";
 
 /** @typedef {Omit<import("./contracts.d.ts").VideoLiveCheckResult, "protocol_version">} VideoCheck */
 /** @typedef {Pick<VideoCheck, "availability" | "method" | "unknown_reason">} AvailabilityFacts */
@@ -315,15 +314,7 @@ function readPublishDate(microformat) {
   if (!isRecord(microformat) || !isRecord(microformat.playerMicroformatRenderer)) {
     return undefined;
   }
-  const value = microformat.playerMicroformatRenderer.publishDate;
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const parsed = Date.parse(value);
-  if (!isCalendarRFC3339(value) || !Number.isFinite(parsed)) {
-    return undefined;
-  }
-  return new Date(parsed).toISOString();
+  return parseRFC3339Timestamp(microformat.playerMicroformatRenderer.publishDate);
 }
 
 function readBroadcastDetails(microformat) {
@@ -499,10 +490,6 @@ function classifyResolvedEndpoint(raw, channelId) {
   throw new RawStructureError("structure_unrecognized", "resolve_url endpoint type is not recognized");
 }
 
-function playerPayload(videoId) {
-  return { videoId, racyCheckOk: true, contentCheckOk: true, parse: false };
-}
-
 function executePlayer(innertube, videoId, proof) {
   const send = (token) => executeRaw(innertube, "/player", {
     ...playerPayload(videoId),
@@ -522,7 +509,7 @@ async function executeRaw(innertube, endpoint, payload) {
     }
     throw requestFailure(error);
   }
-  if (!isRecord(response) || typeof response.success !== "boolean" || !Number.isSafeInteger(response.status_code)) {
+  if (!isRecord(response) || typeof response.success !== "boolean" || typeof response.status_code !== "number" || !Number.isSafeInteger(response.status_code)) {
     return { ok: false, reason: "structure_unrecognized" };
   }
   if (!response.success) {
@@ -612,35 +599,17 @@ function rawTimestamp(record, key) {
   if (value === undefined) {
     return undefined;
   }
-  if (typeof value !== "string") {
-    throw new RawStructureError("structure_unrecognized", `raw ${key} is not a string`);
-  }
-  const parsed = Date.parse(value);
-  if (!isCalendarRFC3339(value) || !Number.isFinite(parsed)) {
+  const normalized = parseRFC3339Timestamp(value);
+  if (normalized === undefined) {
     throw new RawStructureError("structure_unrecognized", `raw ${key} is not RFC3339`);
-  }
-  return new Date(parsed).toISOString();
-}
-
-function epochSeconds(value) {
-  if (typeof value !== "string" || !epochSecondsPattern.test(value)) {
-    throw new RawStructureError("structure_unrecognized", "raw scheduledStartTime is not epoch seconds");
-  }
-  const milliseconds = Number(value) * 1000;
-  if (!Number.isSafeInteger(milliseconds)) {
-    throw new RawStructureError("structure_unrecognized", "raw scheduledStartTime is outside the supported range");
-  }
-  const parsed = new Date(milliseconds);
-  if (!Number.isFinite(parsed.getTime())) {
-    throw new RawStructureError("structure_unrecognized", "raw scheduledStartTime is outside the supported range");
-  }
-  const normalized = parsed.toISOString();
-  if (!hasRFC3339Shape(normalized)) {
-    throw new RawStructureError("structure_unrecognized", "raw scheduledStartTime is outside the RFC3339 range");
   }
   return normalized;
 }
 
-function isRecord(value) {
-  return value != null && typeof value === "object" && !Array.isArray(value);
+function epochSeconds(value) {
+  const normalized = parseEpochSecondsTimestamp(value);
+  if (normalized === undefined) {
+    throw new RawStructureError("structure_unrecognized", "raw scheduledStartTime is not epoch seconds");
+  }
+  return normalized;
 }

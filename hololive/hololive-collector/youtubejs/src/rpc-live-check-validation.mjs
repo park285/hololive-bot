@@ -7,6 +7,7 @@ import {
   keySchema,
   maxChannelIdentifierBytes,
   maxVideoIdentifierBytes,
+  oneOf,
   optionalResponseBoolean,
   optionalResponseTimestamp,
   positiveInteger,
@@ -63,7 +64,7 @@ export function validateChannelLiveCheckResponse(value) {
   const record = responseRecord(value);
   assertResponseKeys(record, channelLiveCheckResponseKeys);
   const channelId = responseIdentifier(record, "channel_id", maxChannelIdentifierBytes);
-  const outcome = channelLiveCheckOutcome(record);
+  const outcome = oneOf(record, "outcome", channelLiveCheckOutcomes, "channel live check outcome is invalid");
   const confirmed = requiredResponseBoolean(record, "channel_identity_confirmed");
   const selectedVideoId = Object.hasOwn(record, "selected_video_id")
     ? responseIdentifier(record, "selected_video_id", maxVideoIdentifierBytes)
@@ -71,7 +72,12 @@ export function validateChannelLiveCheckResponse(value) {
   /** @type {import("./contracts.d.ts").ChannelLiveCheckUnknownReason | undefined} */
   let unknownReason;
   if (outcome === "UNKNOWN") {
-    unknownReason = channelLiveCheckUnknownReason(record);
+    unknownReason = oneOf(
+      record,
+      "unknown_reason",
+      channelLiveCheckUnknownReasons,
+      "channel live check unknown_reason is invalid",
+    );
     if (confirmed && (unknownReason === "identity_missing" || unknownReason === "identity_mismatch")) {
       throw new RpcResponseError("channel live check identity failure cannot confirm identity");
     }
@@ -127,9 +133,9 @@ export function validateVideoLiveCheckResponse(value) {
     ? responseIdentifier(record, "channel_id", maxChannelIdentifierBytes)
     : undefined;
   const confirmed = requiredResponseBoolean(record, "identity_confirmed");
-  const availability = videoAvailability(record);
-  const method = videoAvailabilityMethod(record);
-  if (method !== availabilityMethodFor(availability)) {
+  const availability = oneOf(record, "availability", videoAvailabilities, "video live check availability is invalid");
+  const method = oneOf(record, "method", videoAvailabilityMethods, "video live check method is invalid");
+  if (method !== availabilityMethodMap[availability]) {
     throw new RpcResponseError("video live check method does not match availability");
   }
   const facts = {
@@ -154,7 +160,12 @@ export function validateVideoLiveCheckResponse(value) {
   /** @type {import("./contracts.d.ts").VideoLiveCheckUnknownReason | undefined} */
   let unknownReason;
   if (availability === "UNKNOWN") {
-    unknownReason = videoLiveCheckUnknownReason(record);
+    unknownReason = oneOf(
+      record,
+      "unknown_reason",
+      videoLiveCheckUnknownReasons,
+      "video live check unknown_reason is invalid",
+    );
     const identityStage = unknownReason === "identity_missing" || unknownReason === "identity_mismatch";
     if (confirmed && identityStage) {
       throw new RpcResponseError("video live check identity failure cannot confirm identity");
@@ -242,98 +253,49 @@ export const videoLiveCheckEndpoint = {
   ),
 };
 
-/**
- * @param {Record<string, unknown>} record
- * @returns {import("./contracts.d.ts").ChannelLiveCheckOutcome}
- */
-function channelLiveCheckOutcome(record) {
-  const value = record.outcome;
-  if (value === "LIVE_VIDEO" || value === "UPCOMING_VIDEO" || value === "CHANNEL_PAGE" || value === "UNKNOWN") {
-    return value;
-  }
-  throw new RpcResponseError("channel live check outcome is invalid");
-}
-
-/**
- * @param {Record<string, unknown>} record
- * @returns {import("./contracts.d.ts").ChannelLiveCheckUnknownReason}
- */
-function channelLiveCheckUnknownReason(record) {
-  const value = record.unknown_reason;
-  if (
-    value === "identity_missing" ||
-    value === "identity_mismatch" ||
-    value === "contradictory_fields" ||
-    value === "structure_unrecognized" ||
-    value === "not_waiting_state" ||
-    value === "login_required_unclassified" ||
-    value === "error_unclassified"
-  ) {
-    return value;
-  }
-  throw new RpcResponseError("channel live check unknown_reason is invalid");
-}
-
-/**
- * @param {Record<string, unknown>} record
- * @returns {import("./contracts.d.ts").VideoLiveCheckUnknownReason}
- */
-function videoLiveCheckUnknownReason(record) {
-  const value = record.unknown_reason;
-  if (
-    value === "identity_missing" ||
-    value === "identity_mismatch" ||
-    value === "contradictory_fields" ||
-    value === "structure_unrecognized" ||
-    value === "login_required_unclassified" ||
-    value === "error_unclassified" ||
-    value === "availability_unclassified"
-  ) {
-    return value;
-  }
-  throw new RpcResponseError("video live check unknown_reason is invalid");
-}
-
-/**
- * @param {Record<string, unknown>} record
- * @returns {import("./contracts.d.ts").VideoAvailability}
- */
-function videoAvailability(record) {
-  const value = record.availability;
-  if (value === "PUBLIC" || value === "MEMBERS_ONLY" || value === "PUBLIC_UNAVAILABLE" || value === "UNKNOWN") {
-    return value;
-  }
-  throw new RpcResponseError("video live check availability is invalid");
-}
-
-/**
- * @param {Record<string, unknown>} record
- * @returns {import("./contracts.d.ts").VideoAvailabilityMethod}
- */
-function videoAvailabilityMethod(record) {
-  const value = record.method;
-  if (value === "player_public" || value === "player_members_only" || value === "player_private" || value === "unknown") {
-    return value;
-  }
-  throw new RpcResponseError("video live check method is invalid");
-}
-
-/**
- * @param {import("./contracts.d.ts").VideoAvailability} availability
- * @returns {import("./contracts.d.ts").VideoAvailabilityMethod}
- */
-function availabilityMethodFor(availability) {
-  switch (availability) {
-    case "PUBLIC":
-      return "player_public";
-    case "MEMBERS_ONLY":
-      return "player_members_only";
-    case "PUBLIC_UNAVAILABLE":
-      return "player_private";
-    case "UNKNOWN":
-      return "unknown";
-  }
-}
+const channelLiveCheckOutcomes = /** @type {const} */ ([
+  "LIVE_VIDEO",
+  "UPCOMING_VIDEO",
+  "CHANNEL_PAGE",
+  "UNKNOWN",
+]);
+const channelLiveCheckUnknownReasons = /** @type {const} */ ([
+  "identity_missing",
+  "identity_mismatch",
+  "contradictory_fields",
+  "structure_unrecognized",
+  "not_waiting_state",
+  "login_required_unclassified",
+  "error_unclassified",
+]);
+const videoLiveCheckUnknownReasons = /** @type {const} */ ([
+  "identity_missing",
+  "identity_mismatch",
+  "contradictory_fields",
+  "structure_unrecognized",
+  "login_required_unclassified",
+  "error_unclassified",
+  "availability_unclassified",
+]);
+const videoAvailabilities = /** @type {const} */ ([
+  "PUBLIC",
+  "MEMBERS_ONLY",
+  "PUBLIC_UNAVAILABLE",
+  "UNKNOWN",
+]);
+const videoAvailabilityMethods = /** @type {const} */ ([
+  "player_public",
+  "player_members_only",
+  "player_private",
+  "unknown",
+]);
+/** @type {Record<import("./contracts.d.ts").VideoAvailability, import("./contracts.d.ts").VideoAvailabilityMethod>} */
+const availabilityMethodMap = {
+  PUBLIC: "player_public",
+  MEMBERS_ONLY: "player_members_only",
+  PUBLIC_UNAVAILABLE: "player_private",
+  UNKNOWN: "unknown",
+};
 
 /**
  * @param {{ is_live?: boolean, is_live_now?: boolean, is_upcoming?: boolean, started_at?: string, ended_at?: string }} facts

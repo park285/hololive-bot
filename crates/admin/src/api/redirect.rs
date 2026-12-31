@@ -1,10 +1,21 @@
 use bytes::Bytes;
 use hololive_http::httpserver::Reply;
+use hololive_model::PATH_SEGMENT;
 use http::header::LOCATION;
 use http::{HeaderMap, HeaderValue, StatusCode};
+use percent_encoding::{AsciiSet, percent_encode};
 
 const FORWARDED_PREFIX: &str = "x-forwarded-prefix";
-const HEX: &[u8; 16] = b"0123456789ABCDEF";
+const REDIRECT_PATH: &AsciiSet = &PATH_SEGMENT
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b'/')
+    .remove(b':')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b'@');
 
 pub(super) fn reply(
     status: StatusCode,
@@ -54,33 +65,7 @@ fn prefix(headers: &HeaderMap) -> Option<Vec<u8>> {
 }
 
 fn escape(path: &[u8]) -> String {
-    let mut escaped = String::with_capacity(path.len());
-    for &byte in path {
-        if byte.is_ascii_alphanumeric()
-            || matches!(
-                byte,
-                b'-' | b'_'
-                    | b'.'
-                    | b'~'
-                    | b'$'
-                    | b'&'
-                    | b'+'
-                    | b','
-                    | b'/'
-                    | b':'
-                    | b';'
-                    | b'='
-                    | b'@'
-            )
-        {
-            escaped.push(char::from(byte));
-        } else {
-            escaped.push('%');
-            escaped.push(char::from(HEX[usize::from(byte >> 4)]));
-            escaped.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-    }
-    escaped
+    percent_encode(path, REDIRECT_PATH).to_string()
 }
 
 fn normalize_target(path: &str) -> String {

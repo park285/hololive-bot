@@ -22,7 +22,7 @@ kapu `d` is a manually installed Quadlet ([deploy/podman/kapu](../../../deploy/p
 ## Normal status
 
 Podman 수집기는 `./bin/healthcheck --container`로 B·D의 `https://127.0.0.1:30015/ready` 또는 C의 `https://127.0.0.1:30025/ready`를 확인합니다.
-D는 기존 정기 점검만 유지합니다.
+B·C·D 모두 기동 점검(`Notify=healthy`)을 사용합니다.
 네이티브 A의 진단 명령은 바뀌지 않습니다.
 PID 1의 서비스가 매번 CA 파일을 읽고 새 HTTP/3 연결로 확인합니다.
 독립 진단 시에는 `--container`를 생략합니다.

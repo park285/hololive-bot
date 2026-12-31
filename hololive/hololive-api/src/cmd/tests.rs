@@ -59,3 +59,28 @@ fn run_handles_worker_profile_and_config_flags_without_starting_tokio() {
 
     assert!(load_and_preflight(&env).is_err());
 }
+
+#[test]
+fn run_rejects_unrecognized_arguments_with_usage_before_starting_runtime() {
+    let env = Env::from_pairs::<&str, &str>([]);
+    for args in [
+        vec!["--unknown".to_owned()],
+        vec!["--check-config".to_owned(), "extra".to_owned()],
+        vec!["--check-worker-profile".to_owned(), "extra".to_owned()],
+    ] {
+        let mut stderr = Vec::new();
+        let code = run(
+            &Invocation {
+                args: &args,
+                env: &env,
+            },
+            &mut stderr,
+        );
+        assert_eq!(code, 2, "{args:?}");
+        assert!(
+            String::from_utf8(stderr)
+                .expect("utf8")
+                .starts_with("usage: hololive-api ")
+        );
+    }
+}

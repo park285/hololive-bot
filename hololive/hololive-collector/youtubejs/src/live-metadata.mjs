@@ -1,7 +1,13 @@
 import { runUpstream } from "./upstream-errors.mjs";
-import { hasRFC3339Shape, isCalendarRFC3339 } from "./rfc3339.mjs";
+import {
+  epochSecondsPattern,
+  parseEpochSecondsTimestamp,
+  parseRFC3339Timestamp,
+  playerPayload,
+} from "./player-common.mjs";
+import { isRecord } from "./rpc-validation-primitives.mjs";
 
-export const epochSecondsPattern = /^[1-9]\d*$/;
+export { epochSecondsPattern };
 
 export async function fetchLiveMetadata(innertube, videoId) {
   const id = String(videoId ?? "").trim();
@@ -12,19 +18,14 @@ export async function fetchLiveMetadata(innertube, videoId) {
     throw parserDrift("raw player metadata lookup is unavailable");
   }
 
-  const response = await runUpstream(() => innertube.actions.execute("/player", {
-    videoId: id,
-    racyCheckOk: true,
-    contentCheckOk: true,
-    parse: false,
-  }));
+  const response = await runUpstream(() => innertube.actions.execute("/player", playerPayload(id)));
   if (!isRecord(response)) {
     throw parserDrift("raw player response is not an object");
   }
   if (typeof response.success !== "boolean") {
     throw parserDrift("raw player response success flag is missing");
   }
-  if (!Number.isSafeInteger(response.status_code) || response.status_code < 100 || response.status_code > 599) {
+  if (typeof response.status_code !== "number" || !Number.isSafeInteger(response.status_code) || response.status_code < 100 || response.status_code > 599) {
     throw parserDrift("raw player response status is invalid");
   }
   if (!response.success) {
@@ -167,38 +168,17 @@ function optionalBoolean(record, key) {
 }
 
 function normalizedRFC3339(value) {
-  if (typeof value !== "string") {
-    throw parserDrift("raw player startTimestamp is not a string");
-  }
-  if (!isCalendarRFC3339(value)) {
+  const normalized = parseRFC3339Timestamp(value);
+  if (normalized === undefined) {
     throw parserDrift("raw player startTimestamp is not RFC3339");
   }
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) {
-    throw parserDrift("raw player startTimestamp is invalid");
-  }
-  return new Date(parsed).toISOString();
+  return normalized;
 }
 
 function normalizedEpochSeconds(value) {
-  if (typeof value !== "string" || !epochSecondsPattern.test(value)) {
+  const normalized = parseEpochSecondsTimestamp(value);
+  if (normalized === undefined) {
     throw parserDrift("raw player scheduledStartTime is not epoch seconds");
-  }
-  const seconds = Number(value);
-  if (!Number.isSafeInteger(seconds)) {
-    throw parserDrift("raw player scheduledStartTime is outside the safe integer range");
-  }
-  const milliseconds = seconds * 1000;
-  if (!Number.isSafeInteger(milliseconds)) {
-    throw parserDrift("raw player scheduledStartTime is outside the supported date range");
-  }
-  const parsed = new Date(milliseconds);
-  if (!Number.isFinite(parsed.getTime())) {
-    throw parserDrift("raw player scheduledStartTime is invalid");
-  }
-  const normalized = parsed.toISOString();
-  if (!hasRFC3339Shape(normalized)) {
-    throw parserDrift("raw player scheduledStartTime is outside the supported RFC3339 range");
   }
   return normalized;
 }
@@ -207,10 +187,6 @@ function parserDrift(message) {
   const error = new Error(message);
   error.code = "parser_drift";
   return error;
-}
-
-function isRecord(value) {
-  return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
 class PlayerHTTPError extends Error {

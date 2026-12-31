@@ -8,13 +8,23 @@ export const maxScheduleMetadataLookups = 32;
 
 /**
  * @param {unknown} value
+ * @param {typeof RpcRequestError | typeof RpcResponseError} ErrorType
+ * @param {string} label
+ * @returns {Record<string, unknown>}
+ */
+function recordValue(value, ErrorType, label) {
+  if (!isRecord(value)) {
+    throw new ErrorType(`${label} must be a JSON object`);
+  }
+  return value;
+}
+
+/**
+ * @param {unknown} value
  * @returns {Record<string, unknown>}
  */
 export function requestRecord(value) {
-  if (!isRecord(value)) {
-    throw new RpcRequestError("request must be a JSON object");
-  }
-  return value;
+  return recordValue(value, RpcRequestError, "request");
 }
 
 /** @typedef {{ readonly required: readonly string[], readonly allowed: ReadonlySet<string> }} KeySchema */
@@ -62,20 +72,25 @@ function assertExactKeys(record, schema, ErrorType) {
   }
 }
 
-/** @param {Record<string, unknown>} record */
-export function protocolVersion(record) {
+/**
+ * @param {Record<string, unknown>} record
+ * @param {typeof RpcRequestError | typeof RpcResponseError} ErrorType
+ */
+function assertProtocolVersion(record, ErrorType) {
   if (record.protocol_version !== 1) {
-    throw new RpcRequestError("protocol_version must be 1");
+    throw new ErrorType("protocol_version must be 1");
   }
   return 1;
 }
 
 /** @param {Record<string, unknown>} record */
+export function protocolVersion(record) {
+  return assertProtocolVersion(record, RpcRequestError);
+}
+
+/** @param {Record<string, unknown>} record */
 export function responseProtocolVersion(record) {
-  if (record.protocol_version !== 1) {
-    throw new RpcResponseError("protocol_version must be 1");
-  }
-  return 1;
+  return assertProtocolVersion(record, RpcResponseError);
 }
 
 /**
@@ -95,10 +110,7 @@ export function positiveInteger(record, field) {
  * @returns {Record<string, unknown>}
  */
 export function responseRecord(value) {
-  if (!isRecord(value)) {
-    throw new RpcResponseError("response must be a JSON object");
-  }
-  return value;
+  return recordValue(value, RpcResponseError, "response");
 }
 
 /**
@@ -184,12 +196,8 @@ export function optionalNullableString(record, field) {
  * @param {string} field
  */
 export function optionalBoolean(record, field) {
-  const value = record[field];
-  if (value === undefined) return {};
-  if (typeof value !== "boolean") {
-    throw new RpcResponseError(`${field} must be boolean`);
-  }
-  return { [field]: value };
+  const value = optionalResponseBoolean(record, field);
+  return value === undefined ? {} : { [field]: value };
 }
 
 /**
@@ -265,15 +273,32 @@ function validIdentifier(value, maxBytes) {
 }
 
 /**
+ * @template {string} T
+ * @param {Record<string, unknown>} record
+ * @param {string} field
+ * @param {readonly T[]} values
+ * @param {string} message
+ * @returns {T}
+ */
+export function oneOf(record, field, values, message) {
+  const value = record[field];
+  for (const candidate of values) {
+    if (value === candidate) return candidate;
+  }
+  throw new RpcResponseError(message);
+}
+
+/**
  * @param {Record<string, unknown>} record
  * @param {string} field
  * @param {number} maxBytes
+ * @param {typeof RpcRequestError | typeof RpcResponseError} ErrorType
  * @returns {string}
  */
-export function requestIdentifier(record, field, maxBytes) {
+function identifierField(record, field, maxBytes, ErrorType) {
   const value = record[field];
   if (typeof value !== "string" || !validIdentifier(value, maxBytes)) {
-    throw new RpcRequestError(`${field} must be a trimmed identifier of at most ${maxBytes} bytes`);
+    throw new ErrorType(`${field} must be a trimmed identifier of at most ${maxBytes} bytes`);
   }
   return value;
 }
@@ -284,10 +309,16 @@ export function requestIdentifier(record, field, maxBytes) {
  * @param {number} maxBytes
  * @returns {string}
  */
+export function requestIdentifier(record, field, maxBytes) {
+  return identifierField(record, field, maxBytes, RpcRequestError);
+}
+
+/**
+ * @param {Record<string, unknown>} record
+ * @param {string} field
+ * @param {number} maxBytes
+ * @returns {string}
+ */
 export function responseIdentifier(record, field, maxBytes) {
-  const value = record[field];
-  if (typeof value !== "string" || !validIdentifier(value, maxBytes)) {
-    throw new RpcResponseError(`${field} must be a trimmed identifier of at most ${maxBytes} bytes`);
-  }
-  return value;
+  return identifierField(record, field, maxBytes, RpcResponseError);
 }

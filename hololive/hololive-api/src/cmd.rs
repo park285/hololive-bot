@@ -29,6 +29,9 @@ const CHECK_CONFIG_FLAG: &str = "--check-config";
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
 const LOG_FILE: &str = "hololive-api.log";
 const FAILURE: u8 = 1;
+const USAGE: u8 = 2;
+const USAGE_LINE: &str =
+    "usage: hololive-api [--check-config | --check-worker-profile | templates ...]";
 
 pub struct Invocation<'a> {
     pub args: &'a [String],
@@ -53,16 +56,19 @@ pub fn run(invocation: &Invocation<'_>, stderr: &mut impl Write) -> u8 {
     }) {
         return code;
     }
+    let templates = invocation
+        .args
+        .first()
+        .is_some_and(|arg| arg == "templates");
+    if !templates && !invocation.args.is_empty() {
+        let _ = writeln!(stderr, "{USAGE_LINE}");
+        return USAGE;
+    }
     match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime)
-            if invocation
-                .args
-                .first()
-                .is_some_and(|arg| arg == "templates") =>
-        {
+        Ok(runtime) if templates => {
             match runtime.block_on(templates::run(env, &invocation.args[1..])) {
                 Ok(()) => 0,
                 Err(error) => entrypoint::report(stderr, "Template command failed", &error),

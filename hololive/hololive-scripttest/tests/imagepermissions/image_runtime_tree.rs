@@ -51,7 +51,6 @@ fn checkout_paths() -> Vec<String> {
         (COLLECTOR, "youtubejs/package.json"),
         (COLLECTOR, "youtubejs/package-lock.json"),
         (COLLECTOR, "youtubejs/src"),
-        (COLLECTOR, "eventgrade/server.mjs"),
         (ALARM, "xspaces/package.json"),
         (ALARM, "xspaces/package-lock.json"),
         (ALARM, "xspaces/src"),
@@ -80,7 +79,7 @@ fn umask_077_checkout(h: &Harness) -> PathBuf {
     checkout
 }
 
-fn stages() -> [Stage; 4] {
+fn stages() -> [Stage; 3] {
     [
         Stage {
             dockerfile: format!("{COLLECTOR}/Dockerfile.po-sandbox"),
@@ -92,12 +91,6 @@ fn stages() -> [Stage; 4] {
             dockerfile: format!("{COLLECTOR}/Dockerfile"),
             target: "youtubejs-build",
             tree: "/app/youtubejs",
-            user: "1000:1000",
-        },
-        Stage {
-            dockerfile: format!("{COLLECTOR}/Dockerfile"),
-            target: "eventgrade-build",
-            tree: "/app/eventgrade",
             user: "1000:1000",
         },
         Stage {

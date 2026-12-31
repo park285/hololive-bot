@@ -1,10 +1,11 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use percent_encoding::{percent_decode_str, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 
 use super::AlarmKind;
+use crate::PATH_SEGMENT;
 
 #[cfg(test)]
 mod tests;
@@ -25,16 +26,11 @@ const ROOM_PREFIX: &str = "/internal/alarm/room/";
 const ROOM_VIEW_SUFFIX: &str = "/view";
 const CHANNEL_PREFIX: &str = "/internal/alarm/channel/";
 const LIVE_ROOMS_SUFFIX: &str = "/live-rooms";
-const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'~');
 
 pub fn room_view_path(room_id: &str) -> String {
     format!(
         "{ROOM_PREFIX}{}{ROOM_VIEW_SUFFIX}",
-        utf8_percent_encode(room_id, SEGMENT)
+        utf8_percent_encode(room_id, PATH_SEGMENT)
     )
 }
 
@@ -45,7 +41,7 @@ pub fn room_view_target(path: &str) -> Option<String> {
 pub fn live_rooms_path(channel_id: &str) -> String {
     format!(
         "{CHANNEL_PREFIX}{}{LIVE_ROOMS_SUFFIX}",
-        utf8_percent_encode(channel_id, SEGMENT)
+        utf8_percent_encode(channel_id, PATH_SEGMENT)
     )
 }
 

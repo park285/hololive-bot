@@ -8,9 +8,6 @@ type Generation = (String, i16, i64, String);
 const HOLOAN_REPRESENTATIVE: Statement = Statement::asset(
     "SELECT slug FROM members WHERE channel_id = 'UCozx5csNhCx1wsVq3SZVkBQ' ORDER BY id LIMIT 1",
 );
-const POSTER_NOT_FOUND: Statement = Statement::asset(
-    "SELECT value FROM message_strings WHERE namespace = 'misc' AND key = 'schedule_poster_not_found'",
-);
 const YOUTUBEJS_GENERATIONS: Statement = Statement::asset(
     "SELECT observation_kind, current_schema_version, current_generation, updated_by
      FROM observation_contract_generations
@@ -54,16 +51,4 @@ async fn youtubejs_live_contracts_start_at_the_migrated_generations() {
             ),
         ]
     );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_missing_schedule_poster_reply_is_seeded() {
-    let database = TestDatabase::new().await;
-    let text: String = lease(&database)
-        .await
-        .query_one(&POSTER_NOT_FOUND, &[])
-        .await
-        .expect("schedule_poster_not_found")
-        .get(0);
-    assert_ne!(text.trim(), "");
 }

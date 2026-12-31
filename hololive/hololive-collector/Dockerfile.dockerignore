@@ -38,8 +38,6 @@ crates/*/*
 !hololive/hololive-collector/src/**
 !hololive/hololive-collector/youtubejs/
 !hololive/hololive-collector/youtubejs/**
-!hololive/hololive-collector/eventgrade/
-!hololive/hololive-collector/eventgrade/server.mjs
 !hololive/hololive-po-broker/
 !hololive/hololive-po-broker/Cargo.toml
 !hololive/hololive-po-broker/src/

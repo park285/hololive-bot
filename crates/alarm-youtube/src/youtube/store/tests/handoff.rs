@@ -927,7 +927,7 @@ async fn settle_unknown_requires_matching_action_and_claim_xid() {
 async fn baseline_detects_missing_settlement_proof_before_admitting_writers() {
     let files = hololive_dbtest::read_migrations(&hololive_dbtest::migrations_dir())
         .expect("migration files");
-    let baseline = &files[0];
+    let head = files.last().expect("latest migration");
     let fx = Fixture::new().await;
     let mut lease = fx.admin().acquire().await.expect("admin lease");
     for defect in [
@@ -936,13 +936,13 @@ async fn baseline_detects_missing_settlement_proof_before_admitting_writers() {
         "DROP COLUMN handoff_settled_action",
     ] {
         let tx = lease.transaction().await.expect("begin");
-        baseline.verify(&tx).await.expect("intact baseline");
+        head.verify(&tx).await.expect("intact head schema");
         tx.batch_execute(&format!(
             "ALTER TABLE public.youtube_notification_send_request {defect}"
         ))
         .await
         .expect("remove settlement proof");
-        let error = baseline.verify(&tx).await.expect_err(defect).to_string();
+        let error = head.verify(&tx).await.expect_err(defect).to_string();
         assert!(
             error.ends_with("is not satisfied: youtube_delivery.settlement_proof"),
             "{defect}: {error}"

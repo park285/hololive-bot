@@ -1,17 +1,13 @@
+use hololive_model::PATH_SEGMENT;
 use hololive_store::member::Member;
 use hololive_store::template::{self as view, TemplateKey};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::utf8_percent_encode;
 use reqwest::Url;
 use time::Date;
 
 use super::Reply;
 
 const YOUTUBE_CHANNEL: &str = "https://www.youtube.com/channel/";
-const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'~');
 
 fn row(label: &str, value: String) -> view::ProfileRow {
     view::ProfileRow {
