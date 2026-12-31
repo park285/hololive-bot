@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
@@ -143,9 +144,9 @@ async fn slot_wait_is_recorded_on_failed_acquire_and_hold_after_release() {
         "hololive_youtube_plane_db_slot_hold_seconds",
         "operation=\"probe\"",
     );
-    assert!(matches!(failed, Err(Fault::SlotTimeout)));
+    assert_matches!(failed, Err(Fault::SlotTimeout));
     assert_eq!((after_wait, after_failed_hold), ((1.0, 3.0), (0.0, 0.0)));
-    assert!(matches!(held_for_two, Ok(Ok(()))));
+    assert_matches!(held_for_two, Ok(Ok(())));
     assert_eq!(
         (after_hold, supervisor.slots().available_permits()),
         ((1.0, 2.0), 1)
@@ -161,7 +162,7 @@ async fn refresh_releases_its_slot_at_the_transaction_timeout() {
     let started = Instant::now();
     let result = harness.supervisor.refresh_projection(&mut projector).await;
     let fault = result.expect_err("deadline");
-    assert!(matches!(fault, Fault::Deadline));
+    assert_matches!(fault, Fault::Deadline);
     assert_eq!(started.elapsed(), Duration::from_secs(10));
     assert!(harness.supervisor.shared.degraded());
     assert_eq!(harness.supervisor.slots().available_permits(), 1);
@@ -214,7 +215,7 @@ async fn retention_tick_time_excludes_slot_wait_and_skips_an_unacquired_phase() 
     );
     assert!(succeeded);
     assert_eq!((tick, wait.1), ((1.0, 1.0), 2.0));
-    assert!(matches!(unacquired, Some(Fault::SlotTimeout)));
+    assert_matches!(unacquired, Some(Fault::SlotTimeout));
     assert_eq!((final_tick.0, unknown), (1.0, Some(1.0)));
 }
 

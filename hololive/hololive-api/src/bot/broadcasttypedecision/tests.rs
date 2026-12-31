@@ -1,6 +1,7 @@
 mod cancel;
 mod store;
 
+use std::assert_matches;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
@@ -401,7 +402,7 @@ async fn pass_stops_when_the_service_is_unavailable_or_failures_repeat() {
         .pass(&CancellationToken::new())
         .await
         .expect_err("unavailable");
-    assert!(matches!(err, WorkerError::Unavailable(_)));
+    assert_matches!(err, WorkerError::Unavailable(_));
     assert_eq!(unavailable.state().asked, vec![UNKNOWN_0004]);
     assert!(store.state().saved.is_empty());
 
@@ -421,10 +422,7 @@ async fn pass_stops_when_the_service_is_unavailable_or_failures_repeat() {
         .pass(&CancellationToken::new())
         .await
         .expect_err("consecutive failures");
-    assert!(matches!(
-        err,
-        WorkerError::ConsecutiveFailures { count: 3, .. }
-    ));
+    assert_matches!(err, WorkerError::ConsecutiveFailures { count: 3, .. });
     assert_eq!(judge.state().asked, Vec::<String>::new());
 }
 

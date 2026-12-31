@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs::File;
 use std::io::Write;
 
@@ -116,8 +117,9 @@ fn validation_rejects_invalid_stage_and_poll_settings() {
         ("", r#""decide":{"schedule_info_min":1}"#),
         (r#","change_poll_seconds":1"#, ""),
     ] {
-        assert!(
-            matches!(change_config(top, rows), Err(ConfigError::Invalid(_))),
+        assert_matches!(
+            change_config(top, rows),
+            Err(ConfigError::Invalid(_)),
             "{top} {rows}"
         );
     }
@@ -167,10 +169,7 @@ fn up_to_sixty_targets_cover_every_jp_member() {
             .len(),
         60
     );
-    assert!(matches!(
-        with_targets(&targets(61), ""),
-        Err(ConfigError::Invalid(_))
-    ));
+    assert_matches!(with_targets(&targets(61), ""), Err(ConfigError::Invalid(_)));
 }
 
 #[test]
@@ -207,18 +206,15 @@ fn community_and_thumbnail_targets() {
 
 #[test]
 fn load_config_checks_the_path_and_size() {
-    assert!(matches!(load_config(""), Err(ConfigError::Disabled)));
-    assert!(matches!(
-        load_config("relative.json"),
-        Err(ConfigError::NotAbsolute)
-    ));
+    assert_matches!(load_config(""), Err(ConfigError::Disabled));
+    assert_matches!(load_config("relative.json"), Err(ConfigError::NotAbsolute));
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("schedule-poster.json");
     let mut file = File::create(&path).expect("create");
     file.write_all(&vec![b' '; 64 << 10]).expect("write");
     file.write_all(b"{}").expect("write");
-    assert!(matches!(
+    assert_matches!(
         load_config(path.to_str().expect("utf8 path")),
         Err(ConfigError::Read)
-    ));
+    );
 }

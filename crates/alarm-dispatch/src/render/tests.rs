@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::atomic::Ordering;
 
 use hololive_alarm_core::payload::{
@@ -385,8 +386,9 @@ async fn a_missing_message_string_refuses_to_load() {
         .render(&[&event], &mut renderer.members(), false)
         .await
         .expect_err("missing misc/alarm_no_title");
-    assert!(
-        matches!(&error, Error::Strings(messagestrings::Error::Template(_))),
+    assert_matches!(
+        &error,
+        Error::Strings(messagestrings::Error::Template(_)),
         "{error}"
     );
 }
@@ -411,7 +413,7 @@ async fn anniversaries_without_years_are_not_rendered() {
         .render(&[&event], &mut renderer.members(), false)
         .await
         .expect_err("zero years");
-    assert!(matches!(error, Error::Anniversary(0)), "{error}");
+    assert_matches!(error, Error::Anniversary(0), "{error}");
 }
 
 #[test]

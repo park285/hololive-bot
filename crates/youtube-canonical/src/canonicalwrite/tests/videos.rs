@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::Statement;
@@ -226,10 +227,7 @@ async fn a_blank_notification_content_id_rejects_the_whole_batch() {
         .videos(batch(vec![plain], vec![blank]))
         .await
         .expect_err("blank id");
-    assert!(
-        matches!(error, WriteError::Notification { index: 0 }),
-        "{error:?}"
-    );
+    assert_matches!(error, WriteError::Notification { index: 0 }, "{error:?}");
     assert_eq!(fixture.count(&COUNT_VIDEOS).await, 0);
     assert_eq!(fixture.outbox().await, []);
 }
@@ -404,23 +402,22 @@ async fn short_payloads_must_agree_with_the_stored_video() {
         panic!("payload error expected: {mismatch:?}");
     };
     assert_eq!(subject, Subject::Video("short-1".to_owned()));
-    assert!(
-        matches!(problem, PayloadProblem::PublishedAtMismatch { .. }),
+    assert_matches!(
+        problem,
+        PayloadProblem::PublishedAtMismatch { .. },
         "{problem:?}"
     );
     let renamed = fixture
         .videos(batch(vec![short], vec![renamed]))
         .await
         .expect_err("canonical");
-    assert!(
-        matches!(
-            renamed,
-            WriteError::Payload {
-                problem: PayloadProblem::CanonicalMismatch { .. },
-                ..
-            }
-        ),
-        "{renamed:?}"
+    assert_matches!(
+        renamed,
+        WriteError::Payload {
+            problem: PayloadProblem::CanonicalMismatch { .. },
+            ..
+        },
+        "{renamed:?}",
     );
     assert_eq!(fixture.count(&COUNT_VIDEOS).await, 0);
 }

@@ -69,7 +69,11 @@ fn release_jitter_is_deterministic_and_respects_bounds() {
         .map(|epoch| release_jitter(&proof("job-a", epoch), min, max))
         .collect();
     assert!(samples.iter().all(|delay| (min..=max).contains(delay)));
-    assert!(samples.windows(2).any(|pair| pair[0] != pair[1]));
+    assert!(
+        samples
+            .array_windows()
+            .any(|[first, second]| first != second)
+    );
 }
 
 type ConfigMutation = (&'static str, fn(&mut Config));

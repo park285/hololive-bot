@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
@@ -97,7 +98,7 @@ async fn dispatch_error_releases_remaining_unbegun_groups() {
     };
     let token = CancellationToken::new();
     let (result, ()) = tokio::join!(fixture.runner.run_once(&token), steal);
-    assert!(matches!(result, Err(Error::Route { .. })), "{result:?}");
+    assert_matches!(result, Err(Error::Route { .. }), "{result:?}");
     assert_eq!(fixture.iris.requests().len(), 1);
     let next = fixture
         .store

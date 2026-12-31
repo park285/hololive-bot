@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
@@ -295,10 +296,7 @@ async fn schedule_poster_propagates_text_file_outcome_unknown() {
     .execute(&ctx, "후와와")
     .await
     .expect_err("text file error propagates");
-    assert!(matches!(
-        err,
-        HandlerError::Send(SendError::OutcomeUnknown(_))
-    ));
+    assert_matches!(err, HandlerError::Send(SendError::OutcomeUnknown(_)));
 }
 
 #[tokio::test]
@@ -335,7 +333,7 @@ async fn schedule_poster_handles_missing_and_render_failure_without_partial_send
     .execute(&ctx, "페코라")
     .await
     .expect_err("render err");
-    assert!(matches!(err, HandlerError::ScheduleRender(_)));
+    assert_matches!(err, HandlerError::ScheduleRender(_));
     assert_eq!(reply.images().len(), 0);
     assert!(format_schedule_text("페코라", &sample_schedule()).contains("페코라 일정표"));
     let _ = ErrorKey::SchedulePosterNeedMemberName;
@@ -372,13 +370,13 @@ async fn notifier_delivers_with_idempotency_and_skips_settlement_on_partial_room
     let err = notifier.notify_next().await.expect_err("partial failure");
     assert!(err.is_outcome_unknown());
     assert!(!err.to_string().contains("room-fail"));
-    assert!(matches!(
+    assert_matches!(
         err,
         HandlerError::NoticeRooms {
             failed_rooms: 2,
             ..
-        }
-    ));
+        },
+    );
     assert_eq!(repo.state.lock().expect("state").settled.len(), 0);
     assert_eq!(*highlights.lock().expect("hl"), vec![vec![9001, 9002]]);
     assert_eq!(

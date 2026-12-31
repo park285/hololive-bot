@@ -255,7 +255,7 @@ fn write_string(out: &mut String, text: &str) {
 }
 
 fn canonical_number(lexeme: &str) -> Option<String> {
-    let unsigned = lexeme.strip_prefix('-').unwrap_or(lexeme);
+    let unsigned = lexeme.trim_prefix('-');
     if !lexeme.contains(['.', 'e', 'E']) {
         if lexeme == "-0" {
             return Some("0".to_owned());

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -19,8 +20,8 @@ use tokio::sync::Notify;
 
 use super::cache::ThumbnailCache;
 use super::{
-    Downloader, MAX_BYTES, Thumbnail, ThumbnailError, candidates, is_valid_youtube_video_id,
-    normalize_content_type,
+    CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL, Downloader, Inner, MAX_BYTES, SingleFlight, Thumbnail,
+    ThumbnailError, candidates, is_valid_youtube_video_id, normalize_content_type,
 };
 
 const VIDEO_ID: &str = "AqxEw3kXcgU";
@@ -240,7 +241,7 @@ async fn downloader_rejects_invalid_id_bad_mime_empty_and_oversized_body() {
     .await;
     let downloader = loopback_downloader(base);
     let bad_id = downloader.download("short1", "").await.expect_err("bad id");
-    assert!(matches!(bad_id, ThumbnailError::InvalidVideoId(_)));
+    assert_matches!(bad_id, ThumbnailError::InvalidVideoId(_));
 
     let last = downloader
         .download(VIDEO_ID, "")
@@ -431,9 +432,28 @@ async fn a_panicking_flight_is_recovered_inside_the_flight() {
         .await
         .expect_err("panicking leader must abandon flight");
 
-    assert!(
-        matches!(&failed, ThumbnailError::Shared(inner) if matches!(**inner, ThumbnailError::FlightAbandoned)),
-        "panic escaped the flight guard: {failed:?}"
+    assert_matches!(
+        &failed,
+        ThumbnailError::Shared(inner) if matches!(**inner, ThumbnailError::FlightAbandoned),
+        "panic escaped the flight guard: {failed:?}",
     );
     server.abort();
+}
+
+impl Downloader {
+    pub(crate) fn with_rewrite(client: netguard::Client, base: impl Into<String>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                client,
+                cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
+                flights: SingleFlight::new(),
+                rewrite_base: Some(base.into()),
+                panic_once: std::sync::atomic::AtomicBool::new(false),
+            }),
+        }
+    }
+
+    pub(crate) fn panic_next_flight(&self) {
+        self.inner.panic_once.store(true, Ordering::SeqCst);
+    }
 }

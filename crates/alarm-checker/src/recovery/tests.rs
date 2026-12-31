@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -140,15 +141,13 @@ async fn a_failed_stage_is_flushed_before_the_next_check() {
         )
         .await;
     let failed = state.stage("UCchannel", now, &selected).await;
-    assert!(
-        matches!(
-            failed,
-            Err(Error::Ledger {
-                source: ledger::Error::Db(_),
-                ..
-            })
-        ),
-        "{failed:?}"
+    assert_matches!(
+        failed,
+        Err(Error::Ledger {
+            source: ledger::Error::Db(_),
+            ..
+        }),
+        "{failed:?}",
     );
     state.flush().await.expect_err("table still unavailable");
     database

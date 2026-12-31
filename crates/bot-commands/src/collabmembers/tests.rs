@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_db::postgres::Querier;
@@ -81,5 +82,5 @@ async fn display_names_fail_past_the_deadline() {
     let error = reader
         .display_names(&[video("collab00001")], Instant::now())
         .await;
-    assert!(matches!(error, Err(Error::Query(_))));
+    assert_matches!(error, Err(Error::Query(_)));
 }

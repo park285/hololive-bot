@@ -1,4 +1,5 @@
 use hololive_db::postgres::{Querier, Statement, Tx};
+use std::assert_matches;
 
 use super::fixture::{Fixture, SOPHIA, utc};
 use super::posts::{published_with_post, retitle};
@@ -48,14 +49,14 @@ async fn polishing_a_slot_writes_the_korean_fields_once_per_seen_version() {
     assert_eq!(polished.rows[0].with_ko, ["소라"]);
     assert!(polished.rows[0].edited_at.is_some());
     let stale = fx.store.polish_slot(101, &edit).await;
-    assert!(matches!(stale, Err(Error::RevisionConflict)));
+    assert_matches!(stale, Err(Error::RevisionConflict));
     let missing = SlotEdit {
         key: SlotKey::Row(9),
         seen: polished.updated_at().replace_nanosecond(0).expect("seen"),
         korean: korean("x"),
     };
     let missing = fx.store.polish_slot(101, &missing).await;
-    assert!(matches!(missing, Err(Error::RevisionConflict)));
+    assert_matches!(missing, Err(Error::RevisionConflict));
 }
 
 #[tokio::test]
@@ -66,22 +67,22 @@ async fn polishing_rejects_invalid_korean_and_unpublished_posters() {
         korean: korean(""),
         ..edit
     };
-    assert!(matches!(
+    assert_matches!(
         fx.store.polish_slot(101, &blank).await,
         Err(Error::InvalidKorean(_))
-    ));
+    );
     let pending = SlotEdit {
         korean: korean("x"),
         ..blank
     };
-    assert!(matches!(
+    assert_matches!(
         fx.store.polish_slot(102, &pending).await,
         Err(Error::InvalidState)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         fx.store.polish_slot(999, &pending).await,
         Err(Error::NotFound)
-    ));
+    );
 }
 
 #[tokio::test]
@@ -100,14 +101,14 @@ async fn the_translation_memo_is_saved_by_revision() {
         ("歌枠 = 노래\n", saved)
     );
     assert!(read.updated_at.is_some());
-    assert!(matches!(
+    assert_matches!(
         fx.store.save_translation_memo(memo.revision, "x").await,
-        Err(Error::RevisionConflict)
-    ));
-    assert!(matches!(
+        Err(Error::RevisionConflict),
+    );
+    assert_matches!(
         fx.store.save_translation_memo(saved, "\u{7}").await,
         Err(Error::InvalidMemo)
-    ));
+    );
 }
 
 #[tokio::test]

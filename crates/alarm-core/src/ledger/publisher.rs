@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -5,7 +6,7 @@ use hololive_shared::metrics::{Families, Metric, Observations};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::{Delivery, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Store};
+use super::{Delivery, Error, PUBLISH_CHUNK, Publication, PublishCounts, PublishError, Store};
 
 const PUBLISH_DURATION: Metric<'static> = Metric::histogram(
     "alarm_dispatch_publish_batch_duration_seconds",
@@ -98,6 +99,10 @@ impl Publisher {
     pub const fn wakeup(mut self, enabled: bool) -> Self {
         self.wakeup = enabled;
         self
+    }
+
+    pub async fn delivered(&self, dedupe_keys: &[String]) -> Result<HashSet<String>, Error> {
+        self.store.delivered(dedupe_keys).await
     }
 
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {

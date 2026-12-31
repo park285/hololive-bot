@@ -30,14 +30,6 @@ impl Fills {
         fill.guard = Some(slot.lock_owned().await);
         fill
     }
-
-    #[cfg(test)]
-    pub(super) fn pending(&self) -> usize {
-        self.slots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-    }
 }
 
 impl Drop for Fill {
@@ -52,3 +44,6 @@ impl Drop for Fill {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

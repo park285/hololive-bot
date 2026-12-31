@@ -474,6 +474,7 @@ impl Client {
         let raw = self
             .exchange(Method::POST, EVENT_GRADE_PATH, Some(request))
             .await
+            .inspect_err(|error| tracing::warn!(error = %error, "event grade registration failed"))
             .map_err(|_| Error::GradeUnavailable)?;
         if raw.len() > GRADE_LIMIT {
             return Err(Error::InvalidGradeResponse);

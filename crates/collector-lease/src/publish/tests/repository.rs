@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_collector_core::collection::{
@@ -338,7 +339,7 @@ async fn a_stale_contract_rejects_the_batch_without_writes() {
         .publish_one(Terminal::Complete)
         .await
         .expect_err("publish accepted");
-    assert!(matches!(error, Error::StaleContract), "{error}");
+    assert_matches!(error, Error::StaleContract, "{error}");
     assert_eq!(publishing.counts().await, [0, 0, 0, 0]);
 }
 
@@ -569,10 +570,7 @@ async fn an_exact_job_cannot_publish_another_subject_even_when_that_target_is_en
         .publish(vec![foreign], Terminal::Complete)
         .await
         .expect_err("foreign subject accepted");
-    assert!(
-        matches!(error, Error::Revoked(Revoked::TargetDisabled)),
-        "{error}"
-    );
+    assert_matches!(error, Error::Revoked(Revoked::TargetDisabled), "{error}");
     assert_eq!(publishing.counts().await, [0, 0, 0, 0]);
 }
 
@@ -633,10 +631,7 @@ async fn a_global_bundle_checks_every_published_target() {
         .publish(vec![enabled, disabled], Terminal::Complete)
         .await
         .expect_err("disabled target accepted");
-    assert!(
-        matches!(error, Error::Revoked(Revoked::TargetDisabled)),
-        "{error}"
-    );
+    assert_matches!(error, Error::Revoked(Revoked::TargetDisabled), "{error}");
     assert_eq!(publishing.counts().await, [1, 1, 1, 0]);
 }
 

@@ -78,3 +78,9 @@ async fn reserved_calls_push_the_next_slot() {
     limiter.wait().await;
     assert_eq!(start.elapsed(), Duration::from_secs(8));
 }
+
+impl RateLimiter {
+    pub(crate) fn reservations(&self) -> u64 {
+        self.lock().seq
+    }
+}

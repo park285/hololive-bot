@@ -250,9 +250,7 @@ impl CutoverEnv {
         );
         executable(
             dir.join("bin/systemctl"),
-            CUTOVER_SYSTEMCTL_FAKE
-                .strip_prefix("#!/usr/bin/env bash\n")
-                .unwrap_or(CUTOVER_SYSTEMCTL_FAKE),
+            CUTOVER_SYSTEMCTL_FAKE.trim_prefix("#!/usr/bin/env bash\n"),
         );
         let script = dir.join("run.sh");
         write(

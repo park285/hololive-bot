@@ -150,7 +150,7 @@ impl Rpc {
         sent: impl FnOnce() + Send,
     ) -> Result<E::Success, HelperFailure> {
         let prepared = request.prepare(self.body_limit).map_err(untrusted)?;
-        let operation = E::PATH.strip_prefix("/v1/").unwrap_or(E::PATH);
+        let operation = E::PATH.trim_prefix("/v1/");
         let waiting = self.timed(operation, Phase::RateLimit);
         if let Some(limiter) = &self.limiter {
             limiter.wait().await;

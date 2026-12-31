@@ -3,6 +3,7 @@ use crate::scheduleposter::{
     AutoConfirm, ChangeTarget, CommunityScan, Error, Image, ImageType, ManualUpload,
     ReviewRequestReason, ReviewStatus, Reviewer, RowsStatus, Summary, ThumbnailCandidate,
 };
+use std::assert_matches;
 
 #[tokio::test]
 async fn duplicate_candidates_are_ignored_and_counted_for_review() {
@@ -24,7 +25,7 @@ async fn duplicate_candidates_are_ignored_and_counted_for_review() {
     let poster = fx.store.get(101).await.expect("get");
     assert_eq!(poster.review_status, ReviewStatus::Pending);
     assert_eq!(poster.candidate, candidate(101, posted()));
-    assert!(matches!(fx.store.get(999).await, Err(Error::NotFound)));
+    assert_matches!(fx.store.get(999).await, Err(Error::NotFound));
 }
 
 #[tokio::test]
@@ -35,18 +36,15 @@ async fn confirm_checks_revision_week_and_state() {
     let this_week = week("2026-11-09", "2026-11-15");
     let confirm = |id, revision, week| fx.store.confirm(id, revision, week);
 
-    assert!(matches!(
+    assert_matches!(
         confirm(101, revision + 1, this_week).await,
         Err(Error::RevisionConflict)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         confirm(101, revision, week("2026-12-01", "2026-12-07")).await,
-        Err(Error::InvalidWeek)
-    ));
-    assert!(matches!(
-        confirm(999, 1, this_week).await,
-        Err(Error::NotFound)
-    ));
+        Err(Error::InvalidWeek),
+    );
+    assert_matches!(confirm(999, 1, this_week).await, Err(Error::NotFound));
     let confirmed = confirm(101, revision, this_week).await.expect("confirm");
     let poster = fx.store.get(101).await.expect("get");
     assert_eq!(poster.revision, confirmed);
@@ -55,14 +53,14 @@ async fn confirm_checks_revision_week_and_state() {
     assert_eq!(poster.week, Some(this_week));
     assert_eq!(poster.rows_status, RowsStatus::Pending);
     assert_eq!(fx.pending(101, "2026-11-09").await.week, this_week);
-    assert!(matches!(
+    assert_matches!(
         confirm(101, confirmed, this_week).await,
         Err(Error::InvalidState)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         confirm(101, confirmed, week("2026-12-01", "2026-12-07")).await,
-        Err(Error::InvalidState)
-    ));
+        Err(Error::InvalidState),
+    );
 }
 
 #[tokio::test]
@@ -72,24 +70,24 @@ async fn update_week_moves_a_confirmed_week_and_announces_the_channel() {
     let next = week("2026-11-16", "2026-11-22");
     fx.take_targets();
 
-    assert!(matches!(
+    assert_matches!(
         fx.store.update_week(101, revision + 1, next).await,
-        Err(Error::RevisionConflict)
-    ));
-    assert!(matches!(
+        Err(Error::RevisionConflict),
+    );
+    assert_matches!(
         fx.store
             .update_week(101, revision, week("2026-11-23", "2026-11-29"))
             .await,
-        Err(Error::InvalidWeek)
-    ));
-    assert!(matches!(
+        Err(Error::InvalidWeek),
+    );
+    assert_matches!(
         fx.store.update_week(102, 1, next).await,
         Err(Error::InvalidState)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         fx.store.update_week(999, 1, next).await,
         Err(Error::NotFound)
-    ));
+    );
     assert_eq!(fx.take_targets(), []);
 
     let updated = fx
@@ -130,7 +128,7 @@ async fn auto_confirm_expires_duplicates_skips_overlaps_and_allows_shared_week_b
     };
 
     let expired = auto(103, week("2026-11-09", "2026-11-15")).await;
-    assert!(matches!(expired, AutoConfirm::Expired { .. }));
+    assert_matches!(expired, AutoConfirm::Expired { .. });
     assert_eq!(
         fx.store.get(103).await.expect("get").review_status,
         ReviewStatus::Expired
@@ -143,10 +141,10 @@ async fn auto_confirm_expires_duplicates_skips_overlaps_and_allows_shared_week_b
         fx.store.get(104).await.expect("get").review_status,
         ReviewStatus::Pending
     );
-    assert!(matches!(
+    assert_matches!(
         auto(105, week("2026-11-15", "2026-11-21")).await,
-        AutoConfirm::Confirmed { .. }
-    ));
+        AutoConfirm::Confirmed { .. },
+    );
     let poster = fx.store.get(105).await.expect("get");
     assert_eq!(
         (poster.review_status, poster.reviewed_by),
@@ -178,10 +176,10 @@ async fn automatic_review_stops_once_a_human_review_is_requested() {
         Some(ReviewRequestReason::Uncertain)
     );
     let revision = poster.revision;
-    assert!(matches!(
+    assert_matches!(
         fx.store.auto_reject(101, revision).await,
         Err(Error::InvalidState)
-    ));
+    );
 
     let revision = fx.store.get(102).await.expect("get").revision;
     let rejected = fx
@@ -283,10 +281,10 @@ async fn manual_uploads_are_idempotent_per_member_and_image() {
         post_url: "https://x.com/i/status/9".to_owned(),
         image: image.clone(),
     };
-    assert!(matches!(
+    assert_matches!(
         fx.store.insert_manual(&upload("UC_unknown")).await,
         Err(Error::UnknownMember)
-    ));
+    );
     let (id, created) = fx
         .store
         .insert_manual(&upload(SOPHIA))
@@ -318,7 +316,7 @@ async fn images_are_saved_once_and_missing_posters_are_not_found() {
         .await
         .expect("save again");
     assert_eq!(fx.store.image(101).await.expect("image"), Some(jpeg(b"a")));
-    assert!(matches!(fx.store.image(999).await, Err(Error::NotFound)));
+    assert_matches!(fx.store.image(999).await, Err(Error::NotFound));
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
@@ -191,9 +192,10 @@ async fn pg_broadcast_history_store_pages_filters_and_gets_single() {
 
     let zero_budget = PgBroadcastHistoryStore::with_budget(pool, StdDuration::ZERO);
     let timed_out = zero_budget.list_ended_broadcasts(&last_week()).await;
-    assert!(
-        matches!(timed_out, Err(BroadcastHistoryStoreError::Query(_))),
-        "a timeout before the first page is an error, not an empty history: {timed_out:?}"
+    assert_matches!(
+        timed_out,
+        Err(BroadcastHistoryStoreError::Query(_)),
+        "a timeout before the first page is an error, not an empty history: {timed_out:?}",
     );
 }
 

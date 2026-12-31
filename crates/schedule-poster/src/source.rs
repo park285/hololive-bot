@@ -241,21 +241,6 @@ impl Sources {
         })
     }
 
-    #[cfg(test)]
-    pub(super) fn rewritten(base: &str) -> Self {
-        let policy = Policy::loopback();
-        Self {
-            http: Client::new(Options {
-                policy,
-                redirects: Redirects::Follow(MAX_REDIRECTS),
-                timeout: REQUEST_TIMEOUT,
-                connect_timeout: DIAL_TIMEOUT,
-            })
-            .expect("http client"),
-            rewrite: Some(base.trim_end_matches('/').to_owned()),
-        }
-    }
-
     fn target(&self, url: &str) -> String {
         match (&self.rewrite, url.strip_prefix("https://")) {
             (Some(base), Some(rest)) => format!("{base}/{rest}"),

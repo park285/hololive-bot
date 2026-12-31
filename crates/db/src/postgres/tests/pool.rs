@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use crate::postgres::fixture::{self, Proxy};
@@ -24,10 +25,7 @@ async fn startup_ping_waits_for_a_slow_first_connection_past_the_acquire_timeout
         .acquire()
         .await
         .expect("connection opened by the startup ping");
-    assert!(matches!(
-        pool.acquire_control().await,
-        Err(Error::AcquireTimeout)
-    ));
+    assert_matches!(pool.acquire_control().await, Err(Error::AcquireTimeout));
     drop(held);
 }
 
@@ -41,13 +39,10 @@ async fn ordinary_acquires_leave_reserved_capacity_for_control() {
     settles(&pool, 2.0, 2.0).await;
     let ordinary = pool.acquire().await.expect("ordinary");
     let started = Instant::now();
-    assert!(matches!(pool.acquire().await, Err(Error::AcquireTimeout)));
+    assert_matches!(pool.acquire().await, Err(Error::AcquireTimeout));
     assert!(started.elapsed() < Duration::from_secs(1));
     let control = pool.acquire_control().await.expect("control lane");
-    assert!(matches!(
-        pool.acquire_control().await,
-        Err(Error::AcquireTimeout)
-    ));
+    assert_matches!(pool.acquire_control().await, Err(Error::AcquireTimeout));
     assert!((fixture::metric(&pool, "canceled_acquires_total", None) - 2.0).abs() < f64::EPSILON);
     drop(ordinary);
     let next = pool
@@ -67,20 +62,20 @@ async fn acquire_until_bounds_the_wait_and_hands_the_deadline_to_the_lease() {
         .expect("open pool");
     let held = pool.acquire().await.expect("held");
     let started = Instant::now();
-    assert!(matches!(
+    assert_matches!(
         pool.acquire_until(started + Duration::from_millis(300))
             .await,
-        Err(Error::DeadlineExceeded)
-    ));
+        Err(Error::DeadlineExceeded),
+    );
     assert!(started.elapsed() < Duration::from_secs(1));
     drop(held);
     let deadline = Instant::now() + Duration::from_millis(300);
     let lease = pool.acquire_until(deadline).await.expect("free slot");
     tokio::time::sleep_until(deadline.into()).await;
-    assert!(matches!(
+    assert_matches!(
         lease.query(&BACKEND, &[]).await,
         Err(Error::DeadlineExceeded)
-    ));
+    );
 }
 
 fn reserved_lane_options(timeout: Duration) -> crate::postgres::Options {
@@ -104,27 +99,27 @@ async fn acquire_control_until_uses_the_reserved_lane_and_hands_the_deadline_to_
     let held = pool.acquire().await.expect("ordinary");
     drop(pool.acquire_control().await.expect("warm control slot"));
     let started = Instant::now();
-    assert!(matches!(
+    assert_matches!(
         pool.acquire_until(started + Duration::from_millis(300))
             .await,
-        Err(Error::DeadlineExceeded)
-    ));
+        Err(Error::DeadlineExceeded),
+    );
     let deadline = Instant::now() + Duration::from_millis(300);
     let lease = pool
         .acquire_control_until(deadline)
         .await
         .expect("reserved control slot");
     assert_eq!(lease.deadline(), Some(deadline));
-    assert!(matches!(
+    assert_matches!(
         pool.acquire_control_until(Instant::now() + Duration::from_millis(100))
             .await,
-        Err(Error::DeadlineExceeded)
-    ));
+        Err(Error::DeadlineExceeded),
+    );
     tokio::time::sleep_until(deadline.into()).await;
-    assert!(matches!(
+    assert_matches!(
         lease.query(&BACKEND, &[]).await,
         Err(Error::DeadlineExceeded)
-    ));
+    );
     drop(held);
 }
 
@@ -145,7 +140,7 @@ async fn closing_the_pool_wakes_ordinary_lane_waiters() {
     let started = Instant::now();
     pool.close();
     let outcome = waiter.await.expect("waiter task");
-    assert!(matches!(outcome, Err(Error::PoolClosed)), "{outcome:?}");
+    assert_matches!(outcome, Err(Error::PoolClosed), "{outcome:?}");
     assert!(started.elapsed() < Duration::from_secs(1));
     drop(held);
 }
@@ -214,12 +209,12 @@ async fn an_abandoned_lease_keeps_its_slot_until_the_connection_is_dropped() {
         .expect("open pool through proxy");
     let mut lease = pool.acquire().await.expect("lease");
     lease.set_deadline(Instant::now() + Duration::from_millis(100));
-    assert!(matches!(
+    assert_matches!(
         lease
             .query(&Statement::asset("SELECT pg_sleep(5)"), &[])
             .await,
-        Err(Error::DeadlineExceeded)
-    ));
+        Err(Error::DeadlineExceeded),
+    );
     proxy.swallow_new();
     drop(lease);
     assert!((fixture::metric(&pool, "conns", Some("acquired")) - 1.0).abs() < f64::EPSILON);

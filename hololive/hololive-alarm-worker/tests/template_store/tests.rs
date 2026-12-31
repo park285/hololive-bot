@@ -6,6 +6,7 @@ use hololive_store::template::{
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::assert_matches;
 use templates::{Entry, Key, Scope};
 use templates_sqlite::{Operation, SnapshotPublisher, SqliteStore, TemplateReader};
 
@@ -220,13 +221,13 @@ async fn publications_survive_restart_and_roll_back_to_an_earlier_generation() {
     assert_eq!(reopened.snapshot().generation, 3);
     let mut stale = reopened.bundle_at(2).await.unwrap();
     stale.id = "stale".into();
-    assert!(matches!(
+    assert_matches!(
         reopened.publish(operation(2, "stale"), stale).await,
         Err(templates_sqlite::Error::Conflict {
             expected: 2,
             actual: 3
-        })
-    ));
+        }),
+    );
     reopened.rollback(operation(3, "undo"), 2).await.unwrap();
     assert_eq!(worker.refresh().await.unwrap(), 4);
     let rolled_back = Renderer::reader(&shared).await.unwrap();
@@ -245,13 +246,13 @@ fn the_contract_rejects_invalid_overrides_and_missing_defaults() {
     let mut incomplete = hololive_store::template::defaults().unwrap();
     let removed = Key::new(TemplateKey::CmdMemberNotFound.into_str(), "ko", "plain");
     incomplete.entries.retain(|entry| entry.key != removed);
-    assert!(matches!(
+    assert_matches!(
         contract.validate(incomplete),
         Err(templates::Error::Template {
             problem: templates::Problem::MissingBase,
             ..
-        })
-    ));
+        }),
+    );
 }
 
 #[tokio::test]
@@ -279,26 +280,26 @@ async fn missing_and_invalid_templates_fail_per_request() {
         ])
         .await
         .expect("batch");
-    assert!(matches!(
+    assert_matches!(
         &outcomes[0],
         Err(Error::Render {
             key: TemplateKey::CmdMemberNotFound,
             ..
-        })
-    ));
-    assert!(matches!(
+        }),
+    );
+    assert_matches!(
         &outcomes[1],
         Err(Error::NotFound {
             key: TemplateKey::CmdMemberNotLive
-        })
-    ));
+        }),
+    );
     assert!(
         outcomes[2]
             .as_ref()
             .is_ok_and(|text| text.contains("페코라"))
     );
     let single = renderer.render(&missing).await;
-    assert!(matches!(single, Err(Error::NotFound { .. })));
+    assert_matches!(single, Err(Error::NotFound { .. }));
 }
 
 #[test]
@@ -309,10 +310,10 @@ fn context_mismatch_is_rejected_before_rendering() {
         Format::Plain,
         &lookup("x"),
     );
-    assert!(matches!(
+    assert_matches!(
         mismatch,
         Err(Error::ContextMismatch {
             key: TemplateKey::CmdMemberNoUpcoming
-        })
-    ));
+        }),
+    );
 }

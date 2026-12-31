@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::error::Error;
 
 use hololive_render::draw::image::{Image, PixelRect};
@@ -97,10 +98,10 @@ fn classic_theme_resolves_only_offered_variants() {
     for (channel, variant) in rejected {
         let err =
             classic_theme(&poster_card(channel, Some(variant))).expect_err("unoffered variant");
-        assert!(matches!(
+        assert_matches!(
             err,
-            RenderError::InvalidCard(InvalidCard::UnknownVariant { variant: ref v }) if v == variant
-        ));
+            RenderError::InvalidCard(InvalidCard::UnknownVariant { variant: ref v }) if v == variant,
+        );
     }
     assert_eq!(
         classic_theme(&poster_card("", None)).ok(),
@@ -127,10 +128,10 @@ fn classic_theme_resolves_koyori_variants() {
     for variant in ["pastel-orbit", "unknown"] {
         let err =
             classic_theme(&poster_card(KOYORI, Some(variant))).expect_err("unoffered variant");
-        assert!(matches!(
+        assert_matches!(
             err,
-            RenderError::InvalidCard(InvalidCard::UnknownVariant { variant: ref v }) if v == variant
-        ));
+            RenderError::InvalidCard(InvalidCard::UnknownVariant { variant: ref v }) if v == variant,
+        );
     }
 }
 
@@ -138,10 +139,10 @@ fn classic_theme_resolves_koyori_variants() {
 fn rendering_rejects_unknown_variants() {
     let r = renderer();
     let unknown = poster_card(KYOKO, Some("unknown"));
-    assert!(matches!(
+    assert_matches!(
         r.render(&unknown),
-        Err(RenderError::InvalidCard(InvalidCard::UnknownVariant { .. }))
-    ));
+        Err(RenderError::InvalidCard(InvalidCard::UnknownVariant { .. })),
+    );
 }
 
 #[test]
@@ -356,8 +357,9 @@ fn png_error_retains_the_encoder_source() {
         "write failed",
     )));
     let source = error.source().expect("encode error");
-    assert!(
-        matches!(source.downcast_ref::<png::EncodingError>(), Some(png::EncodingError::IoError(e)) if e.to_string()=="write failed")
+    assert_matches!(
+        source.downcast_ref::<png::EncodingError>(),
+        Some(png::EncodingError::IoError(e)) if e.to_string()=="write failed",
     );
 }
 

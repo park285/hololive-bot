@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 
@@ -67,7 +68,7 @@ async fn empty_and_partial_receipts_neither_complete_nor_allow_resend() {
         (r#"{"totalCount":2,"sendCount":1,"errorCount":1}"#, 1, 2),
     ] {
         let error = send(200, body).await.expect_err("incomplete delivery");
-        assert!(matches!(error, SendError::Incomplete(r) if r.sent == sent && r.total == total));
+        assert_matches!(error, SendError::Incomplete(r) if r.sent == sent && r.total == total);
         assert!(!error.retryable() && !error.outcome_unknown() && !error.not_sent());
         assert!(!crate::iris::SendError::Kakao(error).reissuable());
     }
@@ -93,7 +94,7 @@ async fn rejected_sends_keep_their_retry_class() {
     let undelivered = send(200, r#"{"totalCount":1,"sendCount":0,"errorCount":1}"#)
         .await
         .expect_err("undelivered");
-    assert!(matches!(undelivered, SendError::Incomplete(_)));
+    assert_matches!(undelivered, SendError::Incomplete(_));
     assert!(!undelivered.retryable() && !undelivered.outcome_unknown());
 }
 
@@ -120,7 +121,7 @@ async fn stored_cards_are_sent_and_corrupt_cards_fail_without_retry() {
         .send_card(ROOM, "{\"version\":", REQUEST)
         .await
         .expect_err("corrupt card");
-    assert!(matches!(corrupt, SendError::Card(_)));
+    assert_matches!(corrupt, SendError::Card(_));
     assert!(!corrupt.retryable() && !corrupt.outcome_unknown() && !corrupt.not_sent());
 }
 
@@ -141,14 +142,14 @@ async fn unreachable_kakao_is_retryable_and_bad_rooms_never_send() {
         .await
         .expect_err("unreachable");
     assert!(error.not_sent() && error.retryable());
-    assert!(matches!(
+    assert_matches!(
         sender.send("room-a", "알림", REQUEST).await,
         Err(SendError::NotOfficialRoom)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         sender.send("kakao: ", "알림", REQUEST).await,
         Err(SendError::InvalidRoom(_))
-    ));
+    );
 }
 
 #[test]

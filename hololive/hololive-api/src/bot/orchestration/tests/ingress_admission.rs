@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -91,20 +92,20 @@ async fn command_admission_scopes_bypass_and_fails_closed_on_invalid_identity() 
         ..CommandContext::default()
     };
     assert!(bypass.admit(&ctx, CommandType::Help).await.is_ok());
-    assert!(matches!(
+    assert_matches!(
         bypass.admit(&ctx, CommandType::Live).await,
-        Err(AdmissionError::Unavailable(_))
-    ));
+        Err(AdmissionError::Unavailable(_)),
+    );
 
     let limiter = CountingLimiter::default();
     let calls = Arc::clone(&limiter.calls);
     let gated = CommandAdmission::new(Some(limiter));
     let mut bad_user = ctx.clone();
     bad_user.user_id = "unknown".to_owned();
-    assert!(matches!(
+    assert_matches!(
         gated.admit(&bad_user, CommandType::BroadcastHistory).await,
-        Err(AdmissionError::Unavailable(_))
-    ));
+        Err(AdmissionError::Unavailable(_)),
+    );
     assert!(gated.admit(&ctx, CommandType::SchedulePoster).await.is_ok());
     let recorded = calls.lock().unwrap_or_else(PoisonError::into_inner);
     assert_eq!(recorded.len(), 1);
@@ -156,5 +157,5 @@ async fn command_admission_enforces_user_limit_against_live_valkey() {
         .admit(&blocked, CommandType::BroadcastTime)
         .await
         .expect_err("11th user call must be limited");
-    assert!(matches!(err, AdmissionError::RateLimited { .. }), "{err:?}");
+    assert_matches!(err, AdmissionError::RateLimited { .. }, "{err:?}");
 }

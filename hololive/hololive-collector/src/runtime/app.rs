@@ -338,14 +338,6 @@ impl Runtime {
         lifecycle::run(self.options()).await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn run_until(
-        self,
-        stop: impl Future<Output = &'static str>,
-    ) -> Result<(), Failure> {
-        lifecycle::run_until(self.options(), stop).await
-    }
-
     fn options(self) -> RuntimeOptions {
         let Self {
             bound,
@@ -565,3 +557,6 @@ async fn stop_tasks(tasks: &TaskTracker, deadline: Instant) -> Option<Failure> {
         .err()
         .map(|_| Failure::new("collector background tasks did not stop before the deadline"))
 }
+
+#[cfg(test)]
+mod tests;

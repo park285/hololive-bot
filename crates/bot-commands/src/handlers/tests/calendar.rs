@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
 
@@ -229,7 +230,7 @@ async fn calendar_suppresses_text_fallback_on_outcome_unknown() {
     .await
     .expect_err("outcome unknown");
 
-    assert!(matches!(err, HandlerError::ReplyOutcomeUnknown(_)));
+    assert_matches!(err, HandlerError::ReplyOutcomeUnknown(_));
     assert_eq!(reply.messages().len(), 0);
     assert_eq!(
         metrics.count(FallbackCommand::Calendar, FallbackReason::OutcomeUnknown),

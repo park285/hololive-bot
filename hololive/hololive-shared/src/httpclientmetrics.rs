@@ -2,6 +2,7 @@
 mod tests;
 
 use std::collections::BTreeMap;
+use std::mem::DropGuard;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -130,35 +131,17 @@ impl Client {
         method: &Method,
         request: impl Future<Output = Result<Response<B>, E>>,
     ) -> Result<Response<B>, E> {
-        let mut pending = Pending {
-            client: self,
-            method: method.as_str(),
-            started: Instant::now(),
-            status: None,
-        };
+        let started = Instant::now();
+        let mut status = DropGuard::new(None, |status: Option<StatusCode>| {
+            let call = Call {
+                client: &self.name,
+                method: method.as_str(),
+                code: status.as_ref().map_or(TRANSPORT_ERROR, StatusCode::as_str),
+            };
+            self.recorder.record(call, started.elapsed());
+        });
         let result = request.await;
-        pending.status = result.as_ref().ok().map(Response::status);
+        *status = result.as_ref().ok().map(Response::status);
         result
-    }
-}
-
-struct Pending<'a> {
-    client: &'a Client,
-    method: &'a str,
-    started: Instant,
-    status: Option<StatusCode>,
-}
-
-impl Drop for Pending<'_> {
-    fn drop(&mut self) {
-        let call = Call {
-            client: &self.client.name,
-            method: self.method,
-            code: self
-                .status
-                .as_ref()
-                .map_or(TRANSPORT_ERROR, StatusCode::as_str),
-        };
-        self.client.recorder.record(call, self.started.elapsed());
     }
 }

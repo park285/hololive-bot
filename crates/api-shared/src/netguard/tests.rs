@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6};
 use std::time::Duration;
@@ -148,15 +149,16 @@ async fn any_blocked_dns_answer_rejects_the_target() {
         "https://internal.test/secret",
         "https://mixed.test/resource",
     ] {
-        assert!(
-            matches!(validated(&policy, raw).await, Err(Error::Blocked { .. })),
+        assert_matches!(
+            validated(&policy, raw).await,
+            Err(Error::Blocked { .. }),
             "{raw}"
         );
     }
-    assert!(matches!(
+    assert_matches!(
         validated(&policy, "https://overlay.test/r").await,
         Err(Error::Blocked { .. })
-    ));
+    );
     let overlay = Policy {
         allowed_prefixes: vec![Prefix::v4(Ipv4Addr::new(100, 64, 0, 0), 10)],
         ..policy
@@ -167,10 +169,10 @@ async fn any_blocked_dns_answer_rejects_the_target() {
             .expect("allowed"),
         [ip("100.64.0.1")]
     );
-    assert!(matches!(
+    assert_matches!(
         validated(&overlay, "https://missing.test/r").await,
-        Err(Error::NoAddresses(_))
-    ));
+        Err(Error::NoAddresses(_)),
+    );
 }
 
 #[tokio::test]
@@ -192,10 +194,10 @@ async fn idn_hosts_match_the_allowlist_in_either_form() {
         hosts: vec!["allowed.example".to_owned()],
         ..Policy::default()
     };
-    assert!(matches!(
+    assert_matches!(
         other.check_str("https://bücher.example/path"),
-        Err(Error::Host(host)) if host == "xn--bcher-kva.example"
-    ));
+        Err(Error::Host(host)) if host == "xn--bcher-kva.example",
+    );
 }
 
 #[test]
@@ -209,14 +211,14 @@ fn host_suffixes_allow_matching_subdomains_only() {
             .check_str("https://i9.ytimg.com/vi/abc/default.jpg")
             .is_ok()
     );
-    assert!(matches!(
+    assert_matches!(
         policy.check_str("https://ytimg.com/vi/abc/default.jpg"),
-        Err(Error::Host(host)) if host == "ytimg.com"
-    ));
-    assert!(matches!(
+        Err(Error::Host(host)) if host == "ytimg.com",
+    );
+    assert_matches!(
         policy.check_str("https://evil-ytimg.com/vi/abc/default.jpg"),
-        Err(Error::Host(host)) if host == "evil-ytimg.com"
-    ));
+        Err(Error::Host(host)) if host == "evil-ytimg.com",
+    );
 }
 
 #[test]
@@ -230,10 +232,10 @@ fn a_suffix_without_a_leading_dot_still_requires_a_label_boundary() {
             .check_str("https://i9.ytimg.com/vi/abc/default.jpg")
             .is_ok()
     );
-    assert!(matches!(
+    assert_matches!(
         policy.check_str("https://evil-ytimg.com/vi/abc/default.jpg"),
-        Err(Error::Host(host)) if host == "evil-ytimg.com"
-    ));
+        Err(Error::Host(host)) if host == "evil-ytimg.com",
+    );
 }
 
 #[test]

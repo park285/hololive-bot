@@ -258,9 +258,9 @@ fn apply_filter(params: &mut BroadcastHistory, filter: Filter, value: &str) {
 
 fn days(token: &str) -> Option<i64> {
     let lowered = token.trim().to_lowercase();
-    let stripped = lowered.strip_suffix("days").unwrap_or(&lowered);
-    let stripped = stripped.strip_suffix("day").unwrap_or(stripped);
-    let stripped = stripped.strip_suffix("일").unwrap_or(stripped);
+    let stripped = lowered.trim_suffix("days");
+    let stripped = stripped.trim_suffix("day");
+    let stripped = stripped.trim_suffix("일");
     parse_positive(stripped)
 }
 

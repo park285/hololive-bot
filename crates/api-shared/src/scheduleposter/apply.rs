@@ -74,7 +74,7 @@ pub fn split_attached_photo(body: &str) -> (String, String) {
     if photo.is_empty() || photo.contains([' ', '\t', '\r']) {
         return (body.to_owned(), String::new());
     }
-    match rest.map(|rest| rest.strip_prefix('\n').unwrap_or(rest)) {
+    match rest.map(|rest| rest.trim_prefix('\n')) {
         None | Some("") => (before.to_owned(), photo.to_owned()),
         Some(rest) => (format!("{before}\n\n{rest}"), photo.to_owned()),
     }

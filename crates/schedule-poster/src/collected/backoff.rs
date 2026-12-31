@@ -114,9 +114,9 @@ fn row_key(poster_id: i64, row: &Row) -> RowKey {
         ctx.update(badge.as_bytes());
     }
     let digest = ctx.finish();
-    let fingerprint: [u8; 32] = digest
+    let fingerprint = *digest
         .as_ref()
-        .try_into()
+        .as_array::<32>()
         .expect("SHA-256 digest is 32 bytes");
     RowKey {
         poster_id,

@@ -84,7 +84,15 @@ fn drive(
 }
 
 fn client_config(root_cert: &Path) -> Result<ClientConfig, ConfigError> {
-    let pem = std::fs::read(root_cert).map_err(|_| ConfigError::RootCertUnreadable)?;
+    let pem = std::fs::read(root_cert)
+        .inspect_err(|error| {
+            tracing::error!(
+                error = %error,
+                path = %root_cert.display(),
+                "postgres sslrootcert is not readable"
+            );
+        })
+        .map_err(|_| ConfigError::RootCertUnreadable)?;
     let mut roots = RootCertStore::empty();
     for certificate in CertificateDer::pem_slice_iter(&pem) {
         let certificate = certificate.map_err(|_| ConfigError::RootCertInvalid)?;

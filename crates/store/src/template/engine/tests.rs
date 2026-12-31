@@ -1,5 +1,6 @@
 use minijinja::ErrorKind;
 use serde_json::{Value, json};
+use std::assert_matches;
 use templates::{Bundle, Contract, Entry, Scope};
 
 use super::{
@@ -42,9 +43,7 @@ fn output_keeps_trailing_newline_and_is_never_escaped() {
 #[test]
 fn undefined_names_fail_instead_of_rendering_empty() {
     let error = render("{{ member_name }}", &json!({})).expect_err("strict");
-    assert!(
-        matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::UndefinedError)
-    );
+    assert_matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::UndefinedError);
 }
 
 #[test]
@@ -56,7 +55,7 @@ fn output_is_bounded_to_64_kib() {
     );
     let over = "x".repeat(OUTPUT_LIMIT + 1);
     let error = render("{{ member_name }}", &json!({"member_name": over })).expect_err("over");
-    assert!(matches!(error, RenderError::OutputTooLarge { bytes } if bytes == OUTPUT_LIMIT + 1));
+    assert_matches!(error, RenderError::OutputTooLarge { bytes } if bytes == OUTPUT_LIMIT + 1);
 }
 
 #[test]
@@ -64,16 +63,17 @@ fn output_stops_growing_once_it_passes_64_kib() {
     let chunk = "x".repeat(1024);
     let body = "{% for i in range(1000) %}{{ member_name }}{% endfor %}";
     let error = render(body, &json!({"member_name": chunk })).expect_err("over");
-    assert!(
-        matches!(error, RenderError::OutputTooLarge { bytes } if bytes <= OUTPUT_LIMIT + chunk.len()),
-        "{error}"
+    assert_matches!(
+        error,
+        RenderError::OutputTooLarge { bytes } if bytes <= OUTPUT_LIMIT + chunk.len(),
+        "{error}",
     );
 }
 
 #[test]
 fn validate_rejects_templates_that_fail_on_sample_data() {
     let error = validate(TemplateKey::CmdMemberNotFound, "{{ 1 / 0 }}").expect_err("division");
-    assert!(matches!(error, Invalid::Render(_)), "{error}");
+    assert_matches!(error, Invalid::Render(_), "{error}");
 }
 
 #[test]
@@ -84,20 +84,20 @@ fn source_is_bounded_to_64_kib() {
         &"x".repeat(SOURCE_LIMIT + 1),
     )
     .expect_err("over");
-    assert!(matches!(error, Invalid::TooLarge { bytes } if bytes == SOURCE_LIMIT + 1));
+    assert_matches!(error, Invalid::TooLarge { bytes } if bytes == SOURCE_LIMIT + 1);
 }
 
 #[test]
 fn runaway_loops_run_out_of_fuel() {
     let body = "{% for a in range(1000) %}{% for b in range(1000) %}{% endfor %}{% endfor %}";
     let error = render(body, &json!({})).expect_err("fuel");
-    assert!(matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel));
+    assert_matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel);
 }
 
 #[test]
 fn format_widths_are_paid_for_before_the_padding_is_allocated() {
     let error = render("{{ \"%500000000d\"|format(1) }}", &json!({})).expect_err("width");
-    assert!(matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel));
+    assert_matches!(error, RenderError::Engine(error) if error.kind() == ErrorKind::OutOfFuel);
     assert_eq!(
         render("{{ \"%05d|%-3s|\"|format(42, \"a\") }}", &json!({})).expect("small"),
         "00042|a  |"
@@ -113,7 +113,7 @@ fn validate_accepts_known_fields_filters_and_namespaces() {
 #[test]
 fn validate_rejects_fields_the_key_context_does_not_have() {
     let error = validate(TemplateKey::CmdMemberNotFound, "{{ hours }}").expect_err("unknown");
-    assert!(matches!(error, Invalid::UnknownVariable(name) if name == "hours"));
+    assert_matches!(error, Invalid::UnknownVariable(name) if name == "hours");
     validate(TemplateKey::CmdMemberNoUpcoming, "{{ hours }}").expect("known");
 }
 
@@ -121,12 +121,10 @@ fn validate_rejects_fields_the_key_context_does_not_have() {
 fn validate_rejects_unknown_filters_and_syntax_errors() {
     let error =
         validate(TemplateKey::CmdMemberNotFound, "{{ member_name|upper2 }}").expect_err("filter");
-    assert!(
-        matches!(error, Invalid::Unresolved(error) if error.kind() == ErrorKind::UnknownFilter)
-    );
+    assert_matches!(error, Invalid::Unresolved(error) if error.kind() == ErrorKind::UnknownFilter);
     let error =
         validate(TemplateKey::CmdMemberNotFound, "{% if member_name %}").expect_err("syntax");
-    assert!(matches!(error, Invalid::Syntax(_)));
+    assert_matches!(error, Invalid::Syntax(_));
 }
 
 #[test]
@@ -148,10 +146,10 @@ fn validate_checks_loop_bodies_against_the_element_type() {
 #[test]
 fn validate_rejects_go_template_syntax() {
     let error = validate(TemplateKey::CmdMemberNotFound, "{{mdsafe .MemberName}}").expect_err("go");
-    assert!(matches!(error, Invalid::UnknownVariable(name) if name == "mdsafe"));
+    assert_matches!(error, Invalid::UnknownVariable(name) if name == "mdsafe");
     let error =
         validate(TemplateKey::CmdAlarmAdded, "{{- if .Added -}}x{{- end -}}").expect_err("go");
-    assert!(matches!(error, Invalid::UnknownVariable(name) if name == "end"));
+    assert_matches!(error, Invalid::UnknownVariable(name) if name == "end");
 }
 
 #[test]
@@ -160,6 +158,6 @@ fn templates_that_exceed_the_render_budget_on_sample_data_are_rejected() {
     let oversized = "{{ \"%70000s\"|format(\"x\") }}";
     for body in [runaway, oversized] {
         let error = validate(TemplateKey::CmdMemberNotFound, body).expect_err(body);
-        assert!(matches!(error, Invalid::Budget(_)), "{body}: {error}");
+        assert_matches!(error, Invalid::Budget(_), "{body}: {error}");
     }
 }

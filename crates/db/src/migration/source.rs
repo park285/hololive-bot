@@ -177,7 +177,7 @@ impl File {
     pub async fn verify(&self, tx: &Tx<'_>) -> Result<(), Error> {
         prepare_session(tx).await?;
         let contract = self.contract.trim();
-        let checks = contract.strip_suffix(';').unwrap_or(contract);
+        let checks = contract.trim_suffix(';');
         let statement = PHYSICAL_CONTRACT.fill("{{checks}}", &Checks(checks));
         let inspect = |source| Error::InspectContract {
             file: self.name.clone(),

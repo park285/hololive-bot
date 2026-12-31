@@ -1,3 +1,4 @@
+use std::mem::DropGuard;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -21,19 +22,6 @@ struct Reservation {
     seq: u64,
 }
 
-struct Pending<'a> {
-    limiter: &'a RateLimiter,
-    reservation: Option<Reservation>,
-}
-
-impl Drop for Pending<'_> {
-    fn drop(&mut self) {
-        if let Some(reservation) = self.reservation.take() {
-            self.limiter.rollback(reservation);
-        }
-    }
-}
-
 impl RateLimiter {
     pub fn new(interval: Duration) -> Self {
         Self {
@@ -49,12 +37,9 @@ impl RateLimiter {
         if ready <= Instant::now() {
             return;
         }
-        let mut pending = Pending {
-            limiter: self,
-            reservation: Some(reservation),
-        };
+        let pending = DropGuard::new(reservation, |reservation| self.rollback(reservation));
         tokio::time::sleep_until(ready).await;
-        pending.reservation = None;
+        DropGuard::dismiss(pending);
     }
 
     pub fn reserve(&self, calls: u32) {
@@ -100,11 +85,6 @@ impl RateLimiter {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn reservations(&self) -> u64 {
-        self.lock().seq
     }
 }
 

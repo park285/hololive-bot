@@ -7,12 +7,12 @@ mod streaks;
 mod tests;
 
 use std::future::Future;
+use std::mem::DropGuard;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hololive_collector_core::collecterr::{CollectError, invariant};
-use hololive_collector_core::collection::JobKind;
 use hololive_collector_lease::{CandidatePage, CandidateRequest, JobSpec};
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use tokio::task::{AbortHandle, JoinSet};
@@ -444,11 +444,13 @@ impl<S: CandidateSource> Scheduler<S> {
 
     async fn work(self: Arc<Self>, stop: CancellationToken) {
         while let Some(job) = self.queue.next(&stop).await {
-            let _exit = Exit {
-                scheduler: &self,
-                key: job.spec().key().to_owned(),
-                kind: job.spec().kind(),
-            };
+            let _exit = DropGuard::new(
+                (job.spec().key().to_owned(), job.spec().kind()),
+                |(key, kind)| {
+                    self.queue.leave(&key);
+                    lock(&self.discovery).polls.invalidate(kind);
+                },
+            );
             let totals = &self.executor.observers().totals;
             if stop.is_cancelled() {
                 totals.record_discard(DiscardReason::Shutdown);
@@ -491,18 +493,5 @@ impl<S: CandidateSource> Scheduler<S> {
             );
         }
         result
-    }
-}
-
-struct Exit<'a, S: CandidateSource> {
-    scheduler: &'a Scheduler<S>,
-    key: String,
-    kind: JobKind,
-}
-
-impl<S: CandidateSource> Drop for Exit<'_, S> {
-    fn drop(&mut self) {
-        self.scheduler.queue.leave(&self.key);
-        lock(&self.scheduler.discovery).polls.invalidate(self.kind);
     }
 }

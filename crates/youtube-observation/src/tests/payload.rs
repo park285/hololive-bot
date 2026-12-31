@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
@@ -112,7 +113,7 @@ async fn payload_digest_collision_and_corruption_fail_closed() {
         .finalize(&batch.claims[0].claim(), &Unreachable, deadline())
         .await
         .expect_err("corrupt payload");
-    assert!(matches!(error, Error::PayloadCorrupt), "{error}");
+    assert_matches!(error, Error::PayloadCorrupt, "{error}");
 }
 
 #[tokio::test]

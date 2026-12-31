@@ -334,6 +334,7 @@ async fn read(response: Response<Incoming>) -> Result<Bytes, HelperError> {
     }
     httputil::read_limited(body, MAX_RESPONSE_BYTES)
         .await
+        .inspect_err(|error| tracing::warn!(error = ?error, "event grade response read failed"))
         .map_err(|_| HelperError::ResponseInvalid)
 }
 

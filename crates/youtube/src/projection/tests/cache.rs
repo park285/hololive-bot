@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Pool, Querier, Statement, Tx};
@@ -145,10 +146,7 @@ const TERMINATE: Statement = Statement::asset("SELECT pg_terminate_backend($1)")
 
 impl Builder for Broken {
     async fn build(&self, tx: &Tx<'_>, _: SystemTime) -> Result<Projection, Error> {
-        assert!(
-            matches!(self.failure, Failure::Connection),
-            "injected builder panic"
-        );
+        assert_matches!(self.failure, Failure::Connection, "injected builder panic");
         let pid: i32 = tx
             .query_one(&BACKEND, &[])
             .await

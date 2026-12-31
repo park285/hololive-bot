@@ -61,9 +61,14 @@ pub fn read(path: &Path) -> Result<GameConfig, HelperError> {
 fn read_private(path: &Path) -> Result<Zeroizing<Vec<u8>>, HelperError> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let file = File::from(
-        rustix::fs::open(path, flags, Mode::empty()).map_err(|_| HelperError::SecretUnavailable)?,
+        rustix::fs::open(path, flags, Mode::empty())
+            .inspect_err(|error| tracing::warn!(error = %error, "event grade secret open failed"))
+            .map_err(|_| HelperError::SecretUnavailable)?,
     );
-    let metadata = file.metadata().map_err(|_| HelperError::SecretNotPrivate)?;
+    let metadata = file
+        .metadata()
+        .inspect_err(|error| tracing::warn!(error = %error, "event grade secret metadata failed"))
+        .map_err(|_| HelperError::SecretNotPrivate)?;
     let mode = metadata.permissions().mode() & 0o777;
     if !metadata.is_file() || !matches!(mode, 0o400 | 0o440) || metadata.len() > MAX_SECRET_BYTES {
         return Err(HelperError::SecretNotPrivate);

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use hololive_db::migration::{
@@ -48,14 +49,14 @@ async fn the_lock_is_held_for_the_body_and_released_after_success_or_failure() {
         Ok::<_, &str>(free(&other).await)
     })
     .await;
-    assert!(matches!(held, Ok(false)));
+    assert_matches!(held, Ok(false));
     assert!(!lease.retires_on_release());
     assert!(free(&other).await);
     let failed = with_advisory_lock(&mut lease, LockConfig::new(KEY), async |_: &mut Lease| {
         Err::<(), _>("boom")
     })
     .await;
-    assert!(matches!(failed, Err(LockError::Body("boom"))));
+    assert_matches!(failed, Err(LockError::Body("boom")));
     assert!(!lease.retires_on_release());
     assert!(free(&other).await);
 }
@@ -76,7 +77,7 @@ async fn contention_times_out_and_waits_for_the_holder() {
         ..LockConfig::new(KEY)
     };
     let busy = with_advisory_lock(&mut lease, short, async |_: &mut Lease| Ok::<_, ()>(())).await;
-    assert!(matches!(busy, Err(LockError::Busy(_))));
+    assert_matches!(busy, Err(LockError::Busy(_)));
     assert!(lease.retires_on_release());
     let holder = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -88,7 +89,7 @@ async fn contention_times_out_and_waits_for_the_holder() {
         Ok::<_, ()>(7)
     })
     .await;
-    assert!(matches!(acquired, Ok(7)));
+    assert_matches!(acquired, Ok(7));
     drop(holder.await.expect("holder"));
 }
 
@@ -156,13 +157,13 @@ async fn a_lock_lost_inside_the_body_reports_the_outcome_and_retires() {
         async |held: &mut Lease| held.query_one(&UNLOCK, &[&KEY]).await.map(|_| 7),
     )
     .await;
-    assert!(matches!(
+    assert_matches!(
         lost,
         Err(LockError::Release {
             outcome: Ok(7),
             error: ReleaseError::NotHeld,
-        })
-    ));
+        }),
+    );
     assert!(lease.retires_on_release());
 }
 

@@ -66,8 +66,8 @@ pub fn cutoffs(rows: &[Rank]) -> Option<Cutoffs> {
         .collect::<Option<Vec<_>>>()?;
     pairs.sort_unstable_by_key(|(rank, _)| *rank);
     let descending = pairs
-        .windows(2)
-        .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 >= pair[1].1);
+        .array_windows()
+        .all(|[earlier, later]| earlier.0 < later.0 && earlier.1 >= later.1);
     descending.then(|| pairs.into_iter().unzip())
 }
 

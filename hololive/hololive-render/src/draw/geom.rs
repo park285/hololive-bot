@@ -272,8 +272,7 @@ fn ring(h: f64) -> Vec<Pt> {
 }
 
 fn segment_quads(pts: &[Pt], h: f64, o: &mut Shape) {
-    for w in pts.windows(2) {
-        let (p, q) = (w[0], w[1]);
+    for &[p, q] in pts.array_windows() {
         let l = (q.x - p.x).hypot(q.y - p.y);
         if l < 1e-6 {
             continue;
@@ -359,8 +358,8 @@ pub fn dash(s: &Shape, on: f64, off: f64) -> Shape {
         if let Some(first) = pts.first() {
             d.o.move_to(first.x, first.y);
         }
-        for w in pts.windows(2) {
-            d.segment(w[0], w[1]);
+        for &[from, to] in pts.array_windows() {
+            d.segment(from, to);
         }
     }
     d.o

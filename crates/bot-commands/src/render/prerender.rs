@@ -79,12 +79,6 @@ impl<Src: Sources> Prerenderer<Src> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) const fn with_clock(mut self, clock: fn() -> OffsetDateTime) -> Self {
-        self.clock = clock;
-        self
-    }
-
     fn update(&self, f: impl FnOnce(&mut Dirty)) {
         f(&mut self.dirty.lock().unwrap_or_else(PoisonError::into_inner));
     }
@@ -358,3 +352,6 @@ impl<Src: Sources> Prerenderer<Src> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

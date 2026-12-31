@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -113,13 +114,13 @@ async fn registration_and_release_use_independent_transaction_budgets() {
     };
     assert_eq!(elapsed, Duration::from_millis(10) + TRANSACTION_TIMEOUT);
     assert_eq!(fixture.releases.load(Ordering::SeqCst), 1);
-    assert!(matches!(
+    assert_matches!(
         failures.as_slice(),
         [Error::Release {
             observation_id: 42,
             source: Fault::Deadline
-        }]
-    ));
+        }],
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -133,10 +134,7 @@ async fn unfinished_registration_abandons_release_at_the_transaction_budget() {
     };
     assert_eq!(elapsed, TRANSACTION_TIMEOUT);
     assert_eq!(fixture.releases.load(Ordering::SeqCst), 0);
-    assert!(matches!(
-        failures.as_slice(),
-        [Error::Join("youtube claim producer")]
-    ));
+    assert_matches!(failures.as_slice(), [Error::Join("youtube claim producer")]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -209,15 +207,13 @@ async fn shutdown_fits_every_phase_inside_the_process_deadline() {
         .shutdown_for_test(tasks, Some(Instant::now() + outer))
         .await;
     assert!(started_at.elapsed() <= outer, "{:?}", started_at.elapsed());
-    assert!(
-        matches!(
-            failures.as_slice(),
-            [
-                Error::Join("youtube workers"),
-                Error::Join("youtube claim producer")
-            ]
-        ),
-        "{failures:?}"
+    assert_matches!(
+        failures.as_slice(),
+        [
+            Error::Join("youtube workers"),
+            Error::Join("youtube claim producer")
+        ],
+        "{failures:?}",
     );
     assert_eq!(releases.load(Ordering::SeqCst), 1);
 }
@@ -255,7 +251,7 @@ async fn claim_tick_skips_store_claim_when_stopped_while_waiting_for_slot() {
     supervisor.stop_token().cancel();
     drop(held);
     let result = task.await.expect("claim slot task");
-    assert!(matches!(result, Err(Fault::Stopping)));
+    assert_matches!(result, Err(Fault::Stopping));
     assert_eq!(claims.load(Ordering::SeqCst), 0);
 }
 
@@ -275,8 +271,9 @@ async fn shutdown_releases_in_flight_even_when_claim_producer_times_out() {
     tasks.spawn_claim_for_test(std::future::pending());
     harness.supervisor.remember(&work(42, "ab", "UC_LATE"));
     let failures = harness.supervisor.shutdown_for_test(tasks, None).await;
-    assert!(
-        matches!(failures.as_slice(), [Error::Join("youtube claim producer")]),
+    assert_matches!(
+        failures.as_slice(),
+        [Error::Join("youtube claim producer")],
         "{failures:?}"
     );
     assert_eq!(releases.load(Ordering::SeqCst), 1);

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_collector_core::collection::Revoked;
@@ -77,12 +78,10 @@ async fn channel_live_check_under_snapshot_job_lease_is_rejected() {
         .fixture
         .try_publish_all(vec![channel_check(&live.proof, channel_page())])
         .await;
-    assert!(
-        matches!(
-            published,
-            Err(publish::Error::Revoked(Revoked::TargetDisabled))
-        ),
-        "{published:?}"
+    assert_matches!(
+        published,
+        Err(publish::Error::Revoked(Revoked::TargetDisabled)),
+        "{published:?}",
     );
     assert_eq!(live.fixture.count("source_observations").await, 0);
 }

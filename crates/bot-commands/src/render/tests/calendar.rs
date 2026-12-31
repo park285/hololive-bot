@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -315,10 +316,10 @@ async fn an_invalid_month_is_rejected() {
         year: 2026,
         month: 13,
     };
-    assert!(matches!(
+    assert_matches!(
         calendar.render_with_theme(bad, THEME, &[]).await,
-        Err(CalendarError::InvalidMonth(13))
-    ));
+        Err(CalendarError::InvalidMonth(13)),
+    );
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ async fn cancel_during_pace_gap_returns_cancelled_immediately() {
     let outcome = tokio::time::timeout(Duration::from_secs(2), worker.pass(&cancel))
         .await
         .expect("must not wait for full gap");
-    assert!(matches!(outcome, Err(WorkerError::Cancelled)));
+    assert_matches!(outcome, Err(WorkerError::Cancelled));
 }
 
 #[tokio::test]
@@ -82,7 +83,7 @@ async fn cancel_while_downloading_thumbnail_returns_cancelled() {
     let outcome = tokio::time::timeout(Duration::from_secs(2), worker.pass(&cancel))
         .await
         .expect("must abort thumbnail download");
-    assert!(matches!(outcome, Err(WorkerError::Cancelled)));
+    assert_matches!(outcome, Err(WorkerError::Cancelled));
 }
 
 #[tokio::test]
@@ -98,5 +99,5 @@ async fn cancel_while_judge_deciding_returns_cancelled() {
     let outcome = tokio::time::timeout(Duration::from_secs(2), worker.pass(&cancel))
         .await
         .expect("must abort judge call");
-    assert!(matches!(outcome, Err(WorkerError::Cancelled)));
+    assert_matches!(outcome, Err(WorkerError::Cancelled));
 }

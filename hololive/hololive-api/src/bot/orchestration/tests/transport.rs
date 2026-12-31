@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -119,11 +120,11 @@ async fn empty_originals_never_reach_the_outbox() {
     let sink = RequestReplySink::new(&transport, "message:album", None, Format::Plain);
     let images = [Bytes::from_static(b"valid"), Bytes::new()];
     for batch in [&images[..0], &images[1..], &images[..]] {
-        assert!(matches!(
+        assert_matches!(
             sink.send_images("room-a", batch, ImageOptions::default())
                 .await,
-            Err(SendError::Failed(_))
-        ));
+            Err(SendError::Failed(_)),
+        );
     }
     assert!(
         outbox
@@ -149,10 +150,10 @@ fn reply_client_request_id_derives_and_reissues_deterministically() {
     );
     let fallback = reissued_reply_client_request_id("msg with spaces!", 2).expect("hashed reissue");
     assert!(fallback.ends_with(":reply:0:r2"), "{fallback}");
-    assert!(matches!(
+    assert_matches!(
         reissued_reply_client_request_id(&direct, REPLY_REISSUE_MAX_GENERATIONS + 1),
-        Err(ReissueError::GenerationOutOfRange { .. })
-    ));
+        Err(ReissueError::GenerationOutOfRange { .. }),
+    );
 }
 
 #[tokio::test]
@@ -205,10 +206,7 @@ async fn dispatch_stored_reply_reissues_on_pre_handoff_conflict_and_flags_unknow
     )
     .await
     .expect_err("empty request id must be outcome unknown");
-    assert!(
-        matches!(err, StoredReplyError::OutcomeUnknown(_)),
-        "{err:?}"
-    );
+    assert_matches!(err, StoredReplyError::OutcomeUnknown(_), "{err:?}");
 }
 
 fn assert_sink_ordinals_and_kinds(outbox: &MemoryOutbox) {
@@ -357,7 +355,7 @@ async fn text_file_bounds_and_outbox_failures_produce_expected_errors() {
         .send_message("r", "hi")
         .await
         .expect_err("outbox error -> outcome unknown");
-    assert!(matches!(err, SendError::OutcomeUnknown(_)), "{err:?}");
+    assert_matches!(err, SendError::OutcomeUnknown(_), "{err:?}");
 
     sink.send_message("r", "next").await.expect("next reply");
     let ordinals: Vec<u64> = outbox
@@ -416,8 +414,9 @@ async fn dispatch_stored_reply_does_not_classify_not_sent_transport_as_unknown()
     )
     .await
     .expect_err("transport without not_sent must be unknown");
-    assert!(
-        matches!(unknown_err, StoredReplyError::OutcomeUnknown(_)),
+    assert_matches!(
+        unknown_err,
+        StoredReplyError::OutcomeUnknown(_),
         "{unknown_err:?}"
     );
 }
@@ -442,7 +441,7 @@ async fn send_error_rejects_empty_error_text_without_recording_outbox() {
     )
     .await
     .expect_err("empty error text must be rejected");
-    assert!(matches!(err, SendError::Failed(_)), "{err:?}");
+    assert_matches!(err, SendError::Failed(_), "{err:?}");
     assert!(
         outbox
             .entries

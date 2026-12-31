@@ -126,16 +126,6 @@ where
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn set_clock(&mut self, clock: impl Fn() -> SystemTime + Send + Sync + 'static) {
-        self.clock = Box::new(clock);
-    }
-
-    #[cfg(test)]
-    pub(super) const fn set_gap(&mut self, gap: Duration) {
-        self.gap = gap;
-    }
-
     pub async fn run(&mut self, cancel: CancellationToken) {
         tracing::info!(
             model = gemini::MODEL,
@@ -376,3 +366,6 @@ where
         true
     }
 }
+
+#[cfg(test)]
+mod tests;

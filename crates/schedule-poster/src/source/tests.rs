@@ -1,7 +1,9 @@
 use hololive_api_shared::scheduleposter::ImageType;
+use std::assert_matches;
 
 use super::{
-    Route, SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
+    Client, DIAL_TIMEOUT, MAX_REDIRECTS, Options, Policy, REQUEST_TIMEOUT, Redirects, Route,
+    SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
 };
 use crate::tests::harness::go_testdata;
 use crate::tests::server::{Reply, serve};
@@ -88,10 +90,7 @@ fn status_pages_decode_fixtures() {
             .results
             .is_empty()
     );
-    assert!(matches!(
-        decode_status_page(b"{"),
-        Err(SourceError::Decode(_))
-    ));
+    assert_matches!(decode_status_page(b"{"), Err(SourceError::Decode(_)));
 }
 
 #[tokio::test]
@@ -193,24 +192,41 @@ async fn images_come_only_from_poster_hosts_and_must_be_images() {
         .await
         .expect("image");
     assert_eq!(image.mime, ImageType::Jpeg);
-    assert!(matches!(
+    assert_matches!(
         sources.image("https://pbs.twimg.com/media/page.jpg").await,
-        Err(SourceError::Image(_))
-    ));
-    assert!(matches!(
+        Err(SourceError::Image(_)),
+    );
+    assert_matches!(
         sources.image("https://pbs.twimg.com/media/gone.jpg").await,
-        Err(SourceError::Status(404))
-    ));
+        Err(SourceError::Status(404)),
+    );
     for url in [
         "http://pbs.twimg.com/a.jpg",
         "https://video.twimg.com/a.mp4",
         "https://user@pbs.twimg.com/a.jpg",
         "https://pbs.twimg.com:443/a.jpg",
     ] {
-        assert!(
-            matches!(sources.image(url).await, Err(SourceError::ImageHost)),
+        assert_matches!(
+            sources.image(url).await,
+            Err(SourceError::ImageHost),
             "{url}"
         );
     }
     assert_eq!(server.seen().len(), 3);
+}
+
+impl Sources {
+    pub(in super::super) fn rewritten(base: &str) -> Self {
+        let policy = Policy::loopback();
+        Self {
+            http: Client::new(Options {
+                policy,
+                redirects: Redirects::Follow(MAX_REDIRECTS),
+                timeout: REQUEST_TIMEOUT,
+                connect_timeout: DIAL_TIMEOUT,
+            })
+            .expect("http client"),
+            rewrite: Some(base.trim_end_matches('/').to_owned()),
+        }
+    }
 }

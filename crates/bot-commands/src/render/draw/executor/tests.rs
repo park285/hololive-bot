@@ -59,3 +59,15 @@ async fn dropping_the_last_owner_stops_idle_workers() {
     .await
     .expect("workers stopped");
 }
+
+impl RenderExecutor {
+    pub(in crate::render) fn queued(&self) -> Vec<Priority> {
+        self.0
+            .queue
+            .lock()
+            .waiting
+            .iter()
+            .map(|item| item.demand.current())
+            .collect()
+    }
+}

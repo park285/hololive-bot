@@ -9,7 +9,7 @@ const SHORT_HOST: &str = "youtu.be";
 pub(super) fn video_id(raw: &str) -> Option<String> {
     let url = Url::parse(raw).ok()?;
     let host = url.host_str()?;
-    let host = host.strip_prefix("www.").unwrap_or(host);
+    let host = host.trim_prefix("www.");
     let mut segments = url.path_segments()?.filter(|segment| !segment.is_empty());
     if host == SHORT_HOST {
         return segment(segments.next()?);

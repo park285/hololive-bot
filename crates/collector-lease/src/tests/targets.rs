@@ -1,6 +1,7 @@
 use hololive_collector_core::collection::{JobKind, Revoked};
 use hololive_db::postgres::Querier;
 use hololive_model::contracts::sourceobservation::{CollectionErrorCode, ObservationKind as Kind};
+use std::assert_matches;
 
 use crate::fixture::{
     CHANNEL_A, EXPIRE_LEASE, EXPIRE_PROJECTION, SCHEDULE, Target, community, exec, fixture,
@@ -88,10 +89,7 @@ async fn candidate_requests_are_checked_before_the_query() {
             .repository
             .candidates_for_projection(&request(fixture.generation, &excluded, limit))
             .await;
-        assert!(
-            matches!(rejected, Err(Error::InvalidJob(_))),
-            "{excluded:?} {limit}"
-        );
+        assert_matches!(rejected, Err(Error::InvalidJob(_)), "{excluded:?} {limit}");
     }
 }
 

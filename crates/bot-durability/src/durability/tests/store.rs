@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use envutil::Env;
@@ -137,18 +138,16 @@ fn store_path_requires_a_clean_absolute_path() {
         "/srv/./bot.db",
         "/srv/bot/",
     ] {
-        assert!(
-            matches!(
-                store_path(&env(invalid)),
-                Err(StorePathError::NotCleanAbsolute(_))
-            ),
-            "{invalid:?}"
+        assert_matches!(
+            store_path(&env(invalid)),
+            Err(StorePathError::NotCleanAbsolute(_)),
+            "{invalid:?}",
         );
     }
-    assert!(matches!(
+    assert_matches!(
         store_path(&Env::default()),
         Err(StorePathError::NotCleanAbsolute(_))
-    ));
+    );
 }
 
 #[test]

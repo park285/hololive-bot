@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -115,14 +116,14 @@ async fn a_callback_result_finishes_the_run_while_renewals_succeed() {
     assert!(lease.renews.load(Ordering::SeqCst) >= 1);
     let failed = run(&config(), &lease, &shutdown, |_| async { Err("boom") }).await;
     assert_eq!(failed.outcome, RunOutcome::CallbackFailed);
-    assert!(matches!(failed.callback, Joined::Returned(Err("boom"))));
+    assert_matches!(failed.callback, Joined::Returned(Err("boom")));
     let panicked = run(&config(), &lease, &shutdown, |_| async {
         assert!(std::hint::black_box(false), "collector bug");
         Ok::<(), &str>(())
     })
     .await;
     assert_eq!(panicked.outcome, RunOutcome::CallbackFailed);
-    assert!(matches!(panicked.callback, Joined::Panicked));
+    assert_matches!(panicked.callback, Joined::Panicked);
     assert_eq!(lease.releases(), []);
 }
 
@@ -135,11 +136,8 @@ async fn a_renew_failure_cancels_the_callback_and_releases_the_lease() {
     })
     .await;
     assert_eq!(result.outcome, RunOutcome::ReleasedAfterRenewFailure);
-    assert!(matches!(result.renew, Some(Error::Timeout(_))));
-    assert!(matches!(
-        result.callback,
-        Joined::Returned(Err("cancelled"))
-    ));
+    assert_matches!(result.renew, Some(Error::Timeout(_)));
+    assert_matches!(result.callback, Joined::Returned(Err("cancelled")));
     assert_eq!(lease.releases(), [ReleaseReason::RenewFailed]);
 }
 
@@ -157,7 +155,7 @@ async fn cleanup_bounds_the_join_and_aborts_a_callback_that_ignores_cancellation
     })
     .await;
     assert_eq!(result.outcome, RunOutcome::CleanupTimedOut);
-    assert!(matches!(result.callback, Joined::TimedOut));
+    assert_matches!(result.callback, Joined::TimedOut);
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(lease.releases(), []);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -302,7 +300,7 @@ async fn a_callback_that_finishes_after_shutdown_is_completed_only_when_the_leas
     })
     .await;
     assert_eq!(unreleased.outcome, RunOutcome::ReleasedAfterParentCancel);
-    assert!(matches!(unreleased.release, Some(Error::Timeout(_))));
+    assert_matches!(unreleased.release, Some(Error::Timeout(_)));
 }
 
 #[tokio::test]
@@ -314,11 +312,8 @@ async fn a_lost_fence_from_the_callbacks_own_commit_counts_as_completed() {
     })
     .await;
     assert_eq!(result.outcome, RunOutcome::CallbackCompleted);
-    assert!(matches!(result.callback, Joined::Returned(Ok(()))));
-    assert!(matches!(
-        result.renew,
-        Some(Error::Revoked(Revoked::FenceLost))
-    ));
+    assert_matches!(result.callback, Joined::Returned(Ok(())));
+    assert_matches!(result.renew, Some(Error::Revoked(Revoked::FenceLost)));
     assert_eq!(lease.releases(), []);
 }
 

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use super::support::{Fixture, LEASE, claims, simple};
@@ -216,15 +217,15 @@ async fn reissue_is_refused_once_the_generation_bound_is_reached() {
         .reissue_request(1, &request, &[])
         .await
         .expect_err("third generation");
-    assert!(matches!(error, Error::GenerationExhausted), "{error}");
+    assert_matches!(error, Error::GenerationExhausted, "{error}");
     let unit = Unit {
         id: 1,
         client_request_id: request.client_request_id,
     };
-    assert!(matches!(
+    assert_matches!(
         worker.begin_request(&unit, &[], LEASE).await,
         Err(Error::Invalid(_))
-    ));
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -283,12 +284,12 @@ async fn partial_mark_sent_mismatch_leaves_all_rows_sending_and_handoff_unset() 
         .mark_sent(unit.id, &claimed, &admitted())
         .await
         .expect_err("partial mismatch must fail");
-    assert!(matches!(error, Error::Fence(_)), "{error}");
+    assert_matches!(error, Error::Fence(_), "{error}");
     let error = worker
         .cancel_absent_room(unit.id, &claimed, None)
         .await
         .expect_err("changed member prevents room pause");
-    assert!(matches!(error, Error::Fence(_)), "{error}");
+    assert_matches!(error, Error::Fence(_), "{error}");
     let rows = fixture
         .rows(
             "SELECT EXISTS(SELECT 1 FROM kakao_room_delivery_pauses WHERE room_id = 'room-a')",

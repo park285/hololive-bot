@@ -5,6 +5,7 @@ use crate::scheduleposter::{
     apply_changes, normalize_day_time, post_url, sniff_image, split_attached_photo, valid_memo,
     validate_changes, validate_rows, watch_url,
 };
+use std::assert_matches;
 
 fn change(post_id: i64, kind: ChangeKind, slot: i32) -> Change {
     let mut change = Change::new(post_id, 1, kind);
@@ -25,8 +26,9 @@ fn numbered<const N: usize>(
 }
 
 fn assert_invalid(result: &Result<(), Error>) {
-    assert!(
-        matches!(result, Err(Error::Invalid(_))),
+    assert_matches!(
+        result,
+        Err(Error::Invalid(_)),
         "expected an invalid error, got {result:?}"
     );
 }
@@ -279,22 +281,22 @@ fn only_jpeg_png_and_webp_images_are_accepted() {
         sniff(b"RIFF\x00\x00\x00\x00WEBPVP8 ").ok(),
         Some(ImageType::Webp)
     );
-    assert!(matches!(sniff(b"GIF89a"), Err(Error::UnsupportedImage)));
-    assert!(matches!(sniff(b""), Err(Error::UnsupportedImage)));
+    assert_matches!(sniff(b"GIF89a"), Err(Error::UnsupportedImage));
+    assert_matches!(sniff(b""), Err(Error::UnsupportedImage));
 }
 
 #[test]
 fn weeks_span_at_most_seven_days() {
     assert_eq!(week("2026-11-09", "2026-11-15").end(), date("2026-11-15"));
     assert!(Week::new(date("2026-11-09"), date("2026-11-09")).is_ok());
-    assert!(matches!(
+    assert_matches!(
         Week::new(date("2026-11-09"), date("2026-11-16")),
         Err(Error::InvalidWeek)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         Week::new(date("2026-11-09"), date("2026-11-08")),
         Err(Error::InvalidWeek)
-    ));
+    );
 }
 
 #[test]

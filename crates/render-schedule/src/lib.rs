@@ -216,16 +216,4 @@ impl Renderer {
         let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
         Ok(self.paint_canvas(card, &fonts, Canvas::card)?.img)
     }
-
-    #[cfg(test)]
-    fn drawn_text(
-        &self,
-        card: &Card,
-    ) -> Result<Vec<hololive_render::draw::canvas::DrawnText>, RenderError> {
-        let fonts = Fonts::new(&self.fonts, Fallback::ScheduleCard);
-        Ok(self
-            .paint_canvas(card, &fonts, Canvas::recording_card)?
-            .drawn_text
-            .unwrap_or_default())
-    }
 }

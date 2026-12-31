@@ -155,8 +155,5 @@ impl std::str::FromStr for Type {
 pub fn normalize_token(value: &str) -> String {
     let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(value);
     let lowered = normalized.trim().to_lowercase();
-    lowered
-        .strip_prefix('#')
-        .unwrap_or(&lowered)
-        .replace(' ', "_")
+    lowered.trim_prefix('#').replace(' ', "_")
 }

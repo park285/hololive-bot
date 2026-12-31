@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -108,11 +109,11 @@ fn settings_resolve_the_verified_endpoint_and_role() {
     let (config, role) =
         settings(&collector_c_env(), &["PGAPPNAME".to_owned()]).expect("allowed endpoint");
     assert_eq!(role, "hololive_collector_c");
-    assert!(matches!(config.tls, Tls::VerifyFull { .. }));
-    assert!(matches!(
+    assert_matches!(config.tls, Tls::VerifyFull { .. });
+    assert_matches!(
         config.endpoint,
-        Endpoint::Tcp { ref host, port: 5432 } if host == "holo-postgres"
-    ));
+        Endpoint::Tcp { ref host, port: 5432 } if host == "holo-postgres",
+    );
 }
 
 #[test]

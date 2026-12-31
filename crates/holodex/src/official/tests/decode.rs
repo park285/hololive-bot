@@ -1,4 +1,5 @@
 use hololive_store::member::{Member, Roster};
+use std::assert_matches;
 
 use super::super::decode::{Decoded, decode};
 use super::super::{Error, Reason};
@@ -105,7 +106,7 @@ fn a_page_without_any_valid_row_is_a_schema_failure() {
     );
 
     let error = streams.expect_err("no valid rows");
-    assert!(matches!(error, Error::NoValidRows { invalid_rows: 1 }));
+    assert_matches!(error, Error::NoValidRows { invalid_rows: 1 });
     assert_eq!(error.reason(), Reason::Schema);
     assert_eq!(rows.invalid, 1);
     assert_eq!(

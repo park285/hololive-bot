@@ -513,8 +513,8 @@ fn tag_body(c: &mut Canvas<'_>, tm: Affine, size: (f64, f64), inks: (Rgba, Rgba)
 }
 
 fn closest_step(cys: &[f64], mut limit: f64) -> f64 {
-    for w in cys.windows(2) {
-        limit = limit.min(w[1] - w[0]);
+    for [upper, lower] in cys.array_windows() {
+        limit = limit.min(lower - upper);
     }
     limit
 }

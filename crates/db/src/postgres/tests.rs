@@ -6,6 +6,7 @@ mod scram;
 mod statement;
 mod tls;
 
+use std::assert_matches;
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -289,26 +290,26 @@ fn preflight_checks_root_certificates_without_dialing() {
     let unreadable = sample_config(Tls::VerifyFull {
         root_cert: PathBuf::from("/nonexistent/ca.pem"),
     });
-    assert!(matches!(
+    assert_matches!(
         Pool::preflight(&unreadable, &fixture::options()),
-        Err(super::Error::Config(ConfigError::RootCertUnreadable))
-    ));
+        Err(super::Error::Config(ConfigError::RootCertUnreadable)),
+    );
     let not_pem = sample_config(Tls::VerifyFull {
         root_cert: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
     });
-    assert!(matches!(
+    assert_matches!(
         Pool::preflight(&not_pem, &fixture::options()),
-        Err(super::Error::Config(ConfigError::RootCertInvalid))
-    ));
+        Err(super::Error::Config(ConfigError::RootCertInvalid)),
+    );
     let mut capacity = fixture::options();
     capacity.pool.min_conns = 9;
-    assert!(matches!(
+    assert_matches!(
         Pool::preflight(&sample_config(Tls::Disable), &capacity),
         Err(super::Error::Config(ConfigError::MinConnsAboveMax {
             min: 9,
             max: 4
-        }))
-    ));
+        })),
+    );
     assert!(Pool::preflight(&sample_config(Tls::Disable), &fixture::options()).is_ok());
 }
 

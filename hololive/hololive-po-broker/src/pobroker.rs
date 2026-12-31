@@ -136,11 +136,6 @@ impl Broker {
         self.lock().exit_reason
     }
 
-    #[cfg(test)]
-    fn worker_diagnostics(&self) -> Option<WorkerDiagnostics> {
-        self.lock().diagnostics.clone()
-    }
-
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.inner
             .shared

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -82,14 +83,14 @@ fn all_failed_receipt_keeps_counts_without_assuming_a_callback() {
 #[test]
 fn addressed_text_runs_commands_with_or_without_prefix() {
     let adapter = Adapter::new("!");
-    assert!(matches!(
+    assert_matches!(
         adapter.parse_addressed("라이브").command,
         Command::Live { .. }
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         adapter.parse_addressed(" !라이브").command,
         Command::Live { .. }
-    ));
+    );
     assert_eq!(adapter.parse("라이브").command, Command::Unknown);
 }
 
@@ -234,10 +235,10 @@ fn channel_chat_image_runs_become_one_carousel() {
         received_at_ms: 0,
     };
     assert!(CallbackReply::build(produced.clone(), callback.clone(), true).is_ok());
-    assert!(matches!(
+    assert_matches!(
         CallbackReply::build(produced, callback, false),
-        Err(ReplyBuildError::Invalid(_))
-    ));
+        Err(ReplyBuildError::Invalid(_)),
+    );
 }
 
 #[tokio::test]

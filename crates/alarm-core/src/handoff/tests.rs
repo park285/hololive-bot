@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -45,7 +46,7 @@ async fn waiting_for_a_settlement_slot_does_not_close_the_check_on_timeout() {
         .settle(&claim, &claim, &Decision::Complete)
         .await
         .expect_err("full");
-    assert!(matches!(failed, Settle::SlotTimeout));
+    assert_matches!(failed, Settle::SlotTimeout);
     assert_eq!(failed.disposition(), Disposition::Recheck);
     assert_eq!(shared.ledger.settled(), Vec::<Settled>::new());
     drop(slots);

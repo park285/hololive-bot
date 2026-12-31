@@ -92,12 +92,6 @@ impl Reply {
         self
     }
 
-    #[cfg(test)]
-    pub(super) fn delivered(mut self) -> (StatusCode, Bytes) {
-        self.lost.disarm();
-        (self.status, self.body)
-    }
-
     pub(super) fn into_response(self, delivery: &Arc<Delivery>) -> Response<ReplyBody> {
         let length = self.body.len();
         let mut response = Response::new(ReplyBody {
@@ -188,3 +182,6 @@ impl Body for ReplyBody {
         SizeHint::with_exact(self.length as u64)
     }
 }
+
+#[cfg(test)]
+mod tests;

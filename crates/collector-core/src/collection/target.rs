@@ -153,7 +153,7 @@ fn check_identity(generation: i64, requested: &[Kind]) -> Result<(), CollectErro
 fn sorted_unique(requested: &[Kind]) -> Result<Vec<Kind>, CollectError> {
     let mut kinds = requested.to_vec();
     kinds.sort_unstable_by_key(|kind| kind.as_str());
-    if kinds.windows(2).any(|pair| pair[0] == pair[1]) {
+    if kinds.array_windows().any(|[first, second]| first == second) {
         return Err(invariant(
             "target snapshot contains a duplicate requested kind",
         ));

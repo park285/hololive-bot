@@ -44,11 +44,6 @@ impl Waiter {
         }
     }
 
-    #[cfg(test)]
-    pub const fn current(&self) -> Duration {
-        self.current
-    }
-
     pub const fn reset(&mut self) {
         self.current = self.floor;
     }
@@ -97,3 +92,6 @@ impl Waiter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -61,12 +62,10 @@ fn unvalidated_reports_never_echo_helper_text() {
         r#"{"error":"secret","stage":"collect"}"#,
     ] {
         let failure = reported(raw);
-        assert!(
-            matches!(
-                failure.code,
-                ErrorCode::InvalidResponse | ErrorCode::CollectorFailed
-            ),
-            "{raw}"
+        assert_matches!(
+            failure.code,
+            ErrorCode::InvalidResponse | ErrorCode::CollectorFailed,
+            "{raw}",
         );
         assert!(!failure.to_string().contains("secret"), "{raw}");
     }

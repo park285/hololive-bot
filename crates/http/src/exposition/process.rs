@@ -4,8 +4,6 @@ use std::num::NonZeroU64;
 use hololive_shared::metrics::{Families, Metric};
 use hololive_shared::panicguard;
 
-#[cfg(test)]
-const TEST_USER_HZ: NonZeroU64 = NonZeroU64::new(100).expect("non-zero");
 const KIBIBYTE: u64 = 1024;
 const UNLIMITED: u64 = u64::MAX;
 const PROCESS: [Metric<'static>; 9] = [
@@ -96,11 +94,6 @@ impl Snapshot {
             },
             NonZeroU64::new(rustix::param::clock_ticks_per_second()),
         )
-    }
-
-    #[cfg(test)]
-    pub(super) fn parse(sources: &Sources<'_>) -> Self {
-        Self::parse_with_hz(sources, Some(TEST_USER_HZ))
     }
 
     pub(super) fn parse_with_hz(sources: &Sources<'_>, user_hz: Option<NonZeroU64>) -> Self {
@@ -200,3 +193,6 @@ fn ip_octets(netstat: &str, column: &str) -> Option<u64> {
         .position(|name| name == column)?;
     values.split_ascii_whitespace().nth(index)?.parse().ok()
 }
+
+#[cfg(test)]
+mod tests;

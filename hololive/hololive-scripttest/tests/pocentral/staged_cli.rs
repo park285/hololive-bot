@@ -68,8 +68,7 @@ pub fn lines(path: impl AsRef<Path>) -> Vec<String> {
         return Vec::new();
     }
     let text = read(path);
-    text.strip_suffix('\n')
-        .unwrap_or(&text)
+    text.trim_suffix('\n')
         .split('\n')
         .map(str::to_owned)
         .collect()

@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ use super::{Clock, Error};
 mod tests;
 
 const ITERATION_TIMEOUT: Duration = Duration::from_secs(45);
+const RELEASE_GRACE: Duration = Duration::from_secs(3);
 const EVALUATION_SLACK: Duration = Duration::from_secs(15);
 const LOOP: &str = "youtube";
 
@@ -46,12 +48,14 @@ pub struct Parts<S, K> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settings {
     interval: Duration,
+    release_grace: Duration,
 }
 
 impl Settings {
     const fn new(config: &RuntimeConfig) -> Self {
         Self {
             interval: config.scheduler.check_interval,
+            release_grace: RELEASE_GRACE,
         }
     }
 }
@@ -61,6 +65,8 @@ pub struct Checker<S, K> {
     notifier: Notifier<K>,
     targets: watch::Receiver<Targets>,
     interval: Duration,
+    release_grace: Duration,
+    recovering: AtomicBool,
     metrics: Arc<Metrics>,
     clock: Clock,
 }
@@ -143,6 +149,10 @@ pub async fn run<S: LiveSource, K: Kv + Hashes>(
         checker.iterate(&cancel)
     })
     .await;
+    let released = tokio::time::timeout(checker.release_grace, checker.notifier.drain()).await;
+    if released.is_err() {
+        tracing::warn!("loop" = LOOP, grace = ?checker.release_grace, "alarm claims were not released before shutdown and stay held until the next start dispatches the same alarm");
+    }
 }
 
 impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
@@ -167,6 +177,8 @@ impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
             notifier: Notifier::new(dedup, parts.publisher, clock),
             targets: parts.targets,
             interval: settings.interval,
+            release_grace: settings.release_grace,
+            recovering: AtomicBool::new(true),
             metrics,
             clock,
         }
@@ -174,6 +186,29 @@ impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
 
     pub fn export(&self, families: &mut Families) {
         self.metrics.export(families);
+    }
+
+    async fn reclaim(&self, notifications: &[Notification], clean: bool, policy: &Policy) {
+        if !self.recovering.load(Ordering::Relaxed) {
+            return;
+        }
+        match self.notifier.reclaim(notifications, policy).await {
+            Ok(claims) => {
+                if claims > 0 {
+                    tracing::warn!(
+                        "loop" = LOOP,
+                        claims,
+                        "released alarm claims that an earlier process left without publishing"
+                    );
+                }
+                if clean {
+                    self.recovering.store(false, Ordering::Relaxed);
+                }
+            }
+            Err(error) => {
+                tracing::warn!("loop" = LOOP, %error, "alarm claims left by an earlier process were not checked");
+            }
+        }
     }
 
     async fn iterate(&self, cancel: &CancellationToken) {
@@ -190,6 +225,8 @@ impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
 
     async fn iteration(&self, policy: &Policy) -> Result<(), Error> {
         let checked = self.scan.check(policy, self.clock.now()).await;
+        self.reclaim(&checked.notifications, checked.error.is_none(), policy)
+            .await;
         let Some(error) = checked.error else {
             return self.dispatch(checked.notifications, policy).await;
         };

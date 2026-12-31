@@ -58,16 +58,6 @@ impl DispatchGate {
         self.status().availability()
     }
 
-    #[cfg(test)]
-    pub(in crate::bot::runtime) fn expire_success_during_renewal(&self) {
-        let mut status = self.status();
-        assert!(status.probing);
-        let Some((until, true)) = &mut status.observation else {
-            panic!("expected a successful probe");
-        };
-        *until = Instant::now();
-    }
-
     pub(super) fn claimed(&self) {
         self.status().demand_until = None;
     }
@@ -149,3 +139,6 @@ impl DispatchGate {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

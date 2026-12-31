@@ -109,7 +109,5 @@ pub fn carries_userinfo(raw: &str, url: &Url) -> bool {
 
 pub fn normalize_host(hostname: &str) -> String {
     let lower = hostname.trim().to_lowercase();
-    lower
-        .strip_suffix('.')
-        .map_or_else(|| lower.clone(), str::to_owned)
+    lower.trim_suffix('.').to_owned()
 }

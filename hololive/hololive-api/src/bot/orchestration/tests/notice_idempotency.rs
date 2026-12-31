@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::{HashMap, VecDeque};
 use std::future::{self, Future};
 use std::num::NonZeroU32;
@@ -478,7 +479,7 @@ async fn repeated_notice_dedupes_and_payload_divergence_stays_outcome_unknown() 
         })
         .await
         .expect_err("payload divergence must surface OutcomeUnknown");
-    assert!(matches!(err, SendError::Diverged(ref m) if m.contains("diverged")));
+    assert_matches!(err, SendError::Diverged(ref m) if m.contains("diverged"));
     assert!(err.is_outcome_unknown());
     store.close().await.expect("close");
 }

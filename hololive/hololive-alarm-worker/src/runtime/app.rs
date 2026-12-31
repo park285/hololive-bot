@@ -267,14 +267,6 @@ impl Runtime {
         lifecycle::run(self.options()).await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn run_until(
-        self,
-        stop: impl Future<Output = &'static str>,
-    ) -> Result<(), Failure> {
-        lifecycle::run_until(self.options(), stop).await
-    }
-
     fn options(self) -> RuntimeOptions {
         let Self {
             bound,
@@ -351,3 +343,6 @@ async fn stop_servers(running: &Slot, deadline: Instant) -> Option<Failure> {
     tracing::error!(error = %error, "alarm worker HTTP shutdown failed");
     Some(error)
 }
+
+#[cfg(test)]
+mod tests;

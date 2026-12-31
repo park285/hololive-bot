@@ -97,13 +97,6 @@ where
         }
     }
 
-    #[cfg(test)]
-    #[must_use]
-    pub const fn with_load_timeout(mut self, timeout: Duration) -> Self {
-        self.load_timeout = timeout;
-        self
-    }
-
     pub async fn celebrations_in_month_cached(
         &self,
         month: u8,
@@ -494,3 +487,6 @@ fn parse_plain_date(raw: &str) -> Option<Date> {
     let month = Month::try_from(month_num).ok()?;
     Date::from_calendar_date(year, month, day).ok()
 }
+
+#[cfg(test)]
+mod tests;

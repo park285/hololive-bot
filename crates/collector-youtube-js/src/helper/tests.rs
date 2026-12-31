@@ -542,3 +542,9 @@ async fn concurrent_scrapes_share_one_helper_health_read() {
     helper.close_before(test_deadline()).await.expect("close");
     assert_clean(base.path());
 }
+
+impl Helper {
+    pub(super) const fn pid(&self) -> i32 {
+        self.process.pid.as_raw_nonzero().get()
+    }
+}

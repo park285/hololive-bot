@@ -56,7 +56,7 @@ pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) {
 
 fn non_empty_lines(text: &str) -> Vec<&str> {
     text.split_inclusive('\n')
-        .map(|line| line.strip_suffix('\n').unwrap_or(line))
+        .map(|line| line.trim_suffix('\n'))
         .filter(|line| !line.trim().is_empty())
         .collect()
 }

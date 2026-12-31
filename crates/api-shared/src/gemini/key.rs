@@ -53,6 +53,8 @@ pub enum KeyError {
     Escapes,
     #[error("read gemini api key failed")]
     Read,
+    #[error("read gemini api key")]
+    ReadFailed(#[source] std::io::Error),
     #[error("gemini api key file must hold only the key")]
     Format,
 }
@@ -90,7 +92,7 @@ pub fn load_api_key(path: &Path) -> Result<ApiKey, KeyError> {
     let mut raw = Zeroizing::new(Vec::with_capacity(258));
     file.take(limit + 1)
         .read_to_end(&mut raw)
-        .map_err(|_| KeyError::Read)?;
+        .map_err(KeyError::ReadFailed)?;
     if raw.len() as u64 > limit {
         return Err(KeyError::Format);
     }

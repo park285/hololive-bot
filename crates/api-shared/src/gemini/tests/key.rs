@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::path::Path;
 
 use crate::gemini::{ApiKey, KeyError, load_api_key};
@@ -26,7 +27,7 @@ fn api_key_files_hold_only_a_trimmed_key() {
         format!("{KEY}\u{e9}").into_bytes(),
     ] {
         let error = load(&contents).expect_err("invalid key file");
-        assert!(matches!(error, KeyError::Format), "{error:?}");
+        assert_matches!(error, KeyError::Format, "{error:?}");
         assert_eq!(
             error.to_string(),
             "gemini api key file must hold only the key"
@@ -41,13 +42,13 @@ fn api_key_paths_must_be_absolute_and_stay_in_their_directory() {
     assert_eq!(relative.to_string(), "gemini api key path must be absolute");
     let dir = tempfile::tempdir().expect("dir");
     let missing = load_api_key(&dir.path().join("missing")).expect_err("missing");
-    assert!(matches!(missing, KeyError::Open(_)));
+    assert_matches!(missing, KeyError::Open(_));
     let outside = tempfile::tempdir().expect("outside");
     let target = outside.path().join("key");
     std::fs::write(&target, KEY).expect("write");
     let link = dir.path().join("key");
     std::os::unix::fs::symlink(&target, &link).expect("symlink");
-    assert!(matches!(load_api_key(&link), Err(KeyError::Escapes)));
+    assert_matches!(load_api_key(&link), Err(KeyError::Escapes));
     let inside = dir.path().join("real");
     std::fs::write(&inside, KEY).expect("write");
     let alias = dir.path().join("alias");
@@ -58,7 +59,7 @@ fn api_key_paths_must_be_absolute_and_stay_in_their_directory() {
 #[test]
 fn non_regular_api_key_paths_are_rejected() {
     let dir = tempfile::tempdir().expect("dir");
-    assert!(matches!(load_api_key(dir.path()), Err(KeyError::Read)));
+    assert_matches!(load_api_key(dir.path()), Err(KeyError::Read));
 }
 
 #[test]

@@ -52,13 +52,6 @@ pub(super) struct Pages {
     recent: VecDeque<Recent>,
 }
 
-#[cfg(test)]
-impl super::Flights {
-    pub fn expire_idle_pages(&self, idle: Duration) {
-        self.pages().expire(Instant::now() + idle);
-    }
-}
-
 impl Pages {
     fn expire(&mut self, now: Instant) {
         self.recent.retain(|entry| entry.expires > now);
@@ -135,3 +128,6 @@ impl Pages {
         flight.waiters
     }
 }
+
+#[cfg(test)]
+mod tests;

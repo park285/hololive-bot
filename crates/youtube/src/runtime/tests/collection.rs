@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Pool, Querier, Statement};
@@ -235,8 +236,9 @@ async fn collection_snapshot_rejects_an_invalid_projection() {
             exec(db.pool(), update).await;
         }
         let result = snapshot(&pool).await;
-        assert!(
-            matches!(result, Err(Fault::NoCurrentProjection)),
+        assert_matches!(
+            result,
+            Err(Fault::NoCurrentProjection),
             "{update:?}: {result:?}"
         );
     }

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{Future, ready};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -271,7 +272,7 @@ async fn refresher_rejects_validity_outside_bounds() {
     ] {
         let error =
             super::super::Refresher::new(f.runtime.clone(), validity).expect_err("out of bounds");
-        assert!(matches!(error, Error::Validity), "{error:?}");
+        assert_matches!(error, Error::Validity, "{error:?}");
     }
     for validity in [super::super::MIN_VALIDITY, super::super::MAX_VALIDITY] {
         super::super::Refresher::new(f.runtime.clone(), validity).expect("in bounds");

@@ -67,17 +67,6 @@ impl RenderExecutor {
         }))
     }
 
-    #[cfg(test)]
-    pub(in crate::render) fn queued(&self) -> Vec<super::Priority> {
-        self.0
-            .queue
-            .lock()
-            .waiting
-            .iter()
-            .map(|item| item.demand.current())
-            .collect()
-    }
-
     async fn admit(&self, demand: &Demand) -> Result<SemaphorePermit<'_>, Offloaded> {
         let mut changes = demand.signal().subscribe();
         loop {

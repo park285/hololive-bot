@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_collector_core::collection::RunOutput;
@@ -140,7 +141,7 @@ fn tampered_or_duplicate_observations_are_rejected() {
     let mut tampered = community(&lease, CHANNEL, 1);
     tampered.payload.push(' ');
     let error = prepare(vec![tampered], &[""]).expect_err("tampered accepted");
-    assert!(matches!(error, Error::Envelope { index: 0, .. }), "{error}");
+    assert_matches!(error, Error::Envelope { index: 0, .. }, "{error}");
     let same = community(&lease, CHANNEL, 1);
     assert!(
         rejected(prepare(vec![same.clone(), same], &["", ""])).contains("duplicate batch identity")
@@ -185,10 +186,7 @@ fn payload_and_batch_byte_limits_hold_before_validation() {
     let mut oversized = community(&lease, CHANNEL, 1);
     oversized.payload = "x".repeat(MAX_PAYLOAD_BYTES + 1);
     let error = prepare(vec![oversized], &[""]).expect_err("oversized accepted");
-    assert!(
-        matches!(error, Error::PayloadTooLarge { index: 0 }),
-        "{error}"
-    );
+    assert_matches!(error, Error::PayloadTooLarge { index: 0 }, "{error}");
     let observations: Vec<Envelope> = (0..9)
         .map(|index| {
             let mut observation = community(&lease, &format!("UC_{index}"), 1);

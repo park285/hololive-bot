@@ -9,6 +9,7 @@ use hololive_shared::rfc3339::{self, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::{Duration, OffsetDateTime, UtcOffset};
+use tokio_util::task::task_tracker::{TaskTracker, TrackedFuture};
 
 use super::policy::schedule_change_message;
 
@@ -166,27 +167,38 @@ impl Outstanding {
 
 pub struct Dedup<K> {
     kv: Arc<K>,
+    background: TaskTracker,
 }
 
 impl<K> Clone for Dedup<K> {
     fn clone(&self) -> Self {
         Self {
             kv: Arc::clone(&self.kv),
+            background: self.background.clone(),
         }
     }
 }
 
 impl<K: Kv + Hashes> Dedup<K> {
-    pub const fn new(kv: Arc<K>) -> Self {
-        Self { kv }
+    pub fn new(kv: Arc<K>) -> Self {
+        Self {
+            kv,
+            background: TaskTracker::new(),
+        }
     }
 
-    async fn claim(&self, key: &str, outstanding: &Outstanding) -> Result<bool, DedupError> {
+    async fn claim(
+        &self,
+        key: &str,
+        owner: &str,
+        outstanding: &Outstanding,
+    ) -> Result<bool, DedupError> {
         let dedup = self.clone();
         let outstanding = outstanding.clone();
         let claimed = key.to_owned();
-        let survives_caller = tokio::spawn(async move {
-            let acquired = dedup.kv.set_nx(&claimed, CLAIMED, NOTIFICATION_TTL).await?;
+        let owner = owner.to_owned();
+        let survives_caller = self.background.spawn(async move {
+            let acquired = dedup.kv.set_nx(&claimed, &owner, NOTIFICATION_TTL).await?;
             if acquired && let Err(claimed) = outstanding.hold(claimed) {
                 dedup
                     .release(
@@ -212,12 +224,13 @@ impl<K: Kv + Hashes> Dedup<K> {
         &self,
         first: &str,
         second: &str,
+        owner: &str,
         outstanding: &Outstanding,
     ) -> Result<bool, DedupError> {
-        if !self.claim(first, outstanding).await? {
+        if !self.claim(first, owner, outstanding).await? {
             return Ok(false);
         }
-        let second = self.claim(second, outstanding).await;
+        let second = self.claim(second, owner, outstanding).await;
         if !matches!(second, Ok(true)) {
             let first = [first.to_owned()];
             self.release(
@@ -239,13 +252,64 @@ impl<K: Kv + Hashes> Dedup<K> {
         }
     }
 
-    pub async fn claim_schedule_change(
+    pub async fn held(
+        &self,
+        claims: Vec<(String, String)>,
+    ) -> Result<Vec<(String, String)>, DedupError> {
+        if claims.is_empty() {
+            return Ok(claims);
+        }
+        let keys: Vec<String> = claims.iter().map(|(key, _)| key.clone()).collect();
+        let stored = self
+            .kv
+            .get_many(&keys)
+            .await
+            .map_err(store("read alarm claims left by an earlier process"))?;
+        Ok(claims
+            .into_iter()
+            .zip(stored)
+            .filter(|((_, owner), stored)| stored.as_deref() == Some(owner.as_str()))
+            .map(|(claim, _)| claim)
+            .collect())
+    }
+
+    pub async fn discard(&self, claim_keys: &[String]) -> Result<u64, DedupError> {
+        self.kv
+            .delete(claim_keys)
+            .await
+            .map_err(store("release alarm claims left by an earlier process"))
+    }
+
+    pub fn release_detached(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        claim_keys: Vec<String>,
+        message: &'static str,
+    ) {
+        let dedup = self.clone();
+        self.background.spawn_on(
+            async move {
+                dedup.release(&claim_keys, message).await;
+            },
+            runtime,
+        );
+    }
+
+    pub fn tracked<F: Future>(&self, work: F) -> TrackedFuture<F> {
+        self.background.track_future(work)
+    }
+
+    pub async fn drain(&self) {
+        self.background.close();
+        self.background.wait().await;
+    }
+
+    pub async fn schedule_change_keys(
         &self,
         event: keys::Event<'_>,
         start: OffsetDateTime,
         previous: &str,
-        outstanding: &Outstanding,
-    ) -> Result<Option<Vec<String>>, DedupError> {
+    ) -> Result<Option<[String; 2]>, DedupError> {
         let Some(old) = self.previous_schedule(event, start, previous).await? else {
             return Ok(None);
         };
@@ -253,12 +317,27 @@ impl<K: Kv + Hashes> Dedup<K> {
         if old == new {
             return Ok(None);
         }
-        let room = event.room_transition(old, new);
-        if !self.claim(&room, outstanding).await? {
+        Ok(Some([
+            event.room_transition(old, new),
+            event.schedule_transition(old, new),
+        ]))
+    }
+
+    pub async fn claim_schedule_change(
+        &self,
+        event: keys::Event<'_>,
+        start: OffsetDateTime,
+        previous: &str,
+        owner: &str,
+        outstanding: &Outstanding,
+    ) -> Result<Option<Vec<String>>, DedupError> {
+        let Some([room, logical]) = self.schedule_change_keys(event, start, previous).await? else {
+            return Ok(None);
+        };
+        if !self.claim(&room, owner, outstanding).await? {
             return Ok(None);
         }
-        let logical = event.schedule_transition(old, new);
-        match self.claim(&logical, outstanding).await {
+        match self.claim(&logical, owner, outstanding).await {
             Ok(true) => Ok(Some(vec![room, logical])),
             outcome => {
                 self.release(

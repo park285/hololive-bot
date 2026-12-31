@@ -451,7 +451,7 @@ pub fn manifest_json(revision: &str, identity: &str) -> String {
 
 pub fn container(slots: &Slots, slot: &str) -> String {
     let unit = slot_field(slots, slot, "collector_unit");
-    unit.strip_suffix(".service").unwrap_or(unit).to_owned()
+    unit.trim_suffix(".service").to_owned()
 }
 
 pub fn now_unix() -> i64 {

@@ -10,6 +10,7 @@ use crate::payload::{DeliveryContext, Event};
 
 pub const PUBLISH_CHUNK: usize = 1000;
 
+const DELIVERED: Statement = Statement::asset(include_str!("queries/delivered_dedupe_keys.sql"));
 const LOAD_EXISTING: Statement =
     Statement::asset(include_str!("queries/load_existing_event_rows.sql"));
 const INSERT_EVENTS: Statement = Statement::asset(include_str!("queries/insert_event_batch.sql"));
@@ -584,6 +585,18 @@ fn deadlocked(error: &PublishError) -> bool {
 }
 
 impl Store {
+    pub async fn delivered(&self, dedupe_keys: &[String]) -> Result<HashSet<String>, Error> {
+        if dedupe_keys.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let rows = self
+            .lease()
+            .await?
+            .query(&DELIVERED, &[&dedupe_keys])
+            .await?;
+        rows.iter().map(|row| column(row, 0)).collect()
+    }
+
     pub async fn publish(&self, deliveries: &[Delivery]) -> Result<Publication, Box<PublishError>> {
         if deliveries.is_empty() {
             return Ok(Publication::default());

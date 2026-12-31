@@ -355,11 +355,6 @@ impl Helper {
         self.process.status()?.as_ref().ok().copied()
     }
 
-    #[cfg(test)]
-    const fn pid(&self) -> i32 {
-        self.process.pid.as_raw_nonzero().get()
-    }
-
     pub fn forced_kills(&self) -> u32 {
         u32::from(self.process.forced())
     }

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Lease, Querier, SqlState, Statement};
@@ -156,8 +157,9 @@ async fn a_partial_end_candidate_is_rejected() {
     let error = upsert_head(&lease, &state)
         .await
         .expect_err("end candidate without a recheck time");
-    assert!(
-        matches!(&error, Error::Query { source, .. } if source.code() == Some(&SqlState::CHECK_VIOLATION)),
-        "{error:?}"
+    assert_matches!(
+        &error,
+        Error::Query { source, .. } if source.code() == Some(&SqlState::CHECK_VIOLATION),
+        "{error:?}",
     );
 }

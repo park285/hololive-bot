@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
@@ -93,7 +94,7 @@ async fn retain_rejects_invalid_requests() {
             .retain(invalid, deadline())
             .await
             .expect_err("invalid");
-        assert!(matches!(error, Error::RetentionRequest), "{error:?}");
+        assert_matches!(error, Error::RetentionRequest, "{error:?}");
     }
     retainer
         .retain(request(1, 1000), deadline())

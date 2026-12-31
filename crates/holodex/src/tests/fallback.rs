@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -49,7 +50,7 @@ async fn live_streams_never_use_the_official_schedule() {
         .await
         .expect_err("failed");
 
-    assert!(matches!(error, StreamsError::Failed { fallback: None, .. }));
+    assert_matches!(error, StreamsError::Failed { fallback: None, .. });
     assert!(sources.official.seen().is_empty());
     assert!(metrics::outcomes(false, "live_streams", "skipped") > skipped);
 }
@@ -65,7 +66,7 @@ async fn other_orgs_skip_the_official_schedule() {
         .await
         .expect_err("failed");
 
-    assert!(matches!(error, StreamsError::Failed { fallback: None, .. }));
+    assert_matches!(error, StreamsError::Failed { fallback: None, .. });
     assert!(sources.official.seen().is_empty());
 }
 
@@ -122,7 +123,7 @@ async fn a_partial_primary_does_not_fall_back() {
         .await
         .expect_err("partial");
 
-    assert!(matches!(error, StreamsError::Partial { .. }));
+    assert_matches!(error, StreamsError::Partial { .. });
     assert!(sources.official.seen().is_empty());
 }
 
@@ -172,7 +173,7 @@ async fn an_empty_fallback_is_the_primary_error_and_is_not_cached() {
         .await
         .expect_err("miss");
 
-    assert!(matches!(error, StreamsError::Failed { fallback: None, .. }));
+    assert_matches!(error, StreamsError::Failed { fallback: None, .. });
     assert_eq!(error.to_string(), "holodex upcoming_streams primary failed");
     assert!(metrics::outcomes(false, "upcoming_streams", "miss") > misses);
     assert_eq!(sources.holodex.cache.value("upcoming_streams_24"), None);

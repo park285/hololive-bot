@@ -1,5 +1,6 @@
 use hololive_db::postgres::{Querier, Statement};
 
+use std::assert_matches;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -130,7 +131,7 @@ async fn holodex_failures_fail_the_sync_without_touching_members() {
     let error = service.sync().await.expect_err("holodex failure");
 
     assert_eq!(service.photos.calls(), 1);
-    assert!(matches!(error, Error::Photos(_)));
+    assert_matches!(error, Error::Photos(_));
     assert_eq!(error.to_string(), "fetch hololive channel photos");
     assert_eq!(photo(&fx.admin, "UC_PHOTO_NULL").await.0, None);
     assert_eq!(photo(&fx.admin, "UC_PHOTO_STALE").await, before);
@@ -175,15 +176,13 @@ async fn a_failed_photo_write_fails_the_sync_and_only_that_row_is_retried() {
 
     let error = service.sync().await.expect_err("photo write failure");
 
-    assert!(
-        matches!(
-            error,
-            Error::Updates {
-                failed: 1,
-                total: 2
-            }
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::Updates {
+            failed: 1,
+            total: 2
+        },
+        "{error:?}",
     );
     let saved = photo(&fx.admin, "UC_PHOTO_NULL").await;
     assert_eq!(saved.0.as_deref(), Some("https://example.com/saved=s1024"));

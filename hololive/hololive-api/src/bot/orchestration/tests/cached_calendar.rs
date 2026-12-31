@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -297,7 +298,7 @@ async fn cached_calendar_preserves_reentry_after_waiter_cancel_and_error_display
         .celebrations_in_month(7, 2026)
         .await
         .expect_err("error propagates");
-    assert!(matches!(err.root(), member::Error::Aliases(_)), "{err}");
+    assert_matches!(err.root(), member::Error::Aliases(_), "{err}");
     assert!(!err.is_retryable());
     let source = std::error::Error::source(&err).expect("source chain preserved");
     assert!(source.to_string().contains("aliases"), "{source}");
@@ -504,10 +505,7 @@ async fn a_load_dropped_with_its_runtime_reports_cancelled_to_joined_waiters() {
     loading_runtime.shutdown_background();
 
     let outcome = joined.await.expect("joined waiter finishes");
-    assert!(
-        matches!(outcome, Err(member::Error::Cancelled)),
-        "{outcome:?}"
-    );
+    assert_matches!(outcome, Err(member::Error::Cancelled), "{outcome:?}");
 }
 
 struct ModeFinder {
@@ -540,10 +538,7 @@ async fn a_refresh_is_bounded_by_the_load_timeout() {
     )
     .with_load_timeout(Duration::from_millis(15));
     let refreshed = finder.refresh_celebrations_in_month(10, 2026).await;
-    assert!(
-        matches!(refreshed, Err(member::Error::Timeout)),
-        "{refreshed:?}"
-    );
+    assert_matches!(refreshed, Err(member::Error::Timeout), "{refreshed:?}");
 }
 
 #[tokio::test]
@@ -559,7 +554,7 @@ async fn singleflight_preserves_timeout_panic_and_shared_error_chain() {
         .celebrations_in_month(10, 2026)
         .await
         .expect_err("timeout error");
-    assert!(matches!(timeout_err, member::Error::Timeout));
+    assert_matches!(timeout_err, member::Error::Timeout);
     assert!(timeout_err.is_retryable());
 
     let panic_finder = CachedCelebrationFinder::new(
@@ -571,7 +566,7 @@ async fn singleflight_preserves_timeout_panic_and_shared_error_chain() {
         .celebrations_in_month(11, 2026)
         .await
         .expect_err("panic error");
-    assert!(matches!(panic_err, member::Error::Panicked(ref msg) if msg.contains("exploded")));
+    assert_matches!(panic_err, member::Error::Panicked(ref msg) if msg.contains("exploded"));
     assert!(!panic_err.is_retryable());
 
     let not_found_finder = CachedCelebrationFinder::new(
@@ -583,6 +578,6 @@ async fn singleflight_preserves_timeout_panic_and_shared_error_chain() {
         .celebrations_in_month(12, 2026)
         .await
         .expect_err("not found error");
-    assert!(matches!(shared_err.root(), member::Error::NotFound(9)));
+    assert_matches!(shared_err.root(), member::Error::NotFound(9));
     assert!(std::error::Error::source(&shared_err).is_some());
 }
