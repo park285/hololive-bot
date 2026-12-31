@@ -1,5 +1,6 @@
 mod cachesettings;
 
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_shared::coordination::{Cache, Limiter, SharedState};
@@ -510,10 +511,7 @@ async fn binary_values_round_trip_with_a_millisecond_ttl() {
         Some(value.to_vec())
     );
     let ttl = raw(&valkey, &["PTTL", &key]).await;
-    assert!(
-        matches!(ttl, redis::Value::Int(ms) if ms > 29_000 && ms <= 29_500),
-        "{ttl:?}"
-    );
+    assert_matches!(ttl, redis::Value::Int(ms) if ms > 29_000 && ms <= 29_500, "{ttl:?}");
 }
 
 #[tokio::test]
@@ -574,5 +572,5 @@ async fn dual_sliding_window_fails_closed_on_invalid_inputs() {
         })
         .await
         .expect_err("empty member must fail");
-    assert!(matches!(err, Error::Reply { .. }), "{err:?}");
+    assert_matches!(err, Error::Reply { .. }, "{err:?}");
 }

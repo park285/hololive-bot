@@ -1,5 +1,6 @@
 use hololive_model::contracts::alarm::GradeRegion;
 use hololive_model::contracts::eventgrade::{Binding, CatalogObservation, Chapter};
+use std::assert_matches;
 use time::Duration;
 
 use super::{Consumed, Stop, consume};
@@ -82,10 +83,11 @@ async fn an_unsupported_schema_version_stops_after_committing_the_prefix() {
     fixture.exec(BUMP_VERSION, &[&bumped]).await;
     let consumed = run(&fixture, 10).await;
     assert_eq!(counts(&consumed), (1, 1));
-    assert!(
-        matches!(consumed.stopped, Some(Stop::Version { seq, version: 2 }) if seq == bumped),
+    assert_matches!(
+        consumed.stopped,
+        Some(Stop::Version { seq, version: 2 }) if seq == bumped,
         "{:?}",
-        consumed.stopped
+        consumed.stopped,
     );
     assert_eq!(fixture.applied().await, bumped - 1);
 }
@@ -98,7 +100,7 @@ async fn an_unsupported_first_observation_leaves_the_offset() {
     let seq = fixture.catalog(now, &empty()).await;
     fixture.exec(BUMP_VERSION, &[&seq]).await;
     let consumed = run(&fixture, 10).await;
-    assert!(matches!(consumed.stopped, Some(Stop::Version { .. })));
+    assert_matches!(consumed.stopped, Some(Stop::Version { .. }));
     assert_eq!(fixture.applied().await, 0);
 }
 
@@ -112,10 +114,11 @@ async fn a_sequence_gap_stops_the_region() {
     fixture.exec(DELETE, &[&gap]).await;
     let consumed = run(&fixture, 10).await;
     assert_eq!(counts(&consumed), (1, 0));
-    assert!(
-        matches!(consumed.stopped, Some(Stop::Gap { expected, .. }) if expected == gap),
+    assert_matches!(
+        consumed.stopped,
+        Some(Stop::Gap { expected, .. }) if expected == gap,
         "{:?}",
-        consumed.stopped
+        consumed.stopped,
     );
     assert_eq!(fixture.applied().await, first);
 }
@@ -148,15 +151,16 @@ async fn a_missing_published_tail_stops_the_region() {
     fixture.exec(DELETE, &[&missing]).await;
     let consumed = run(&fixture, 10).await;
     assert_eq!(counts(&consumed), (1, 0));
-    assert!(
-        matches!(consumed.stopped, Some(Stop::Tail { next, published }) if next == missing && published == missing),
+    assert_matches!(
+        consumed.stopped,
+        Some(Stop::Tail { next, published }) if next == missing && published == missing,
         "{:?}",
-        consumed.stopped
+        consumed.stopped,
     );
     assert_eq!(fixture.applied().await, applied);
     let after = run(&fixture, 10).await;
     assert_eq!(counts(&after), (0, 0));
-    assert!(matches!(after.stopped, Some(Stop::Tail { .. })));
+    assert_matches!(after.stopped, Some(Stop::Tail { .. }));
 }
 
 #[tokio::test]

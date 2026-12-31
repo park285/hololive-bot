@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 
@@ -147,15 +148,9 @@ async fn token_endpoint_failures_are_reported_without_the_token() {
     let fx = fixture(&format!("{}/token", server.url));
     let account = ServiceAccount::from_json(&fx.json).expect("account");
     let source = TokenSource::with_client(account, http());
-    assert!(matches!(source.token().await, Err(AdcError::Status(400))));
-    assert!(matches!(
-        source.token().await,
-        Err(AdcError::InvalidResponse)
-    ));
-    assert!(matches!(
-        source.token().await,
-        Err(AdcError::InvalidResponse)
-    ));
+    assert_matches!(source.token().await, Err(AdcError::Status(400)));
+    assert_matches!(source.token().await, Err(AdcError::InvalidResponse));
+    assert_matches!(source.token().await, Err(AdcError::InvalidResponse));
     assert!(!format!("{source:?}").contains("PRIVATE"));
 }
 
@@ -168,21 +163,18 @@ fn only_service_account_credentials_are_accepted() {
     ] {
         let raw = json!({"type": kind, "client_id": "c"}).to_string();
         let error = ServiceAccount::from_json(raw.as_bytes()).expect_err(kind);
-        assert!(matches!(&error, AdcError::UnsupportedCredential(found) if found == kind));
+        assert_matches!(&error, AdcError::UnsupportedCredential(found) if found == kind);
     }
 }
 
 #[test]
 fn incomplete_service_accounts_are_rejected() {
     let missing_type = ServiceAccount::from_json(br#"{"client_email":"x"}"#).expect_err("type");
-    assert!(matches!(missing_type, AdcError::MissingField("type")));
+    assert_matches!(missing_type, AdcError::MissingField("type"));
     let bad_key = json!({"type": "service_account", "client_email": "x", "private_key": "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"});
     let error = ServiceAccount::from_json(bad_key.to_string().as_bytes()).expect_err("key");
-    assert!(matches!(error, AdcError::InvalidKey));
-    assert!(matches!(
-        ServiceAccount::from_json(b"{"),
-        Err(AdcError::Parse)
-    ));
+    assert_matches!(error, AdcError::InvalidKey);
+    assert_matches!(ServiceAccount::from_json(b"{"), Err(AdcError::Parse));
 }
 
 #[test]
@@ -222,16 +214,10 @@ async fn oversized_token_responses_and_non_regular_credential_paths_are_rejected
     let fx = fixture(&format!("{}/token", server.url));
     let account = ServiceAccount::from_json(&fx.json).expect("account");
     let source = TokenSource::with_client(account, http());
-    assert!(matches!(
-        source.token().await,
-        Err(AdcError::InvalidResponse)
-    ));
+    assert_matches!(source.token().await, Err(AdcError::InvalidResponse));
 
     let dir = tempfile::tempdir().expect("dir");
-    assert!(matches!(
-        ServiceAccount::load(dir.path()),
-        Err(AdcError::Read(_))
-    ));
+    assert_matches!(ServiceAccount::load(dir.path()), Err(AdcError::Read(_)));
 }
 
 #[test]
@@ -247,20 +233,17 @@ fn credential_files_must_be_private_and_at_most_64_kib() {
     std::fs::write(&path, padded(64 << 10)).expect("write");
     for mode in [0o640, 0o644] {
         std::fs::set_permissions(&path, Permissions::from_mode(mode)).expect("chmod");
-        assert!(matches!(
+        assert_matches!(
             ServiceAccount::load(&path),
             Err(AdcError::Read(ReadError::Refused(
                 SecretProblem::Permissions { .. }
-            )))
-        ));
+            ))),
+        );
     }
     std::fs::set_permissions(&path, Permissions::from_mode(0o600)).expect("chmod");
     assert!(ServiceAccount::load(&path).is_ok());
     std::fs::write(&path, padded((64 << 10) + 1)).expect("write");
-    assert!(matches!(
-        ServiceAccount::load(&path),
-        Err(AdcError::Read(_))
-    ));
+    assert_matches!(ServiceAccount::load(&path), Err(AdcError::Read(_)));
 }
 
 #[tokio::test]
@@ -293,10 +276,7 @@ async fn token_response_size_limit_accepts_exact_limit_and_rejects_one_byte_over
         ServiceAccount::from_json(&fx.json).expect("account"),
         http(),
     );
-    assert!(matches!(
-        rejected.token().await,
-        Err(AdcError::InvalidResponse)
-    ));
+    assert_matches!(rejected.token().await, Err(AdcError::InvalidResponse));
 }
 
 #[test]
@@ -315,8 +295,9 @@ fn production_token_source_only_posts_to_google_oauth_over_https() {
     ] {
         let fx = fixture(uri);
         let account = ServiceAccount::from_json(&fx.json).expect("account");
-        assert!(
-            matches!(TokenSource::new(account), Err(AdcError::UntrustedTokenUri)),
+        assert_matches!(
+            TokenSource::new(account),
+            Err(AdcError::UntrustedTokenUri),
             "{uri}"
         );
     }

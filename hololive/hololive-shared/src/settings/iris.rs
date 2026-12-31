@@ -139,9 +139,9 @@ fn parse_transport(raw: &str) -> Option<TransportKind> {
 fn normalize_host(raw: &str) -> String {
     let lowered = raw.trim().to_lowercase();
     let host = split_host_port(&lowered).unwrap_or(&lowered);
-    let host = host.strip_suffix('.').unwrap_or(host);
-    let host = host.strip_prefix('[').unwrap_or(host);
-    host.strip_suffix(']').unwrap_or(host).to_owned()
+    let host = host.trim_suffix('.');
+    let host = host.trim_prefix('[');
+    host.trim_suffix(']').to_owned()
 }
 
 fn split_host_port(host: &str) -> Option<&str> {

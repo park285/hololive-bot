@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -230,7 +231,7 @@ async fn failures_are_not_cached() {
     let renderer = Rig::new(photos()).schedule(fake.clone(), 4);
     for _ in 0..2 {
         let result = classic(&renderer, &schedule_member(), &card_schedule(1)).await;
-        assert!(matches!(result, Err(ScheduleError::MissingPage)));
+        assert_matches!(result, Err(ScheduleError::MissingPage));
     }
     assert_eq!(fake.calls(), 2);
 }
@@ -399,7 +400,7 @@ async fn only_the_noticed_posts_are_highlighted() {
         let result = renderer
             .render_changes(req(&member, &schedule), &posts)
             .await;
-        assert!(matches!(result, Err(ScheduleError::InvalidHighlight(_))));
+        assert_matches!(result, Err(ScheduleError::InvalidHighlight(_)));
     }
 }
 

@@ -1,4 +1,5 @@
 use hololive_api_shared::scheduleposter::{Row, RowStatus, Week};
+use std::assert_matches;
 
 use super::{lookup_zone, rows_day_shift, to_jst_rows};
 use crate::dates::parse_date;
@@ -195,7 +196,7 @@ fn conversions_match_go_across_dst_gaps_folds_and_fixed_offsets() {
 #[test]
 fn offsets_beyond_fourteen_hours_are_unsupported() {
     let error = to_jst_rows(&[row("2026-05-01,20:00,,UTC+14:30")]).expect_err("unsupported");
-    assert!(matches!(error, super::ZoneError::Unsupported { .. }));
+    assert_matches!(error, super::ZoneError::Unsupported { .. });
     assert_eq!(
         hololive_shared::failure::render(&error),
         "convert row 1 zone \"UTC+14:30\": extracted row has a time zone that cannot be converted to JST"

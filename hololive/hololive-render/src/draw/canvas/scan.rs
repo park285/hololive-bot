@@ -387,8 +387,8 @@ fn edges(shape: &Shape, point: impl Fn(&Pt) -> [f32; 2]) -> Option<List> {
     for path in paths(shape) {
         pts.clear();
         pts.extend(path.iter().map(&point));
-        for pair in pts.windows(2) {
-            push(&mut edges, pair[0], pair[1]);
+        for &[from, to] in pts.array_windows() {
+            push(&mut edges, from, to);
         }
         push(&mut edges, pts[pts.len() - 1], pts[0]);
     }

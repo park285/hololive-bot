@@ -87,7 +87,7 @@ impl<'de> Deserialize<'de> for Score {
 }
 
 fn json_integer(text: &str) -> Option<i64> {
-    let digits = text.strip_prefix('-').unwrap_or(text);
+    let digits = text.trim_prefix('-');
     let canonical = digits == "0"
         || (digits.starts_with(|first: char| matches!(first, '1'..='9'))
             && digits.bytes().all(|byte| byte.is_ascii_digit()));

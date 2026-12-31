@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use envutil::Env;
@@ -120,7 +121,7 @@ fn preflight_uses_the_pool_reservation_without_dialing() {
     assert!(preflight(&settings(0, 1), admin, &vars).is_ok());
     let error = preflight(&settings(0, 1), BOT, &vars).expect_err("no ordinary capacity");
     assert_eq!(error.pool, "bot");
-    assert!(matches!(error.source, DatabaseError::Pool(_)));
+    assert_matches!(error.source, DatabaseError::Pool(_));
     assert!(preflight(&settings(0, 2), BOT, &vars).is_ok());
 }
 
@@ -131,19 +132,19 @@ fn preflight_rejects_bad_tls_and_missing_authorities() {
     invalid.ssl_mode = "invalid".to_owned();
     let error = preflight(&invalid, BOT, &vars).expect_err("unsupported sslmode");
     assert_eq!(error.pool, "bot");
-    assert!(matches!(
+    assert_matches!(
         error.source,
         DatabaseError::Invalid(ConfigError::SslModeInvalid)
-    ));
+    );
     let mut missing = settings(0, 2);
     missing.ssl_mode = String::new();
     missing.ssl_root_cert = "/nonexistent/hololive-missing-ca.pem".to_owned();
-    assert!(matches!(
+    assert_matches!(
         preflight(&missing, BOT, &vars)
             .expect_err("missing authority")
             .source,
-        DatabaseError::Pool(_)
-    ));
+        DatabaseError::Pool(_),
+    );
 }
 
 #[test]
@@ -165,10 +166,10 @@ fn endpoints_ports_and_unsupported_environment_are_checked() {
     let (config, _) = maintenance_options(&socket, &vars).expect("socket ignores sslmode");
     assert_eq!(config.tls, Tls::Disable);
     socket.ssl_mode = "invalid".to_owned();
-    assert!(matches!(
+    assert_matches!(
         maintenance_options(&socket, &vars),
         Err(DatabaseError::Invalid(_))
-    ));
+    );
 }
 
 #[test]
@@ -177,10 +178,10 @@ fn ports_outside_u16_are_rejected() {
     for port in [0, -1, 65_536] {
         let mut bad = settings(0, 2);
         bad.port = port;
-        assert!(matches!(
+        assert_matches!(
             maintenance_options(&bad, &vars),
-            Err(DatabaseError::Port(found)) if found == port
-        ));
+            Err(DatabaseError::Port(found)) if found == port,
+        );
     }
 }
 
@@ -188,7 +189,7 @@ fn ports_outside_u16_are_rejected() {
 fn unsupported_libpq_environment_is_rejected_when_set() {
     let error = maintenance_options(&settings(0, 2), &env(&[("PGOPTIONS", "-c work_mem=1GB")]))
         .expect_err("unsupported");
-    assert!(matches!(error, DatabaseError::Unsupported("PGOPTIONS")));
+    assert_matches!(error, DatabaseError::Unsupported("PGOPTIONS"));
     assert!(maintenance_options(&settings(0, 2), &env(&[("PGOPTIONS", "")])).is_ok());
 }
 
@@ -204,6 +205,6 @@ async fn control_pools_reject_max_one_before_dialing() {
         let error = open_runtime(&local, pool, &env(&[]))
             .await
             .expect_err("reserved");
-        assert!(matches!(error, DatabaseError::Pool(_)), "{error}");
+        assert_matches!(error, DatabaseError::Pool(_), "{error}");
     }
 }

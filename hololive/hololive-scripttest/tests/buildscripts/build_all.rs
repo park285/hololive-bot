@@ -58,9 +58,7 @@ impl BuildFixture {
         let build_all = read(path("build-all.sh"));
         executable(
             repo.join("build-all.sh"),
-            build_all
-                .strip_prefix("#!/usr/bin/env bash\n")
-                .unwrap_or(&build_all),
+            build_all.trim_prefix("#!/usr/bin/env bash\n"),
         );
         write(
             repo.join("scripts/deploy/lib/source-revision.sh"),

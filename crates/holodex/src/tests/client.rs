@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -77,7 +78,7 @@ async fn servers_without_h2_are_refused_instead_of_falling_back() {
 
     let error = client.get("/users/live", &[]).await.expect_err("h1 only");
 
-    assert!(matches!(error, Error::Transport { .. }), "{error:?}");
+    assert_matches!(error, Error::Transport { .. }, "{error:?}");
     assert!(server.seen().is_empty());
 }
 
@@ -89,11 +90,8 @@ async fn server_errors_retry_until_the_circuit_opens_and_then_reject_locally() {
     let first = client.get("/users/live", &[]).await.expect_err("5xx");
     let second = client.get("/users/live", &[]).await.expect_err("open");
 
-    assert!(
-        matches!(first, Error::Server(StatusCode::BAD_GATEWAY)),
-        "{first:?}"
-    );
-    assert!(matches!(second, Error::CircuitOpen), "{second:?}");
+    assert_matches!(first, Error::Server(StatusCode::BAD_GATEWAY), "{first:?}");
+    assert_matches!(second, Error::CircuitOpen, "{second:?}");
     assert_eq!(server.seen().len(), 3);
 }
 
@@ -190,7 +188,7 @@ async fn oversized_responses_fail_without_a_retry() {
 
     let error = client.get("/users/live", &[]).await.expect_err("too large");
 
-    assert!(matches!(error, Error::Body(_)), "{error:?}");
+    assert_matches!(error, Error::Body(_), "{error:?}");
     assert_eq!(server.seen().len(), 1);
 }
 
@@ -268,7 +266,7 @@ async fn distributed_denial_without_retry_after_fails_the_request() {
 
     let error = client.get("/users/live", &[]).await.expect_err("denied");
 
-    assert!(matches!(error, Error::RateLimiter(_)), "{error:?}");
+    assert_matches!(error, Error::RateLimiter(_), "{error:?}");
     assert!(server.seen().is_empty());
 }
 
@@ -289,7 +287,7 @@ async fn an_open_shared_circuit_rejects_without_a_request() {
         .await
         .expect_err("shared open");
 
-    assert!(matches!(error, Error::CircuitOpen), "{error:?}");
+    assert_matches!(error, Error::CircuitOpen, "{error:?}");
     assert!(server.seen().is_empty());
 }
 

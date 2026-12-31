@@ -107,11 +107,7 @@ impl MatrixCase<'_> {
         ];
         let mut s = MaintenanceRun {
             m: self,
-            scenario: self
-                .name
-                .strip_prefix("maintenance_")
-                .unwrap_or(&self.name)
-                .to_owned(),
+            scenario: self.name.trim_prefix("maintenance_").to_owned(),
             hold: self.p(&format!("po-{}.hold", self.slot)),
             release: self.release_dir(),
             unit_path: String::new(),

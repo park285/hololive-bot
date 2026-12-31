@@ -340,13 +340,11 @@ fn lease_migration_proof(h: &Harness, setup: &str, c: &ProofCase) {
         return;
     }
     let text = read(&query_args);
-    let args: Vec<&str> = text
-        .strip_suffix('\n')
-        .unwrap_or(&text)
-        .split('\n')
-        .collect();
+    let args: Vec<&str> = text.trim_suffix('\n').split('\n').collect();
     for (flag, value) in LEDGER_TRANSPORT {
-        let found = args.windows(2).any(|w| w[0] == flag && w[1] == value);
+        let found = args
+            .array_windows()
+            .any(|&[name, argument]| name == flag && argument == value);
         require(
             found,
             &format!("{label}: private read-only ledger transport {value}"),

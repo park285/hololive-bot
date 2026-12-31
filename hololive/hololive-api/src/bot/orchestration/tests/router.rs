@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashSet;
 use std::future::{self, Future};
 use std::sync::{Arc, Mutex};
@@ -352,9 +353,10 @@ async fn failed_error_replies_keep_their_send_outcome() {
                 .await
                 .expect_err("error reply failed");
             assert_eq!(error.is_outcome_unknown(), unknown);
-            assert!(
-                matches!(&error, RouteError::Handler(HandlerError::Send(sent)) if *sent == failure),
-                "{command:?}: {error:?}"
+            assert_matches!(
+                &error,
+                RouteError::Handler(HandlerError::Send(sent)) if *sent == failure,
+                "{command:?}: {error:?}",
             );
             let outcomes = log.lines_with(COMMAND_OUTCOME);
             assert_eq!(outcomes.len(), 1, "{outcomes:?}");

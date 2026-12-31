@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use hololive_db::postgres::Querier;
@@ -140,10 +141,10 @@ async fn release_returns_a_last_attempt_claim_to_the_queue_without_spending_it()
         )
         .await;
     assert_eq!(row, format!("PENDING|{}|t|t|t", MAX_ATTEMPTS - 1));
-    assert!(matches!(
+    assert_matches!(
         repository.release(&input, deadline()).await,
         Err(Error::ClaimLost)
-    ));
+    );
     let again = repository
         .claim_batch(
             &claim_options(&[ObservationKind::CommunityPage]),
@@ -172,10 +173,10 @@ async fn release_requires_an_unexpired_claim() {
         lease_token: work.lease_token.clone(),
         attempt_count: work.attempt_count,
     };
-    assert!(matches!(
+    assert_matches!(
         repository.release(&input, deadline()).await,
         Err(Error::ClaimLost)
-    ));
+    );
     assert_eq!(
         queue_status(&fixture, work.observation_id).await,
         "PROCESSING"
@@ -189,7 +190,7 @@ async fn retry_and_dead_letter_require_unexpired_claim() {
     let id = batch.claims[0].observation_id;
     expire(&fixture, id).await;
     let retried = repository.retry(&retry_input(&batch), deadline()).await;
-    assert!(matches!(retried, Err(Error::ClaimLost)), "{retried:?}");
+    assert_matches!(retried, Err(Error::ClaimLost), "{retried:?}");
     let dead = DeadLetterInput {
         observation_id: id,
         lease_token: batch.claims[0].lease_token.clone(),
@@ -197,10 +198,7 @@ async fn retry_and_dead_letter_require_unexpired_claim() {
         error_detail: String::new(),
     };
     let dead_lettered = repository.dead_letter(&dead, deadline()).await;
-    assert!(
-        matches!(dead_lettered, Err(Error::ClaimLost)),
-        "{dead_lettered:?}"
-    );
+    assert_matches!(dead_lettered, Err(Error::ClaimLost), "{dead_lettered:?}");
     assert_eq!(queue_status(&fixture, id).await, "PROCESSING");
 }
 
@@ -262,7 +260,7 @@ async fn retry_rejects_mismatched_attempt_without_changing_claim() {
     let mut input = retry_input(&batch);
     input.attempt_count = MAX_ATTEMPTS;
     let mismatched = repository.retry(&input, deadline()).await;
-    assert!(matches!(mismatched, Err(Error::ClaimLost)));
+    assert_matches!(mismatched, Err(Error::ClaimLost));
     assert_eq!(
         queue_status(&fixture, input.observation_id).await,
         "PROCESSING"
@@ -273,7 +271,7 @@ async fn retry_rejects_mismatched_attempt_without_changing_claim() {
         Status::Pending
     );
     let repeated = repository.retry(&input, deadline()).await;
-    assert!(matches!(repeated, Err(Error::ClaimLost)));
+    assert_matches!(repeated, Err(Error::ClaimLost));
 }
 
 fn claim_of(batch: &ClaimedBatch) -> Claim {
@@ -358,7 +356,7 @@ async fn ensure_claim_budget_reports_lost_claim_without_writing() {
     let lost = repository
         .ensure_claim_budget(&claim, BUDGET_TIMEOUT, deadline())
         .await;
-    assert!(matches!(lost, Err(Error::ClaimLost)));
+    assert_matches!(lost, Err(Error::ClaimLost));
     assert_eq!(lease_row(&fixture, id).await, before);
     let claim = claim_of(&batch);
     set_remaining(&fixture, id, -1000).await;
@@ -366,18 +364,18 @@ async fn ensure_claim_budget_reports_lost_claim_without_writing() {
     let lost = repository
         .ensure_claim_budget(&claim, BUDGET_TIMEOUT, deadline())
         .await;
-    assert!(matches!(lost, Err(Error::ClaimLost)));
+    assert_matches!(lost, Err(Error::ClaimLost));
     assert_eq!(lease_row(&fixture, id).await, before);
     let invalid = repository
         .ensure_claim_budget(&claim, Duration::from_secs(61), deadline())
         .await;
-    assert!(matches!(
+    assert_matches!(
         invalid,
         Err(Error::Invalid {
             problem: Invalid::BudgetTimeout,
             ..
-        })
-    ));
+        }),
+    );
 }
 
 #[tokio::test]
@@ -398,11 +396,11 @@ async fn dead_letter_validates_input_before_acquiring_lease() {
             expired,
         )
         .await;
-    assert!(matches!(
+    assert_matches!(
         invalid,
         Err(Error::Invalid {
             problem: Invalid::FailureIdentity,
             ..
-        })
-    ));
+        }),
+    );
 }

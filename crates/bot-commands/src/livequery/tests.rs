@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_db::postgres::{Pool, Querier};
@@ -148,11 +149,11 @@ async fn invalid_requests_fail_before_the_database() {
     let fixture = Fixture::new(&[]).await;
     for (scope, limit) in [(Scope::All, 0), (Scope::All, MAX_ITEMS + 1)] {
         let error = fixture.repository.query(&Request { scope, limit }).await;
-        assert!(matches!(error, Err(Error::InvalidLimit)));
+        assert_matches!(error, Err(Error::InvalidLimit));
     }
     for scope in [member(&[], ""), member(&[CHANNEL, " "], "")] {
         let error = fixture.repository.query(&Request { scope, limit: 1 }).await;
-        assert!(matches!(error, Err(Error::UnresolvedChannels)));
+        assert_matches!(error, Err(Error::UnresolvedChannels));
     }
 }
 
@@ -172,7 +173,7 @@ async fn query_budget_covers_lock_wait() {
             limit: 1,
         })
         .await;
-    assert!(matches!(error, Err(Error::Query(_))));
+    assert_matches!(error, Err(Error::Query(_)));
     assert!(started.elapsed() < Duration::from_secs(3));
     tx.rollback().await.expect("rollback");
 }

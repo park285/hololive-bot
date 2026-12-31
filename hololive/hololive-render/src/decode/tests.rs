@@ -1,6 +1,7 @@
 mod fixtures;
 
 use fixtures::{jpeg_bytes, opaque, png_bytes, sample, webp_bytes};
+use std::assert_matches;
 
 use super::{DecodeError, Format, MAX_ENCODED_BYTES, Rgba8, decode};
 
@@ -105,20 +106,20 @@ fn oversized_headers_are_rejected_before_pixel_decoding() {
 #[test]
 fn pixel_budget_is_checked_after_the_dimension_limit() {
     let jpeg = patch_jpeg_size(jpeg_bytes(16, 16), 4096, 4096);
-    assert!(matches!(
+    assert_matches!(
         decode(&jpeg, Format::Jpeg),
-        Err(DecodeError::PixelsExceed { pixels: 16_777_216 })
-    ));
+        Err(DecodeError::PixelsExceed { pixels: 16_777_216 }),
+    );
     let png = png_bytes(4096, 2049, None);
-    assert!(matches!(
+    assert_matches!(
         decode(&png, Format::Png),
-        Err(DecodeError::PixelsExceed { pixels: 8_392_704 })
-    ));
+        Err(DecodeError::PixelsExceed { pixels: 8_392_704 }),
+    );
     let webp = patch_vp8l_size(webp_bytes(1, 1), 4096, 4096);
-    assert!(matches!(
+    assert_matches!(
         decode(&webp, Format::Webp),
-        Err(DecodeError::PixelsExceed { pixels: 16_777_216 })
-    ));
+        Err(DecodeError::PixelsExceed { pixels: 16_777_216 }),
+    );
 }
 
 fn riff(chunks: &[Chunk<'_>]) -> Vec<u8> {
@@ -157,8 +158,9 @@ fn vp8l_payload() -> Vec<u8> {
 fn webp_canvas_overflow_is_a_header_error() {
     for side in [46_341, 65_536] {
         let data = riff(&[(b"VP8X", vp8x(0, side, side)), (b"VP8L", vp8l_payload())]);
-        assert!(
-            matches!(decode(&data, Format::Webp), Err(DecodeError::Header(_))),
+        assert_matches!(
+            decode(&data, Format::Webp),
+            Err(DecodeError::Header(_)),
             "{side}"
         );
     }
@@ -176,10 +178,7 @@ fn animated_webp_is_rejected_at_the_pixel_stage() {
         (b"ANIM", vec![0; 6]),
         (b"ANMF", frame),
     ]);
-    assert!(matches!(
-        decode(&data, Format::Webp),
-        Err(DecodeError::Animated)
-    ));
+    assert_matches!(decode(&data, Format::Webp), Err(DecodeError::Animated));
 }
 
 #[test]
@@ -192,14 +191,16 @@ fn truncated_bodies_fail_after_a_valid_header() {
     ];
     for (data, format) in cases {
         let cut = &data[..data.len() * 3 / 5];
-        assert!(
-            matches!(decode(cut, format), Err(DecodeError::Pixels(_))),
+        assert_matches!(
+            decode(cut, format),
+            Err(DecodeError::Pixels(_)),
             "{format:?}: {:?}",
-            decode(cut, format)
+            decode(cut, format),
         );
-        assert!(
-            matches!(decode(&data[..8], format), Err(DecodeError::Header(_))),
-            "{format:?} header cut"
+        assert_matches!(
+            decode(&data[..8], format),
+            Err(DecodeError::Header(_)),
+            "{format:?} header cut",
         );
     }
 }
@@ -216,8 +217,9 @@ fn bodies_of_another_format_are_rejected_as_headers() {
         (png, Format::Webp),
         (jpeg_bytes(4, 4), Format::Png),
     ] {
-        assert!(
-            matches!(decode(&data, format), Err(DecodeError::Header(_))),
+        assert_matches!(
+            decode(&data, format),
+            Err(DecodeError::Header(_)),
             "{format:?}"
         );
     }
@@ -226,16 +228,13 @@ fn bodies_of_another_format_are_rejected_as_headers() {
 #[test]
 fn encoded_size_limit_is_inclusive() {
     let at_limit = vec![0; MAX_ENCODED_BYTES];
-    assert!(matches!(
-        decode(&at_limit, Format::Png),
-        Err(DecodeError::Header(_))
-    ));
+    assert_matches!(decode(&at_limit, Format::Png), Err(DecodeError::Header(_)));
     let over = vec![0; MAX_ENCODED_BYTES + 1];
     for format in [Format::Jpeg, Format::Png, Format::Webp] {
-        assert!(matches!(
+        assert_matches!(
             decode(&over, format),
-            Err(DecodeError::TooLarge { len }) if len == MAX_ENCODED_BYTES + 1
-        ));
+            Err(DecodeError::TooLarge { len }) if len == MAX_ENCODED_BYTES + 1,
+        );
     }
 }
 

@@ -134,11 +134,6 @@ impl Metrics {
         self.with(|s| s.requests.get(&labels).copied().unwrap_or(0))
     }
 
-    #[cfg(test)]
-    pub(super) fn evictions(&self, cache: CacheName, reason: Eviction) -> u64 {
-        self.with(|s| s.evictions.get(&(cache, reason)).copied().unwrap_or(0))
-    }
-
     pub fn stale_skips(&self, cache: CacheName) -> u64 {
         self.with(|s| s.stale_skips.get(&cache).copied().unwrap_or(0))
     }
@@ -200,3 +195,6 @@ fn export_rest(s: &State, families: &mut Families) {
 const fn gauge(value: usize) -> f64 {
     value as f64
 }
+
+#[cfg(test)]
+mod tests;

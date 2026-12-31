@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use gemini::ApiError;
@@ -185,7 +186,7 @@ async fn a_repeated_continuation_token_ends_as_an_incomplete_stream() {
     let (_, _, matching) = stages();
     let request = requests::match_request(&matching, "p");
     let (result, _) = call(&vertex, &matching.model, &request, None).await;
-    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_matches!(result, Err(VertexError::Incomplete));
     assert_eq!(server.requests(":streamGenerateContent").len(), 2);
 }
 
@@ -202,7 +203,7 @@ async fn streams_without_a_terminal_reason_are_incomplete_and_other_reasons_drop
     let (_, _, matching) = stages();
     let request = requests::match_request(&matching, "p");
     let (result, _) = call(&vertex, &matching.model, &request, None).await;
-    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_matches!(result, Err(VertexError::Incomplete));
     let (result, spent) = call(&vertex, &matching.model, &request, None).await;
     let response = result.expect("response");
     assert_eq!(response.content(), None);
@@ -252,7 +253,7 @@ async fn the_stage_timeout_cancels_a_stalled_stream() {
         Some(Duration::from_millis(200)),
     )
     .await;
-    assert!(matches!(result, Err(VertexError::Timeout)));
+    assert_matches!(result, Err(VertexError::Timeout));
 }
 
 #[test]
@@ -386,7 +387,7 @@ async fn alternating_continuation_tokens_stop_as_incomplete() {
     let (_, _, matching) = stages();
     let request = requests::match_request(&matching, "p");
     let (result, _) = call(&vertex, &matching.model, &request, None).await;
-    assert!(matches!(result, Err(VertexError::Incomplete)));
+    assert_matches!(result, Err(VertexError::Incomplete));
     assert_eq!(server.requests(":streamGenerateContent").len(), 3);
 }
 
@@ -456,5 +457,5 @@ async fn oversized_event_chunk_is_rejected() {
     let (_, _, matching) = stages();
     let request = requests::match_request(&matching, "p");
     let (result, _) = call(&vertex, &matching.model, &request, None).await;
-    assert!(matches!(result, Err(VertexError::InvalidChunk)));
+    assert_matches!(result, Err(VertexError::InvalidChunk));
 }

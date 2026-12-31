@@ -157,7 +157,7 @@ pub fn validate_youtube_plane_database_role(user: &str) -> Result<(), Failure> {
 
 fn is_https_origin(url: &str) -> bool {
     url.strip_prefix("https://")
-        .map(|host| host.strip_suffix('/').unwrap_or(host))
+        .map(|host| host.trim_suffix('/'))
         .is_some_and(|host| {
             !host.is_empty()
                 && host

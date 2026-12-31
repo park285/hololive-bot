@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use crate::db_migrate::{ArgsError, Invocation, parse};
@@ -109,12 +110,10 @@ fn statement_timeouts_outside_go_durations_or_bounds_are_rejected() {
         );
     }
     for text in ["", "5", "1x", "s", "1.s5", "+-1s"] {
-        assert!(
-            matches!(
-                invoke(&["--statement-timeout", text]),
-                Err(ArgsError::BadValue { .. })
-            ),
-            "{text}"
+        assert_matches!(
+            invoke(&["--statement-timeout", text]),
+            Err(ArgsError::BadValue { .. }),
+            "{text}",
         );
     }
     assert_eq!(

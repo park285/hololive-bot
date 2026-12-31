@@ -1,5 +1,6 @@
 use hololive_db::migration::{BASELINE, File, sha256_hex};
 use hololive_dbtest::TestDatabase;
+use std::assert_matches;
 
 use super::support::{all_files, complete, exec, migrate, migrate_untouched, table_exists, truth};
 use crate::migration_runner::{Error, Mode, Outcome, Refusal};
@@ -120,10 +121,7 @@ async fn untracked_databases_stay_untouched() {
         let db = TestDatabase::blank().await;
         exec(&db, setup).await;
         let (outcome, prepared) = migrate_untouched(&db, &files).await;
-        assert!(
-            matches!(outcome, Err(Error::Refused(found)) if found == refusal),
-            "{setup}"
-        );
+        assert_matches!(outcome, Err(Error::Refused(found)) if found == refusal, "{setup}");
         assert!(!prepared, "{setup}: login roles prepared before admission");
         assert!(!table_exists(&db, "members").await);
         assert_eq!(

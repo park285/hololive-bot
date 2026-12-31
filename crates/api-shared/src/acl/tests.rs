@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -166,7 +167,7 @@ async fn invalid_stored_settings_fail_the_load() {
     )
     .await
     .expect_err("invalid enabled");
-    assert!(matches!(error, Error::InvalidStoredEnabled(value) if value == "not-a-bool"));
+    assert_matches!(error, Error::InvalidStoredEnabled(value) if value == "not-a-bool");
 
     let db = TestDatabase::new().await;
     seed(
@@ -181,7 +182,7 @@ async fn invalid_stored_settings_fail_the_load() {
     )
     .await
     .expect_err("invalid mode");
-    assert!(matches!(error, Error::InvalidStoredMode(value) if value == "greylist"));
+    assert_matches!(error, Error::InvalidStoredMode(value) if value == "greylist");
 }
 
 #[tokio::test]
@@ -197,13 +198,13 @@ async fn invalid_default_rooms_fail_before_any_write() {
     )
     .await
     .expect_err("invalid default room");
-    assert!(matches!(
+    assert_matches!(
         error,
         Error::InvalidDefaultRooms {
             invalid: 1,
             total: 2
-        }
-    ));
+        },
+    );
     assert_eq!(settings(db.pool()).await, stored(&[]));
     assert_eq!(rooms(db.pool()).await, pairs(&[]));
 }
@@ -224,14 +225,14 @@ async fn mutations_persist_and_follow_the_expected_mode() {
     assert!(acl.add_room(Mode::Whitelist, " 1099 ").await.expect("add"));
     assert!(!acl.add_room(Mode::Whitelist, "1099").await.expect("re-add"));
     assert!(acl.is_room_allowed("1099"));
-    assert!(matches!(
+    assert_matches!(
         acl.add_room(Mode::Blacklist, "1100").await,
         Err(Error::ModeChanged)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         acl.add_room(Mode::Whitelist, "room-a").await,
         Err(Error::InvalidRoom)
-    ));
+    );
     assert_eq!(
         settings(db.pool()).await,
         stored(&[("enabled", "true"), ("mode", "whitelist")])
@@ -329,23 +330,20 @@ async fn an_unreachable_database_fails_repeated_changes_but_not_rejections() {
     let before = acl.status();
     pool.close();
 
-    assert!(matches!(acl.set_enabled(true).await, Err(Error::Db { .. })));
-    assert!(matches!(
-        acl.set_mode(Mode::Whitelist).await,
-        Err(Error::Db { .. })
-    ));
-    assert!(matches!(
+    assert_matches!(acl.set_enabled(true).await, Err(Error::Db { .. }));
+    assert_matches!(acl.set_mode(Mode::Whitelist).await, Err(Error::Db { .. }));
+    assert_matches!(
         acl.add_room(Mode::Whitelist, "1099").await,
         Err(Error::Db { .. })
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         acl.add_room(Mode::Blacklist, "1099").await,
         Err(Error::ModeChanged)
-    ));
-    assert!(matches!(
+    );
+    assert_matches!(
         acl.add_room(Mode::Whitelist, "room-a").await,
         Err(Error::InvalidRoom)
-    ));
+    );
     assert_eq!(acl.status(), before);
 }
 

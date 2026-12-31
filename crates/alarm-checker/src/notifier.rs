@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use hololive_alarm_core::identity::dedupe_key;
 use hololive_alarm_core::keys::{self, Category};
 use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::{Delivery, Notification, Publication, PublishOutcome, Publisher};
@@ -10,7 +11,7 @@ use time::OffsetDateTime;
 
 use super::dedup::{Dedup, Outstanding};
 use super::policy::Policy;
-use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming};
+use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming, ledger_error};
 
 #[cfg(test)]
 mod tests;
@@ -72,16 +73,11 @@ impl<K: Kv + Hashes> Drop for ReleaseAbandoned<K> {
             );
             return;
         };
-        let dedup = self.dedup.clone();
-        runtime.spawn(async move {
-            let keys: Vec<_> = keys.into_iter().collect();
-            dedup
-                .release(
-                    &keys,
-                    "failed to release claims abandoned by a cancelled dispatch",
-                )
-                .await;
-        });
+        self.dedup.release_detached(
+            &runtime,
+            keys.into_iter().collect(),
+            "failed to release claims abandoned by a cancelled dispatch",
+        );
     }
 }
 
@@ -197,6 +193,11 @@ fn pair_keys(resolved: &Resolved, policy: &Policy) -> (String, String) {
     (notify, logical)
 }
 
+fn delivery_key(notification: &Notification) -> String {
+    let event = Event::Broadcast(Box::new(notification.broadcast.clone()));
+    dedupe_key(&notification.room_id, &event.key())
+}
+
 async fn claim<K: Kv + Hashes>(
     dedup: &Dedup<K>,
     resolved: &Resolved,
@@ -204,11 +205,15 @@ async fn claim<K: Kv + Hashes>(
     outstanding: &Outstanding,
 ) -> Result<Option<Vec<String>>, Error> {
     let (notify, logical) = pair_keys(resolved, policy);
-    if !dedup.claim_pair(&notify, &logical, outstanding).await? {
+    let owner = delivery_key(&resolved.notification);
+    if !dedup
+        .claim_pair(&notify, &logical, &owner, outstanding)
+        .await?
+    {
         return Ok(None);
     }
     let mut pair = vec![notify, logical];
-    match schedule_claim(dedup, resolved, outstanding).await {
+    match schedule_claim(dedup, resolved, &owner, outstanding).await {
         Ok(Some(schedule)) => {
             pair.extend(schedule);
             Ok(Some(pair))
@@ -226,32 +231,32 @@ async fn claim<K: Kv + Hashes>(
     }
 }
 
-async fn schedule_claim<K: Kv + Hashes>(
-    dedup: &Dedup<K>,
-    resolved: &Resolved,
-    outstanding: &Outstanding,
-) -> Result<Option<Vec<String>>, Error> {
+fn schedule_change(resolved: &Resolved) -> Option<(keys::Event<'_>, &str)> {
     let broadcast = &resolved.notification.broadcast;
-    let Some(stream) = broadcast
+    let stream = broadcast
         .stream
         .as_ref()
-        .filter(|_| !broadcast.schedule_change_message.trim().is_empty())
-    else {
-        return Ok(Some(Vec::new()));
-    };
+        .filter(|_| !broadcast.schedule_change_message.trim().is_empty())?;
     let event = keys::Event {
         room_id: &resolved.notification.room_id,
         channel_id: &resolved.channel_id,
         stream_id: &stream.id,
         title: &stream.title,
     };
+    Some((event, &broadcast.schedule_change_previous_start))
+}
+
+async fn schedule_claim<K: Kv + Hashes>(
+    dedup: &Dedup<K>,
+    resolved: &Resolved,
+    owner: &str,
+    outstanding: &Outstanding,
+) -> Result<Option<Vec<String>>, Error> {
+    let Some((event, previous)) = schedule_change(resolved) else {
+        return Ok(Some(Vec::new()));
+    };
     Ok(dedup
-        .claim_schedule_change(
-            event,
-            resolved.start,
-            &broadcast.schedule_change_previous_start,
-            outstanding,
-        )
+        .claim_schedule_change(event, resolved.start, previous, owner, outstanding)
         .await?)
 }
 
@@ -307,6 +312,66 @@ impl<K: Kv + Hashes> Notifier<K> {
         }
     }
 
+    pub async fn drain(&self) {
+        self.dedup.drain().await;
+    }
+
+    pub async fn reclaim(
+        &self,
+        notifications: &[Notification],
+        policy: &Policy,
+    ) -> Result<u64, Error> {
+        let now = self.clock.now();
+        let mut claims = Vec::new();
+        for notification in notifications {
+            let Some(resolved) = resolve(notification.clone(), now) else {
+                continue;
+            };
+            if validate(&resolved.notification).is_err() {
+                continue;
+            }
+            let owner = delivery_key(&resolved.notification);
+            let pair = <[String; 2]>::from(pair_keys(&resolved, policy));
+            let transition = match schedule_change(&resolved) {
+                Some((event, previous)) => {
+                    self.dedup
+                        .schedule_change_keys(event, resolved.start, previous)
+                        .await?
+                }
+                None => None,
+            };
+            claims.extend(
+                pair.into_iter()
+                    .chain(transition.into_iter().flatten())
+                    .map(|key| (key, owner.clone())),
+            );
+        }
+        let held = self.dedup.held(claims).await?;
+        if held.is_empty() {
+            return Ok(0);
+        }
+        let owners: Vec<String> = held
+            .iter()
+            .map(|(_, owner)| owner.clone())
+            .collect::<HashSet<String>>()
+            .into_iter()
+            .collect();
+        let delivered = self
+            .publisher
+            .delivered(&owners)
+            .await
+            .map_err(ledger_error("read deliveries of held alarm claims"))?;
+        let orphaned: Vec<String> = held
+            .into_iter()
+            .filter(|(_, owner)| !delivered.contains(owner))
+            .map(|(key, _)| key)
+            .collect();
+        if orphaned.is_empty() {
+            return Ok(0);
+        }
+        Ok(self.dedup.discard(&orphaned).await?)
+    }
+
     pub async fn send(
         &self,
         notifications: Vec<Notification>,
@@ -357,12 +422,12 @@ impl<K: Kv + Hashes> Notifier<K> {
         let dedup = &self.dedup;
         let prepared = concurrently(PREPARE_CONCURRENCY, notifications, |notification| {
             let route = (notification.room_id.clone(), stream_label(&notification));
-            let task = prepare(
+            let task = dedup.tracked(prepare(
                 dedup.clone(),
                 Arc::clone(&policy),
                 resolve(notification, now),
                 outstanding.clone(),
-            );
+            ));
             async move { (route, task.await) }
         })
         .await;

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
@@ -100,10 +101,7 @@ async fn staging_rejects_a_foreign_channel_and_skips_non_upcoming_streams() {
         .stage_candidates("UCother", now, &[notification("v1")])
         .await
         .expect_err("channel mismatch");
-    assert!(
-        matches!(error, Error::Invalid(Invalid::ChannelMismatch)),
-        "{error}"
-    );
+    assert_matches!(error, Error::Invalid(Invalid::ChannelMismatch), "{error}");
     let mut started = notification("v2");
     if let Some(stream) = started.broadcast.stream.as_mut() {
         stream.status = "live".to_owned();
@@ -247,10 +245,7 @@ async fn finished_candidates_are_terminal_and_cleaned_up_after_retention() {
         .store
         .finish_candidates(CandidateOutcome::Pending, std::slice::from_ref(&key), now)
         .await;
-    assert!(matches!(
-        pending,
-        Err(Error::Invalid(Invalid::PendingOutcome))
-    ));
+    assert_matches!(pending, Err(Error::Invalid(Invalid::PendingOutcome)));
     fixture
         .store
         .finish_candidates(

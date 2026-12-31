@@ -119,12 +119,6 @@ impl Photos {
         }
     }
 
-    #[cfg(test)]
-    pub(super) const fn with_budget(mut self, budget: Duration) -> Self {
-        self.budget = budget;
-        self
-    }
-
     pub fn avatar() -> Result<Self, netguard::Error> {
         netguard::Client::new(avatar_options()).map(Self::new)
     }
@@ -351,3 +345,6 @@ fn photo_host(url: &str) -> String {
         .and_then(|u| u.host_str().map(imagehost::normalize_host))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

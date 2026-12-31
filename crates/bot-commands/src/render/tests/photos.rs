@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -203,7 +204,7 @@ async fn a_photo_that_fails_to_decode_is_requested_again() {
         let url = server.url(AVATAR);
         let (a, b) = tokio::join!(loader.fetch_one(&url), loader.fetch_one(&url));
         let error = a.expect_err("bad photo");
-        assert!(matches!(*error, FetchError::Decode(_)));
+        assert_matches!(*error, FetchError::Decode(_));
         assert!(Arc::ptr_eq(&error, &b.expect_err("same failure")));
     }
     assert_eq!(server.traffic.requests(), 2);
@@ -216,10 +217,10 @@ async fn wrong_content_type_is_rejected_after_one_request() {
     let photo = loader(&server.photos())
         .fetch_one(&server.url(AVATAR))
         .await;
-    assert!(matches!(
+    assert_matches!(
         *photo.expect_err("content type"),
         FetchError::ContentType(_)
-    ));
+    );
     assert_eq!(server.traffic.requests(), 1);
 }
 
@@ -230,16 +231,13 @@ async fn oversized_bodies_and_failed_statuses_are_rejected() {
     let photo = loader(&server.photos())
         .fetch_one(&server.url(AVATAR))
         .await;
-    assert!(matches!(*photo.expect_err("size"), FetchError::TooLarge));
+    assert_matches!(*photo.expect_err("size"), FetchError::TooLarge);
 
     let missing = PhotoServer::start(always(Reply::Status(404))).await;
     let photo = loader(&missing.photos())
         .fetch_one(&missing.url(AVATAR))
         .await;
-    assert!(matches!(
-        *photo.expect_err("status"),
-        FetchError::Status(404)
-    ));
+    assert_matches!(*photo.expect_err("status"), FetchError::Status(404));
 }
 
 #[tokio::test]
@@ -254,10 +252,7 @@ async fn a_third_redirect_is_not_followed() {
     let photo = loader(&server.photos())
         .fetch_one(&server.url(AVATAR))
         .await;
-    assert!(matches!(
-        *photo.expect_err("redirect"),
-        FetchError::Request(_)
-    ));
+    assert_matches!(*photo.expect_err("redirect"), FetchError::Request(_));
     assert_eq!(
         server.traffic.paths(),
         ["/avatar=s1024-c-k-c0x00ffffff-no-rj", "/one", "/two"]
@@ -277,10 +272,7 @@ async fn the_production_client_blocks_unsafe_urls_before_any_request() {
         "https://example.com/avatar=s88-c",
     ] {
         let photo = loader(&photos).fetch_one(url).await;
-        assert!(
-            matches!(*photo.expect_err(url), FetchError::Url(_)),
-            "{url}"
-        );
+        assert_matches!(*photo.expect_err(url), FetchError::Url(_), "{url}");
     }
 }
 

@@ -99,11 +99,6 @@ impl PgBroadcastHistoryStore {
         }
     }
 
-    #[cfg(test)]
-    pub(super) const fn with_budget(pool: Pool, query_budget: Duration) -> Self {
-        Self { pool, query_budget }
-    }
-
     pub async fn list_ended_broadcasts(
         &self,
         query: &BroadcastHistoryQuery,
@@ -396,3 +391,6 @@ fn col<'a, T: postgres::FromSql<'a>>(
     row.try_get(index)
         .map_err(|source| BroadcastHistoryStoreError::Decode(postgres::Error::Db(source)))
 }
+
+#[cfg(test)]
+mod tests;

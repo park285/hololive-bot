@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_alarm_core::payload::XSpace;
@@ -104,10 +105,7 @@ async fn sealed_session_hides_cookies_and_detects_tampering() {
         .execute(&REPLACE_ACTIVE, &[&sealed])
         .await
         .expect("tamper");
-    assert!(matches!(
-        store.snapshot().await,
-        Err(Error::Seal(SealError::Decrypt))
-    ));
+    assert_matches!(store.snapshot().await, Err(Error::Seal(SealError::Decrypt)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -160,8 +158,8 @@ async fn a_start_written_by_go_is_reused() {
         channel_id: format!("UC{}", "b".repeat(22)),
         ..fresh
     };
-    assert!(matches!(
+    assert_matches!(
         starts.remember(&moved).await,
         Err(StartError::IdentityChanged)
-    ));
+    );
 }

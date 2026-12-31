@@ -109,7 +109,7 @@ fn split_host_port(addr: &str) -> Result<(&str, u16), &'static str> {
 
 fn normalize_host(host: &str) -> String {
     let trimmed = host.trim().to_ascii_lowercase();
-    trimmed.strip_suffix('.').unwrap_or(&trimmed).to_owned()
+    trimmed.trim_suffix('.').to_owned()
 }
 
 fn check_overlap(left: &Endpoint<'_>, right: &Endpoint<'_>) -> Result<(), Failure> {

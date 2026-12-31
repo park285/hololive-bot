@@ -54,6 +54,8 @@ pub enum ConfigError {
     Open(#[source] io::Error),
     #[error("read schedule poster config failed or too large")]
     Read,
+    #[error("read schedule poster config")]
+    ReadFailed(#[source] io::Error),
     #[error("invalid schedule poster config JSON")]
     InvalidJson(#[source] serde_json::Error),
     #[error("{0}")]
@@ -157,7 +159,7 @@ pub fn load_config(path: &str) -> Result<Config, ConfigError> {
     let mut raw = Vec::new();
     file.take(MAX_CONFIG_BYTES + 1)
         .read_to_end(&mut raw)
-        .map_err(|_| ConfigError::Read)?;
+        .map_err(ConfigError::ReadFailed)?;
     if raw.len() as u64 > MAX_CONFIG_BYTES {
         return Err(ConfigError::Read);
     }

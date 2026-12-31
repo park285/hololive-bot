@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -55,11 +56,11 @@ async fn a_slow_or_failing_holodex_is_reported_as_an_error() {
     let source = Arc::new(FakeHolodex::default());
     source.delay(HOLODEX_BUDGET + Duration::from_secs(1));
     let slow = fetch(&source, &owned(&["UCchannel"]), HOLODEX_BUDGET).await;
-    assert!(matches!(slow, Err(Error::HolodexBudget)), "{slow:?}");
+    assert_matches!(slow, Err(Error::HolodexBudget), "{slow:?}");
     source.delay(Duration::ZERO);
     source.fail(true);
     let failed = fetch(&source, &owned(&["UCchannel"]), HOLODEX_BUDGET).await;
-    assert!(matches!(failed, Err(Error::Holodex(_))), "{failed:?}");
+    assert_matches!(failed, Err(Error::Holodex(_)), "{failed:?}");
 }
 
 #[test]
@@ -170,19 +171,17 @@ async fn every_channel_and_recovery_failure_is_reported_beside_the_catchup() {
         checked.notifications,
         [notification("room-a", &started(), 5, None)]
     );
-    assert!(
-        matches!(
-            &checked.error,
-            Some(Error::Joined(errors)) if matches!(
-                errors.as_slice(),
-                [
-                    Error::Dedup(DedupError::Decode { .. }),
-                    Error::Dedup(DedupError::Decode { .. }),
-                    Error::Ledger { .. },
-                ]
-            )
+    assert_matches!(
+        &checked.error,
+        Some(Error::Joined(errors)) if matches!(
+            errors.as_slice(),
+            [
+                Error::Dedup(DedupError::Decode { .. }),
+                Error::Dedup(DedupError::Decode { .. }),
+                Error::Ledger { .. },
+            ]
         ),
         "{:?}",
-        checked.error
+        checked.error,
     );
 }

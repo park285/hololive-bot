@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::{HashMap, VecDeque};
 use std::future::{self, Future};
 use std::num::NonZeroU32;
@@ -88,7 +89,7 @@ async fn lifecycle_fails_fast_on_valkey_and_warns_through_iris_timeout() {
         .start(&token)
         .await
         .expect_err("valkey fail must be fatal");
-    assert!(matches!(err, LifecycleError::ValkeyNotReady(_)));
+    assert_matches!(err, LifecycleError::ValkeyNotReady(_));
 
     let tolerant = BotLifecycle::with_config(
         StubValkey(true),

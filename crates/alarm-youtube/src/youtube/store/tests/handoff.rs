@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -178,7 +179,7 @@ async fn reissuing_a_handoff_returns_the_rows_to_pending_under_the_next_generati
         .settle_handoff(&exhausted, HandoffFailure::Reissue, REASON)
         .await
         .expect_err("exhausted");
-    assert!(matches!(refused.error, StoreError::GenerationExhausted));
+    assert_matches!(refused.error, StoreError::GenerationExhausted);
 
     let applied = fx
         .store
@@ -378,8 +379,9 @@ async fn a_member_changed_after_the_claim_closes_the_check_without_a_transition(
         .expect_err("closed");
 
     assert_eq!(closed.result.outcome, ApplyOutcome::Conflict);
-    assert!(
-        matches!(closed.error, StoreError::HandoffClosed(_)),
+    assert_matches!(
+        closed.error,
+        StoreError::HandoffClosed(_),
         "{}",
         closed.error
     );

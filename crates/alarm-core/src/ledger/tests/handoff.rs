@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use super::support::{Fixture, LEASE, broadcast, delivery, simple};
@@ -84,19 +85,19 @@ async fn a_claimed_check_completes_once_and_stale_tokens_miss() {
         0
     );
     let current = due(&fixture).await;
-    assert!(matches!(
+    assert_matches!(
         fixture.store.complete_handoff(&stale).await,
         Err(Error::Fence(_))
-    ));
+    );
     fixture
         .store
         .complete_handoff(&current)
         .await
         .expect("complete");
-    assert!(matches!(
+    assert_matches!(
         fixture.store.complete_handoff(&current).await,
         Err(Error::Fence(_))
-    ));
+    );
     let checked = fixture
         .rows(
             "SELECT handoff_checked_at IS NOT NULL, handoff_next_check_at IS NULL FROM alarm_dispatch_send_units",
@@ -125,7 +126,7 @@ async fn a_member_that_left_sent_closes_the_check_without_transition() {
         .complete_handoff(&claim)
         .await
         .expect_err("closed check");
-    assert!(matches!(error, Error::CheckClosed(_)), "{error}");
+    assert_matches!(error, Error::CheckClosed(_), "{error}");
     assert_eq!(
         fixture.status(leased.delivery.claim.id).await,
         Status::Quarantined.into_str()
@@ -193,7 +194,7 @@ async fn reissue_after_handoff_stops_at_generation_two() {
         .reissue_after_handoff(&claim, Duration::from_millis(1), &closed())
         .await
         .expect_err("third reissue");
-    assert!(matches!(error, Error::GenerationExhausted), "{error}");
+    assert_matches!(error, Error::GenerationExhausted, "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

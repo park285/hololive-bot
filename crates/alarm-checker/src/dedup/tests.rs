@@ -10,6 +10,7 @@ use crate::testing::{TestKv, at};
 const GO_UPCOMING_MARKER: &str = r#"{"notified_at":"2026-04-14T03:00:07Z"}"#;
 const GO_LOGICAL_MARKER: &str = r#"{"stream_id":"vid-1","start_scheduled":"2026-04-14T03:05:00Z","notified_at":"2026-04-14T03:00:07Z"}"#;
 const ROOM: &str = "room-1";
+const OWNER: &str = "delivery-1";
 
 fn now() -> OffsetDateTime {
     at("2026-04-14T03:00:07.123456789Z")
@@ -64,14 +65,42 @@ async fn racing_checkers_claim_a_pair_once() {
     let logical = subject().event(ROOM).claim(Some(start()), Category::Target);
     let outstanding = [Outstanding::default(), Outstanding::default()];
     let (left, right) = tokio::join!(
-        first.claim_pair(&notify, &logical, &outstanding[0]),
-        second.claim_pair(&notify, &logical, &outstanding[1])
+        first.claim_pair(&notify, &logical, OWNER, &outstanding[0]),
+        second.claim_pair(&notify, &logical, OWNER, &outstanding[1])
     );
     let mut outcomes = [left.expect("left claim"), right.expect("right claim")];
     outcomes.sort_unstable();
     assert_eq!(outcomes, [false, true]);
-    assert_eq!(kv.value(&notify).as_deref(), Some("1"));
-    assert_eq!(kv.value(&logical).as_deref(), Some("1"));
+    assert_eq!(kv.value(&notify).as_deref(), Some(OWNER));
+    assert_eq!(kv.value(&logical).as_deref(), Some(OWNER));
+}
+
+#[tokio::test]
+async fn held_names_only_the_claims_recorded_for_the_given_delivery() {
+    let (kv, dedup) = dedup();
+    let claim = |video: &str| keys::claim(ROOM, video, Some(start()), Category::Target);
+    let [orphan, published, legacy, absent] = ["vid-1", "vid-2", "vid-3", "vid-4"].map(claim);
+    for (key, value) in [(&orphan, OWNER), (&published, "delivery-9"), (&legacy, "1")] {
+        kv.set(key, value, super::NOTIFICATION_TTL)
+            .await
+            .expect("seed");
+    }
+    let claims = vec![
+        (orphan.clone(), OWNER.to_owned()),
+        (published.clone(), "delivery-2".to_owned()),
+        (legacy.clone(), "delivery-3".to_owned()),
+        (absent, "delivery-4".to_owned()),
+    ];
+    let held = dedup.held(claims).await.expect("held");
+    assert_eq!(held, [(orphan.clone(), OWNER.to_owned())]);
+    dedup
+        .discard(std::slice::from_ref(&orphan))
+        .await
+        .expect("discard");
+    assert_eq!(kv.value(&orphan), None);
+    assert_eq!(kv.value(&published).as_deref(), Some("delivery-9"));
+    assert_eq!(kv.value(&legacy).as_deref(), Some("1"));
+    assert_eq!(dedup.held(Vec::new()).await.expect("nothing"), Vec::new());
 }
 
 #[tokio::test]
@@ -84,7 +113,7 @@ async fn logical_skip_releases_notify_claim() {
         .expect("seed");
     assert!(
         !dedup
-            .claim_pair(&notify, &logical, &Outstanding::default())
+            .claim_pair(&notify, &logical, OWNER, &Outstanding::default())
             .await
             .expect("claim")
     );
@@ -94,7 +123,7 @@ async fn logical_skip_releases_notify_claim() {
         .await;
     assert!(
         dedup
-            .claim_pair(&notify, &logical, &Outstanding::default())
+            .claim_pair(&notify, &logical, OWNER, &Outstanding::default())
             .await
             .expect("reclaim")
     );
@@ -106,7 +135,7 @@ async fn claim_errors_surface() {
     kv.fail(true);
     assert!(
         dedup
-            .claim_pair("a", "b", &Outstanding::default())
+            .claim_pair("a", "b", OWNER, &Outstanding::default())
             .await
             .is_err()
     );
@@ -193,15 +222,15 @@ async fn corrupt_logical_index_is_an_error() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn schedule_transition_is_claimed_once() {
-    let (_, dedup) = dedup();
+    let (kv, dedup) = dedup();
     let later = start() + Duration::minutes(30);
     let event = subject().event(ROOM);
     let previous = format_scheduled(start());
     let first = Dedup::clone(&dedup);
     let outstanding = [Outstanding::default(), Outstanding::default()];
     let (left, right) = tokio::join!(
-        first.claim_schedule_change(event, later, &previous, &outstanding[0]),
-        dedup.claim_schedule_change(event, later, &previous, &outstanding[1])
+        first.claim_schedule_change(event, later, &previous, OWNER, &outstanding[0]),
+        dedup.claim_schedule_change(event, later, &previous, OWNER, &outstanding[1])
     );
     let claimed: Vec<Vec<String>> = <[_; 2]>::from((left, right))
         .into_iter()
@@ -209,15 +238,16 @@ async fn schedule_transition_is_claimed_once() {
         .collect();
     let moved = at("2026-04-14T03:35:00Z");
     let old = at("2026-04-14T03:05:00Z");
-    assert_eq!(
-        claimed,
-        vec![vec![
-            event.room_transition(old, moved),
-            event.schedule_transition(old, moved)
-        ]]
-    );
+    let transition = vec![
+        event.room_transition(old, moved),
+        event.schedule_transition(old, moved),
+    ];
+    for key in &transition {
+        assert_eq!(kv.value(key).as_deref(), Some(OWNER), "{key}");
+    }
+    assert_eq!(claimed, vec![transition]);
     let unchanged = dedup
-        .claim_schedule_change(event, start(), &previous, &Outstanding::default())
+        .claim_schedule_change(event, start(), &previous, OWNER, &Outstanding::default())
         .await
         .expect("unchanged");
     assert_eq!(unchanged, None);
@@ -227,7 +257,13 @@ async fn schedule_transition_is_claimed_once() {
 async fn schedule_transition_without_history_is_skipped() {
     let (_, dedup) = dedup();
     let outcome = dedup
-        .claim_schedule_change(subject().event(ROOM), start(), "", &Outstanding::default())
+        .claim_schedule_change(
+            subject().event(ROOM),
+            start(),
+            "",
+            OWNER,
+            &Outstanding::default(),
+        )
         .await
         .expect("claim");
     assert_eq!(outcome, None);

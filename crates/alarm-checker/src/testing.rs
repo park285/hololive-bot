@@ -63,6 +63,9 @@ pub struct TestKv {
     failing: AtomicBool,
     stalled: AtomicBool,
     delayed_claim: Mutex<Option<DelayedClaim>>,
+    delete_delay: Mutex<Duration>,
+    acquired: Mutex<Vec<String>>,
+    ttls: Mutex<HashMap<String, Duration>>,
 }
 
 struct DelayedClaim {
@@ -120,6 +123,31 @@ impl TestKv {
         delayed.take().map(|claim| claim.reply)
     }
 
+    pub fn delay_delete(&self, delay: Duration) {
+        *guard(&self.delete_delay) = delay;
+    }
+
+    pub fn acquired(&self) -> Vec<String> {
+        guard(&self.acquired).clone()
+    }
+
+    pub async fn elapse(&self, elapsed: Duration) {
+        let expired: Vec<String> = {
+            let mut ttls = guard(&self.ttls);
+            let expired = ttls
+                .iter()
+                .filter(|(_, ttl)| **ttl <= elapsed)
+                .map(|(key, _)| key.clone())
+                .collect::<Vec<_>>();
+            ttls.retain(|_, ttl| *ttl > elapsed);
+            for ttl in ttls.values_mut() {
+                *ttl -= elapsed;
+            }
+            expired
+        };
+        self.kv.delete(&expired).await.expect("expire test keys");
+    }
+
     pub fn hash(&self, key: &str) -> Hash {
         self.lock().get(key).cloned().unwrap_or_default()
     }
@@ -149,8 +177,13 @@ impl Kv for TestKv {
     ) -> impl Future<Output = Result<bool, KvError>> + Send {
         let delayed = self.delayed_reply();
         let written = self.kv.set_nx(key, value, ttl);
+        let key = key.to_owned();
         async move {
             let acquired = written.await;
+            if matches!(acquired, Ok(true)) {
+                guard(&self.ttls).insert(key.clone(), ttl);
+                guard(&self.acquired).push(key);
+            }
             if let Some(reply) = delayed {
                 reply.notified().await;
             }
@@ -164,6 +197,7 @@ impl Kv for TestKv {
         value: &str,
         ttl: Duration,
     ) -> impl Future<Output = Result<(), KvError>> + Send {
+        guard(&self.ttls).insert(key.to_owned(), ttl);
         self.kv.set(key, value, ttl)
     }
 
@@ -175,13 +209,19 @@ impl Kv for TestKv {
     }
 
     fn delete(&self, keys: &[String]) -> impl Future<Output = Result<u64, KvError>> + Send {
-        if self.check().is_ok() {
-            let mut hashes = self.lock();
-            for key in keys {
-                hashes.remove(key);
+        let delay = *guard(&self.delete_delay);
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
             }
+            if self.check().is_ok() {
+                let mut hashes = self.lock();
+                for key in keys {
+                    hashes.remove(key);
+                }
+            }
+            self.kv.delete(keys).await
         }
-        self.kv.delete(keys)
     }
 
     fn pop_wait(

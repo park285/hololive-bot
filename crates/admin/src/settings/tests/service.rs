@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -107,7 +108,7 @@ fn non_positive_advance_is_rejected_before_any_directory_is_created() {
         let error = service
             .update(&settings(advance, &[3]))
             .expect_err("rejected");
-        assert!(matches!(error, Error::NonPositiveAdvance));
+        assert_matches!(error, Error::NonPositiveAdvance);
         assert_eq!(
             error.to_string(),
             "alarmAdvanceMinutes must be greater than 0"
@@ -192,7 +193,7 @@ fn failed_update_on_a_read_only_directory_keeps_file_and_published_settings() {
     let failed = service.update(&settings(11, &[11, 3, 1]));
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).expect("restore");
 
-    assert!(matches!(failed, Err(Error::CreateTemp(_))), "{failed:?}");
+    assert_matches!(failed, Err(Error::CreateTemp(_)), "{failed:?}");
     assert_eq!(service.get(), previous);
     assert_eq!(fs::read(&path).expect("after"), before);
     assert_eq!(open(&path, &settings(5, &[])).get(), previous);
@@ -208,8 +209,8 @@ fn unsupported_or_unreadable_stored_files_fail_construction() {
     fs::write(&blocked, "x").expect("file");
     let not_a_directory = Service::with_defaults(blocked.join("settings.json"), &settings(5, &[]));
 
-    assert!(matches!(unsupported, Err(Error::Read(_))));
-    assert!(matches!(not_a_directory, Err(Error::Read(_))));
+    assert_matches!(unsupported, Err(Error::Read(_)));
+    assert_matches!(not_a_directory, Err(Error::Read(_)));
 }
 
 #[test]

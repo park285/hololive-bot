@@ -1,5 +1,6 @@
 use hololive_db::postgres::{Lease, Pool, Querier, Statement};
 use hololive_dbtest::TestDatabase;
+use std::assert_matches;
 
 use super::super::{
     DeliveryId, Detail, Error, FailureCount, Filter, PAGE_SIZE, Replay, Repository, RequeueRequest,
@@ -158,16 +159,16 @@ async fn group_replay_requeues_every_member_once_and_audits_it() {
     let full = replay(&detail, &ids[0]).expect("replay");
     let mut partial = full.clone();
     partial.targets.truncate(1);
-    assert!(matches!(
+    assert_matches!(
         fx.repo.requeue(id(&ids[0]), &partial).await,
         Err(Error::Conflict)
-    ));
+    );
     let done = fx.repo.requeue(id(&ids[0]), &full).await.expect("requeue");
     assert_eq!(done.ids, ids);
-    assert!(matches!(
+    assert_matches!(
         fx.repo.requeue(id(&ids[0]), &full).await,
         Err(Error::Conflict)
-    ));
+    );
     assert_eq!(statuses(&fx.admin).await, ["retry", "retry"]);
     for delivery in &ids {
         let actions = fx.repo.actions(id(delivery), None).await.expect("actions");
@@ -197,10 +198,10 @@ async fn audit_failure_rolls_back_every_mutation() {
     )
     .await;
     let full = replay(&detail, &ids[0]).expect("replay");
-    assert!(matches!(
+    assert_matches!(
         fx.repo.requeue(id(&ids[0]), &full).await,
         Err(Error::Db { .. })
-    ));
+    );
     for action in ["cancel", "quarantine"] {
         let settle = SettleRequest {
             operator_id: "operator-1".to_owned(),
@@ -231,10 +232,7 @@ async fn concurrent_replays_have_one_winner() {
         1,
         "{left:?} {right:?}"
     );
-    assert!(matches!(
-        left.err().or_else(|| right.err()),
-        Some(Error::Conflict)
-    ));
+    assert_matches!(left.err().or_else(|| right.err()), Some(Error::Conflict));
     let lease = fx.admin.acquire().await.expect("lease");
     assert_eq!(lease.query(&AUDITS, &[]).await.expect("audits").len(), 2);
 }
@@ -297,18 +295,15 @@ async fn stale_revision_conflicts_and_sent_sibling_blocks_replay() {
     let detail = fx.repo.detail(id(&ids[0])).await.expect("detail");
     exec(&fx.admin, "UPDATE alarm_dispatch_deliveries SET updated_at = updated_at + interval '1 microsecond' WHERE id = (SELECT min(id) FROM alarm_dispatch_deliveries)").await;
     let full = replay(&detail, &ids[0]).expect("replay");
-    assert!(matches!(
+    assert_matches!(
         fx.repo.requeue(id(&ids[0]), &full).await,
         Err(Error::Conflict)
-    ));
+    );
     exec(&fx.admin, "UPDATE alarm_dispatch_deliveries SET status = 'sent', sent_at = now() WHERE id = (SELECT max(id) FROM alarm_dispatch_deliveries)").await;
     let after = fx.repo.detail(id(&ids[0])).await.expect("after");
     assert_eq!(after.replay_blocked, "group_not_terminal_failure");
     assert_eq!(after.replay_targets.len(), 0);
-    assert!(matches!(
-        fx.repo.detail(id("999999")).await,
-        Err(Error::NotFound)
-    ));
+    assert_matches!(fx.repo.detail(id("999999")).await, Err(Error::NotFound));
 }
 
 #[tokio::test]
@@ -412,12 +407,12 @@ async fn settlement_cancels_or_quarantines_the_group() {
     assert_eq!(statuses(&fx.admin).await, ["quarantined", "quarantined"]);
     let after = fx.repo.detail(id(&ids[0])).await.expect("after");
     assert!(after.delivery.quarantined_at.is_some());
-    assert!(matches!(
+    assert_matches!(
         fx.repo
             .settle(id(&ids[0]), &settle("quarantine", &after))
             .await,
-        Err(Error::Conflict)
-    ));
+        Err(Error::Conflict),
+    );
     fx.repo
         .settle(id(&ids[0]), &settle("cancel", &after))
         .await

@@ -1,5 +1,6 @@
 use hololive_db::migration::{File, sha256_hex};
 use hololive_dbtest::TestDatabase;
+use std::assert_matches;
 
 use super::support::{all_files, exec, migrate, table_exists, truth};
 use crate::migration_runner::{Error, Mode, Outcome, Refusal};
@@ -65,7 +66,7 @@ async fn pending_suffix_verifies_each_head_and_preserves_the_original_receipt() 
     ));
     for mode in [Mode::Check, Mode::Initialize] {
         let error = migrate(&db, &files, mode).await.expect_err("pending");
-        assert!(matches!(error, Error::Pending(name) if name == files[original].name));
+        assert_matches!(error, Error::Pending(name) if name == files[original].name);
     }
     let error = migrate(&db, &files, Mode::Migrate)
         .await
@@ -97,8 +98,8 @@ async fn pending_suffix_verifies_each_head_and_preserves_the_original_receipt() 
         ),
     )
     .await;
-    assert!(matches!(
+    assert_matches!(
         migrate(&db, &files, Mode::Migrate).await,
-        Err(Error::Refused(Refusal::UnrecognizedHead))
-    ));
+        Err(Error::Refused(Refusal::UnrecognizedHead)),
+    );
 }

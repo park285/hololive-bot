@@ -1,4 +1,5 @@
 use iris_client::Client;
+use std::assert_matches;
 
 use super::{Outcome, Prepared, Route, SendError, Sender};
 use crate::iris::testiris::{ACCEPTED, Script, serve, unreachable};
@@ -133,10 +134,10 @@ async fn official_rooms_never_reach_iris() {
         .send("kakao:group-1", &prepared, "hololive-alarm:abc")
         .await
         .expect_err("no kakao sender configured");
-    assert!(matches!(
+    assert_matches!(
         error,
         SendError::Kakao(crate::kakaosender::SendError::Unconfigured)
-    ));
+    );
     assert_eq!(error.outcome(), Outcome::Failed);
     assert!(!error.reissuable());
 }

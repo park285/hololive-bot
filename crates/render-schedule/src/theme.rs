@@ -134,16 +134,6 @@ impl Backgrounds {
         )))
     }
 
-    #[cfg(test)]
-    pub fn stats(&self) -> (usize, usize) {
-        self.0.with_read(|cache| (cache.len(), cache.bytes()))
-    }
-
-    #[cfg(test)]
-    pub fn entry_bytes(&self, key: Theme) -> Option<usize> {
-        self.0.peek_with(&key, |backdrop| backdrop.bytes())
-    }
-
     pub fn paint(&self, key: Theme, c: &mut Canvas<'_>, v: &View<'_>) {
         let bg = Background { cache: self, key };
         match key {
@@ -176,3 +166,6 @@ impl Backgrounds {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

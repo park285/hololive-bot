@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{self, Future};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -198,7 +199,7 @@ async fn lifecycle_distinguishes_shutdown_cancel_from_valkey_failure() {
         .start(&token)
         .await
         .expect_err("valkey shutdown yields Cancelled");
-    assert!(matches!(cancelled, LifecycleError::Cancelled));
+    assert_matches!(cancelled, LifecycleError::Cancelled);
 
     let timeout_lifecycle = BotLifecycle::with_config(
         DelayCache {
@@ -218,5 +219,5 @@ async fn lifecycle_distinguishes_shutdown_cancel_from_valkey_failure() {
         .start(&CancellationToken::new())
         .await
         .expect_err("valkey timeout yields ValkeyNotReady");
-    assert!(matches!(timed_out, LifecycleError::ValkeyNotReady(ref m) if m == "timed out"));
+    assert_matches!(timed_out, LifecycleError::ValkeyNotReady(ref m) if m == "timed out");
 }

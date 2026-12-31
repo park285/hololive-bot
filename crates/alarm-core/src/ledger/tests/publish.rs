@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -299,13 +300,11 @@ async fn a_broadcast_without_a_stream_target_never_joins_a_send_unit() {
             ])
             .await
             .expect_err("a broadcast without a stream target is not canonical");
-        assert!(
-            matches!(
-                rejected.cause,
-                Error::Invalid(Invalid::Event { ordinal: 1 })
-            ),
+        assert_matches!(
+            rejected.cause,
+            Error::Invalid(Invalid::Event { ordinal: 1 }),
             "{:?}",
-            rejected.cause
+            rejected.cause,
         );
     }
 }

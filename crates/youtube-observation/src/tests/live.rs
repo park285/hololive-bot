@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -375,9 +376,10 @@ async fn live_session_write_reports_row_changed_after_read() {
         let error = write(&fixture, &locked, &next)
             .await
             .expect_err("conflicting write");
-        assert!(
-            matches!(&error, Error::LiveSessionConflict { video_id, .. } if video_id == CHANGED),
-            "{error}"
+        assert_matches!(
+            &error,
+            Error::LiveSessionConflict { video_id, .. } if video_id == CHANGED,
+            "{error}",
         );
     }
     let status: String = fixture

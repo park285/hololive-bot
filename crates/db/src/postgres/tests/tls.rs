@@ -1,3 +1,4 @@
+use std::assert_matches;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -30,7 +31,7 @@ async fn verify_full_encrypts_and_checks_the_server_name() {
     )
     .await
     .expect_err("certificate does not name 127.0.0.1");
-    assert!(matches!(mismatch, Error::Connect(_)));
+    assert_matches!(mismatch, Error::Connect(_));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -45,7 +46,7 @@ async fn verify_full_rejects_an_unknown_authority() {
     )
     .await
     .expect_err("untrusted certificate");
-    assert!(matches!(error, Error::Connect(_)));
+    assert_matches!(error, Error::Connect(_));
     assert!(!error.to_string().contains(&server.password));
 }
 
@@ -72,7 +73,7 @@ async fn verify_full_never_falls_back_to_plaintext() {
     )
     .await
     .expect_err("server without TLS");
-    assert!(matches!(error, Error::Connect(_)));
+    assert_matches!(error, Error::Connect(_));
     let (request, rest) = refuse.await.expect("listener");
     assert_eq!(request, [0, 0, 0, 8, 4, 210, 22, 47]);
     assert_eq!(rest, Vec::<u8>::new());

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -176,7 +177,7 @@ async fn a_failed_primary_is_an_error_and_is_not_cached() {
         .await
         .expect_err("failed");
 
-    assert!(matches!(&error, StreamsError::Failed { failures, .. } if failures.len() == 1));
+    assert_matches!(&error, StreamsError::Failed { failures, .. } if failures.len() == 1);
     assert_eq!(error.to_string(), "holodex live_streams primary failed");
     assert_eq!(
         hololive_shared::failure::render(&error),

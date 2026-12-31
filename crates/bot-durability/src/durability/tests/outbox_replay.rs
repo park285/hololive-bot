@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use super::fixture::{self, LEASE, ManualClock, OPERATOR, TOKEN, claim_one, entry, nonzero};
@@ -508,10 +509,10 @@ async fn reclaim_rolls_back_the_batch_when_the_horizon_passes_before_the_write()
         })
         .await
         .expect_err("the crossing row no longer qualifies for requeue");
-    assert!(matches!(
+    assert_matches!(
         rolled_back,
-        sqlitedb::WriteError::Aborted(TxError::Changed(Changed::ReplyReclaimSnapshot))
-    ));
+        sqlitedb::WriteError::Aborted(TxError::Changed(Changed::ReplyReclaimSnapshot)),
+    );
     let unchanged = fixture
         .int("SELECT count(*) FROM bot_reply_outbox WHERE status = 'submitting' AND claim_token = 'horizon-owner'", vec![])
         .await;

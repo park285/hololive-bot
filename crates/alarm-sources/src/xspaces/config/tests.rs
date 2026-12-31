@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 use std::path::Path;
 
@@ -45,20 +46,14 @@ fn config_files_reject_unknown_members_and_oversized_input() {
         r#"{{"targets":[{{"user_id":"123","channel_id":"{}","name":"x"}}]}}"#,
         channel('a')
     );
-    assert!(matches!(
-        load(dir.path(), &nested),
-        Err(ConfigError::Json(_))
-    ));
+    assert_matches!(load(dir.path(), &nested), Err(ConfigError::Json(_)));
     let top = format!(
         r#"{{"targets":[{{"user_id":"123","channel_id":"{}"}}],"extra":1}}"#,
         channel('a')
     );
-    assert!(matches!(load(dir.path(), &top), Err(ConfigError::Json(_))));
+    assert_matches!(load(dir.path(), &top), Err(ConfigError::Json(_)));
     let padded = format!("{}{}", " ".repeat(65_537), r#"{"targets":[]}"#);
-    assert!(matches!(
-        load(dir.path(), &padded),
-        Err(ConfigError::TooLarge)
-    ));
+    assert_matches!(load(dir.path(), &padded), Err(ConfigError::TooLarge));
 }
 
 fn valid() -> Target {
@@ -75,10 +70,10 @@ fn target_count_and_interval_are_bounded() {
         (vec![valid()], 3601),
         (std::iter::repeat_with(valid).take(101).collect(), 120),
     ] {
-        assert!(matches!(
+        assert_matches!(
             config(targets, poll_seconds).validate(),
             Err(ConfigError::Bounds)
-        ));
+        );
     }
 }
 
@@ -94,9 +89,6 @@ fn targets_must_be_valid_and_distinct() {
         vec![target("123", &format!("UC{}", "a".repeat(21)))],
         vec![target("123", &format!("UC{}.", "a".repeat(21)))],
     ] {
-        assert!(matches!(
-            config(targets, 120).validate(),
-            Err(ConfigError::Target)
-        ));
+        assert_matches!(config(targets, 120).validate(), Err(ConfigError::Target));
     }
 }

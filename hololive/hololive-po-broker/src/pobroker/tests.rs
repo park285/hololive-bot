@@ -17,7 +17,7 @@ use tokio::time::{Instant, timeout};
 
 use super::context::Ctx;
 use super::worker::Worker;
-use super::{Broker, ExitReason, OPERATION_LIMIT};
+use super::{Broker, ExitReason, OPERATION_LIMIT, WorkerDiagnostics};
 use crate::testkit::fake_node;
 
 fn broker(script: &str) -> Broker {
@@ -127,4 +127,10 @@ fn registered(broker: &Broker) -> Arc<Worker> {
 
 async fn retired(broker: &Broker) {
     broker.retire(ExitReason::Signal).await;
+}
+
+impl Broker {
+    pub(super) fn worker_diagnostics(&self) -> Option<WorkerDiagnostics> {
+        self.lock().diagnostics.clone()
+    }
 }

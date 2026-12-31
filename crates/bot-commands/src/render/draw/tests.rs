@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, mpsc};
@@ -135,7 +136,7 @@ async fn a_panicking_job_does_not_kill_the_render_thread() {
     let draw = Drawing::new(Arc::new(()), RenderExecutor::new(1));
     let demand = Demand::new(Priority::Notice);
     let result = draw.run("panicking", &demand, |()| panic!("draw")).await;
-    assert!(matches!(result, Err(Offloaded::Panicked(_))));
+    assert_matches!(result, Err(Offloaded::Panicked(_)));
     let next = draw.run("next", &demand, |()| 42);
     assert_eq!(timeout(WAIT, next).await.expect("scheduled"), Ok(42));
 }

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
@@ -145,11 +146,11 @@ fn key_files_must_be_absolute_regular_files() {
     let path = key_file(dir.path(), &"ab".repeat(32), 0o600);
     let link = dir.path().join("link");
     symlink(&path, &link).expect("symlink");
-    assert!(matches!(key::read(&link), Err(KeyError::NotRegular)));
-    assert!(matches!(
+    assert_matches!(key::read(&link), Err(KeyError::NotRegular));
+    assert_matches!(
         key::read(Path::new("relative/key")),
         Err(KeyError::Relative)
-    ));
+    );
 }
 
 #[test]
@@ -157,10 +158,10 @@ fn key_files_must_be_private_hex() {
     let dir = tempfile::tempdir().expect("tempdir");
     for (text, mode) in [("ab".repeat(32), 0o640), ("ab".repeat(33), 0o600)] {
         let path = key_file(dir.path(), &text, mode);
-        assert!(matches!(key::read(&path), Err(KeyError::NotPrivate)));
+        assert_matches!(key::read(&path), Err(KeyError::NotPrivate));
     }
     for text in ["zz".repeat(32), "ab".repeat(16)] {
         let path = key_file(dir.path(), &text, 0o600);
-        assert!(matches!(key::read(&path), Err(KeyError::Encoding)));
+        assert_matches!(key::read(&path), Err(KeyError::Encoding));
     }
 }

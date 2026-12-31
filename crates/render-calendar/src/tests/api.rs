@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::error::Error;
 use time::Month;
 
@@ -177,7 +178,8 @@ fn png_error_retains_the_encoder_source() {
         "write failed",
     )));
     let source = error.source().expect("encode error");
-    assert!(
-        matches!(source.downcast_ref::<png::EncodingError>(), Some(png::EncodingError::IoError(e)) if e.to_string()=="write failed")
+    assert_matches!(
+        source.downcast_ref::<png::EncodingError>(),
+        Some(png::EncodingError::IoError(e)) if e.to_string()=="write failed",
     );
 }

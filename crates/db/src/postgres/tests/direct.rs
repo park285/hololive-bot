@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -54,7 +55,7 @@ async fn a_direct_connection_refuses_authentication_without_channel_binding() {
     let Err(error) = Direct::connect(&server.config(), &params(), TIMEOUT).await else {
         panic!("plaintext authentication was accepted");
     };
-    assert!(matches!(error, Error::Connect(_)), "{error}");
+    assert_matches!(error, Error::Connect(_), "{error}");
     assert!(error.to_string().contains("channel binding"), "{error}");
     assert!(!error.to_string().contains(&server.password));
 }
@@ -82,11 +83,8 @@ async fn dialing_skips_refused_addresses_and_keeps_the_first_reachable_one() {
 #[tokio::test]
 async fn dialing_reports_the_refusal_when_no_address_answers() {
     let refused = refused_address().await;
-    assert!(matches!(dial_any([refused]).await, Err(Error::Dial(_))));
-    assert!(matches!(
-        dial_any(std::iter::empty()).await,
-        Err(Error::Resolve(_))
-    ));
+    assert_matches!(dial_any([refused]).await, Err(Error::Dial(_)));
+    assert_matches!(dial_any(std::iter::empty()).await, Err(Error::Resolve(_)));
 }
 
 fn local_config(endpoint: Endpoint) -> Config {
@@ -118,7 +116,7 @@ async fn a_handshake_that_never_answers_ends_at_the_connect_bound() {
     let Err(error) = outcome else {
         panic!("a silent server completed a handshake");
     };
-    assert!(matches!(error, Error::ConnectTimeout), "{error}");
+    assert_matches!(error, Error::ConnectTimeout, "{error}");
     assert!(started.elapsed() < Duration::from_secs(2));
     drop(accepted);
 }

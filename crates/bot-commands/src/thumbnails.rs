@@ -142,26 +142,6 @@ impl Downloader {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_rewrite(client: netguard::Client, base: impl Into<String>) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                client,
-                cache: ThumbnailCache::new(CACHE_LIMIT, CACHE_MAX_BYTES, CACHE_TTL),
-                flights: SingleFlight::new(),
-                rewrite_base: Some(base.into()),
-                panic_once: std::sync::atomic::AtomicBool::new(false),
-            }),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn panic_next_flight(&self) {
-        self.inner
-            .panic_once
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
     pub async fn download(
         &self,
         video_id: &str,

@@ -40,7 +40,7 @@ pub fn short_link_origin(notification: &NotificationSettings) -> Result<Option<S
     if origin.is_empty() {
         return Ok(None);
     }
-    if origin.strip_suffix('/').unwrap_or(origin) == SHORT_LINK_ORIGIN {
+    if origin.trim_suffix('/') == SHORT_LINK_ORIGIN {
         return Ok(Some(SHORT_LINK_ORIGIN.to_owned()));
     }
     Err(Failure::new(format!(

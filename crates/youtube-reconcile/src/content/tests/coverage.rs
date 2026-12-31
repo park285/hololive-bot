@@ -1,6 +1,7 @@
 use hololive_model::contracts::sourceobservation::{
     ChannelListCoverageV1, ObservationKind, ShortsListCoverageV1,
 };
+use std::assert_matches;
 
 use super::super::coverage::value_digest;
 use super::super::{Coverage, CoverageError, Entity, ReduceError, State, reduce};
@@ -84,10 +85,7 @@ fn coverage_round_trips_by_observation_kind_and_empty_coverage_fails_closed() {
         let encoded = coverage.to_json().expect("encode");
         assert_eq!(Coverage::parse(kind, &encoded).expect("decode"), coverage);
     }
-    assert!(matches!(
-        Coverage::Empty.to_json(),
-        Err(CoverageError::Empty)
-    ));
+    assert_matches!(Coverage::Empty.to_json(), Err(CoverageError::Empty));
     let broken = Coverage::parse(ObservationKind::ShortsList, b"{").expect_err("broken");
     assert_eq!(broken.to_string(), "decode shorts coverage");
 }

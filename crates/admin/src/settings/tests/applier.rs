@@ -1,4 +1,5 @@
 use hololive_api_shared::alarmhttp::{Advance, Error};
+use std::assert_matches;
 
 use crate::settings::{Applied, ApplyError, Runtime};
 
@@ -17,7 +18,7 @@ fn assert_unapplied(applied: &Applied) {
     assert_eq!(applied.requested, 15);
     assert_eq!(applied.target_minutes(), &[] as &[u16]);
     let error = applied.error().expect("error");
-    assert!(matches!(error, ApplyError(Error::Timeout { .. })));
+    assert_matches!(error, ApplyError(Error::Timeout { .. }));
     assert!(std::error::Error::source(&error).is_some());
 }
 

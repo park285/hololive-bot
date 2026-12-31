@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -165,13 +166,13 @@ async fn unknown_claim_error_fails_the_supervisor() {
     let Error::Stopped(failures) = &error else {
         panic!("{error:?}");
     };
-    assert!(matches!(
+    assert_matches!(
         failures.first(),
         Some(Error::Loop {
             action: "claim community observations",
             ..
-        })
-    ));
+        }),
+    );
     assert!(render(&error).contains("unexpected claim failure"));
     assert!(!handle.ready());
 }

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{Future, ready};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -293,7 +294,7 @@ async fn an_undecodable_cutoff_claim_does_not_block_the_other_claims() {
         .await
         .expect("catalog");
     let outcome = runner.collect_cutoffs("jp", &shutdown).await;
-    assert!(matches!(outcome, Err(RunError::Claim(_))), "{outcome:?}");
+    assert_matches!(outcome, Err(RunError::Claim(_)), "{outcome:?}");
     assert_eq!(game.borders.load(Ordering::SeqCst), 1);
     assert_eq!(observations(&db).await, [KIND_CATALOG, KIND_CUTOFF]);
     let held: Vec<String> = admin
@@ -328,7 +329,7 @@ async fn shutdown_during_a_helper_call_releases_the_claim() {
     let outcome = tokio::time::timeout(Duration::from_secs(30), collection)
         .await
         .expect("cancellation ends the collection");
-    assert!(matches!(outcome, Err(RunError::Cancelled)), "{outcome:?}");
+    assert_matches!(outcome, Err(RunError::Cancelled), "{outcome:?}");
     let lease = db.pool().acquire().await.expect("admin lease");
     let held: i64 = lease
         .query_one(&HELD_CUTOFFS, &[])
@@ -360,7 +361,7 @@ async fn shutdown_during_a_blocked_publish_releases_the_claim() {
     )
     .await
     .expect("shutdown ends the blocked publish");
-    assert!(matches!(outcome, Err(RunError::Cancelled)), "{outcome:?}");
+    assert_matches!(outcome, Err(RunError::Cancelled), "{outcome:?}");
     tx.rollback().await.expect("rollback");
     let lease = db.pool().acquire().await.expect("admin lease");
     let held: i64 = lease
@@ -376,14 +377,11 @@ async fn shutdown_during_a_blocked_publish_releases_the_claim() {
 async fn run_stops_on_shutdown_or_helper_exit_and_checks_the_login() {
     let db = TestDatabase::new().await;
     let other = db.open_session_pool("hololive_collector_d").await;
-    assert!(matches!(
-        verify_session(&other).await,
-        Err(RunError::WrongSession)
-    ));
+    assert_matches!(verify_session(&other).await, Err(RunError::WrongSession));
     let game = Fake::new(&[]);
     let runner = Runner::new(session(&db).await, &game, INSTANCE);
     let exited = runner.run(&CancellationToken::new(), ready(())).await;
-    assert!(matches!(exited, Err(RunError::HelperExited)));
+    assert_matches!(exited, Err(RunError::HelperExited));
     let shutdown = CancellationToken::new();
     shutdown.cancel();
     let stopped = runner.run(&shutdown, std::future::pending()).await;
@@ -427,10 +425,7 @@ async fn helper_exit_aborts_an_active_cycle() {
     })
     .await
     .expect("helper exit aborts active cycle");
-    assert!(
-        matches!(outcome, Err(RunError::HelperExited)),
-        "{outcome:?}"
-    );
+    assert_matches!(outcome, Err(RunError::HelperExited), "{outcome:?}");
     let lease = db.pool().acquire().await.expect("admin lease");
     let held: i64 = lease
         .query_one(&HELD_CUTOFFS, &[])

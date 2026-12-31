@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::ready;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -251,7 +252,7 @@ async fn lease_expiry_at_the_terminal_update_rolls_back_every_side_effect() {
         .repository()
         .finalize(&claim, &ExpireDuringReconcile, deadline())
         .await;
-    assert!(matches!(result, Err(Error::ClaimLost)), "{result:?}");
+    assert_matches!(result, Err(Error::ClaimLost), "{result:?}");
     assert_eq!(
         claim_intact(&fixture, &claim).await,
         ("PROCESSING||t".to_owned(), [0, 0])
@@ -319,7 +320,7 @@ async fn unsupported_contract_expiry_at_the_dead_letter_rolls_back_state() {
         admitted,
         "the claim must be live when the finalize transaction started"
     );
-    assert!(matches!(result, Err(Error::ClaimLost)), "{result:?}");
+    assert_matches!(result, Err(Error::ClaimLost), "{result:?}");
     assert_eq!(
         claim_intact(&fixture, &claim).await,
         ("PROCESSING||t".to_owned(), [0, 0])

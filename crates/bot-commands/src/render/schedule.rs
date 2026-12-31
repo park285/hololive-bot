@@ -146,11 +146,6 @@ impl Schedule {
         self.inner.generations.advance_all()
     }
 
-    #[cfg(test)]
-    pub(super) fn generation(&self, channel_id: &str) -> u64 {
-        self.inner.generations.current(&channel_id.to_owned())
-    }
-
     pub async fn render(&self, request: ScheduleRequest<'_>) -> Result<Bytes, ScheduleError> {
         self.inner
             .render(request, Vec::new(), Priority::Request)
@@ -214,3 +209,6 @@ impl Inner {
         Ok(image)
     }
 }
+
+#[cfg(test)]
+mod tests;

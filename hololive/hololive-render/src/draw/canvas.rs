@@ -82,9 +82,9 @@ pub fn grad_at(stops: &[Stop], t: f64) -> Rgba {
     if t <= stops[0].t {
         return stops[0].c;
     }
-    for w in stops.windows(2) {
-        if t <= w[1].t {
-            return super::color::mix(w[0].c, w[1].c, (t - w[0].t) / (w[1].t - w[0].t));
+    for [from, to] in stops.array_windows() {
+        if t <= to.t {
+            return super::color::mix(from.c, to.c, (t - from.t) / (to.t - from.t));
         }
     }
     stops[stops.len() - 1].c
@@ -192,22 +192,6 @@ impl<'a> Canvas<'a> {
         Self {
             drawn_text: Some(Vec::new()),
             ..Self::card(f)
-        }
-    }
-
-    #[cfg(test)]
-    pub fn new(w: usize, h: usize, s: f64, f: &'a Fonts<'a>) -> Self {
-        Self {
-            img: Image::sized(
-                index(trunc(super::num::float(w) * s)),
-                index(trunc(super::num::float(h) * s)),
-            ),
-            s,
-            f,
-            w: super::num::float(w),
-            h: super::num::float(h),
-            scratch: Scratch::default(),
-            drawn_text: None,
         }
     }
 

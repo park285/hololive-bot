@@ -55,7 +55,7 @@ fn vocabulary_matches_persisted_tuples() {
 
 fn sorted(values: impl IntoIterator<Item = String>) -> bool {
     let values: Vec<String> = values.into_iter().collect();
-    values.windows(2).all(|pair| pair[0] < pair[1])
+    values.array_windows().all(|[lower, upper]| lower < upper)
 }
 
 fn json(value: impl serde::Serialize) -> Option<String> {

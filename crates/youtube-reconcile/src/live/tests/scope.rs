@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
@@ -334,8 +335,9 @@ fn ignored_absence_history_is_required_only_when_read() {
         }
         let error =
             reduce(state, &evidence, hours(1), evidence.received_at).expect_err("unloaded history");
-        assert!(
-            matches!(&error, ReduceError::IgnoredAbsencesNotLoaded { video_id: failed, observation_id: 2001, .. } if failed == video_id)
+        assert_matches!(
+            &error,
+            ReduceError::IgnoredAbsencesNotLoaded { video_id: failed, observation_id: 2001, .. } if failed == video_id,
         );
     }
     let (narrowed, _) = narrow(&full, &[], true);

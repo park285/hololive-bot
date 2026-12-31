@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use super::super::fixture::{Reply, serve};
@@ -132,10 +133,7 @@ async fn statuses_map_to_unavailable_or_plain_status_errors_after_one_attempt() 
     for status in [201, 500] {
         let (result, attempts) = decide(vec![Reply::json(status, "{}")]).await;
         let error = result.expect_err("status");
-        assert!(
-            matches!(error, Error::Status(s) if s.http_status() == status),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Status(s) if s.http_status() == status, "{error:?}");
         assert_eq!(attempts, 1);
     }
 }
@@ -163,10 +161,7 @@ async fn redirects_are_not_followed() {
             .push(("location", "http://127.0.0.1:1/elsewhere".to_owned()));
         let (result, attempts) = decide(vec![reply]).await;
         let error = result.expect_err("redirect");
-        assert!(
-            matches!(error, Error::Status(s) if s.http_status() == status),
-            "{error:?}"
-        );
+        assert_matches!(error, Error::Status(s) if s.http_status() == status, "{error:?}");
         assert_eq!(attempts, 1);
     }
 }
@@ -174,16 +169,16 @@ async fn redirects_are_not_followed() {
 #[tokio::test]
 async fn invalid_blocked_and_oversized_responses_are_distinguished() {
     let (result, _) = decide(vec![Reply::json(200, "[1]")]).await;
-    assert!(matches!(result, Err(Error::InvalidResponse)));
+    assert_matches!(result, Err(Error::InvalidResponse));
     let blocked = r#"{"answers":{},"prompt_feedback":{"block_reason":"SAFETY"}}"#;
     let (result, _) = decide(vec![Reply::json(200, blocked)]).await;
-    assert!(matches!(result, Err(Error::Blocked(None))));
+    assert_matches!(result, Err(Error::Blocked(None)));
     let unblocked = r#"{"answers":{},"prompt_feedback":{"block_reason":""}}"#;
     let (result, _) = decide(vec![Reply::json(200, unblocked)]).await;
     assert!(result.is_ok());
     let oversized = vec![b' '; (64 << 10) + 1];
     let (result, _) = decide(vec![Reply::json(200, oversized)]).await;
-    assert!(matches!(result, Err(Error::ResponseTooLarge)));
+    assert_matches!(result, Err(Error::ResponseTooLarge));
     let limit = [b"{}".as_slice(), &vec![b' '; (64 << 10) - 2]].concat();
     let (result, _) = decide(vec![Reply::json(200, limit)]).await;
     assert!(result.is_ok());
@@ -217,7 +212,7 @@ async fn connect_failures_are_unavailable_but_response_timeouts_are_unknown() {
         .await
         .expect_err("timeout");
     assert!(!error.is_unavailable(), "{error:?}");
-    assert!(matches!(error, Error::Transport(t) if t.timed_out() && t.outcome_unknown()));
+    assert_matches!(error, Error::Transport(t) if t.timed_out() && t.outcome_unknown());
     assert_eq!(server.seen().len(), 1);
     hides_key(&error);
 }
@@ -307,8 +302,9 @@ async fn redirects_are_not_followed_and_blocked_addresses_are_refused() {
         let guarded =
             Client::with_endpoint(KEY.parse().expect("key"), &endpoint, policy).expect("client");
         let error = guarded.decide(&request()).await.expect_err(&base_url);
-        assert!(
-            matches!(error, Error::Unavailable(Cause::Transport(_))),
+        assert_matches!(
+            error,
+            Error::Unavailable(Cause::Transport(_)),
             "{base_url}: {error:?}"
         );
     }

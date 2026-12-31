@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use super::support::{Fixture, LEASE, broadcast, claims, delivery, simple};
@@ -106,10 +107,7 @@ async fn duplicate_failures_are_rejected_before_touching_the_database() {
         failure(7, 1, Disposition::Dlq, &[]),
         failure(7, 1, Disposition::Dlq, &[]),
     ];
-    assert!(matches!(
-        worker.route_failures(&twice).await,
-        Err(Error::Invalid(_))
-    ));
+    assert_matches!(worker.route_failures(&twice).await, Err(Error::Invalid(_)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -443,7 +441,7 @@ async fn terminal_dlq_is_all_or_nothing_when_any_member_fails_fence() {
         ])
         .await
         .expect_err("partial dlq mismatch must fail");
-    assert!(matches!(error, Error::Fence(_)), "{error}");
+    assert_matches!(error, Error::Fence(_), "{error}");
     assert_eq!(
         fixture.status(drained.leased[0].delivery.claim.id).await,
         Status::Leased.into_str()
@@ -466,12 +464,10 @@ async fn release_leased_rejects_duplicate_delivery_ids_without_updating() {
         .release_leased(&[valid, mismatch])
         .await
         .expect_err("duplicate delivery id must be rejected");
-    assert!(
-        matches!(
-            error,
-            Error::Invalid(crate::ledger::Invalid::DuplicateDelivery(id)) if id == valid.id
-        ),
-        "{error}"
+    assert_matches!(
+        error,
+        Error::Invalid(crate::ledger::Invalid::DuplicateDelivery(id)) if id == valid.id,
+        "{error}",
     );
     assert_eq!(fixture.status(valid.id).await, Status::Leased.into_str());
 }

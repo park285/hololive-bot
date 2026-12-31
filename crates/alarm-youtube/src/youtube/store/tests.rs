@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_alarm_core::ledger::Reason;
@@ -427,18 +428,18 @@ async fn request_generations_stop_at_two_and_reissue_suffixes_the_base_id() {
         exhausted.client_request_id().expect("id"),
         "base-request-1:r2"
     );
-    assert!(matches!(
+    assert_matches!(
         fx.store
             .advance_request_generation(&operation, exhausted)
             .await,
-        Err(StoreError::GenerationExhausted)
-    ));
+        Err(StoreError::GenerationExhausted),
+    );
     let mut beyond = first.clone();
     beyond.generation = 3;
-    assert!(matches!(
+    assert_matches!(
         beyond.client_request_id(),
         Err(StoreError::GenerationExhausted)
-    ));
+    );
     let owner = operation.deliveries()[0].row.id;
     let state = fx.state(owner).await;
     assert_eq!(state.status, "PENDING");
@@ -485,9 +486,7 @@ async fn a_tampered_request_body_is_rejected_by_its_message_hash() {
         .load_frozen_requests(&operation.delivery_ids())
         .await;
 
-    assert!(
-        matches!(loaded, Err(StoreError::MessageHashMismatch(base)) if base == "base-request-1")
-    );
+    assert_matches!(loaded, Err(StoreError::MessageHashMismatch(base)) if base == "base-request-1");
 }
 
 #[tokio::test]

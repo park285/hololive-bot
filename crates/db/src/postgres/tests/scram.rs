@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hololive_shared::secret::Secret;
@@ -93,7 +94,7 @@ async fn server_authenticates_a_role_created_from_the_verifier() {
     let rejected = Pool::open(&config, &fixture::options())
         .await
         .expect_err("wrong password");
-    assert!(matches!(&rejected, Error::Connect(_)));
+    assert_matches!(&rejected, Error::Connect(_));
     assert_eq!(rejected.code(), Some(&SqlState::INVALID_PASSWORD));
     assert!(!rejected.to_string().contains("wrong password"));
     admin

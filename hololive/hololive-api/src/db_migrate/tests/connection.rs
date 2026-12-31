@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_db::postgres::{ConfigError, Endpoint, Tls};
@@ -22,7 +23,7 @@ fn the_migrator_requires_its_password() {
             ("PGSSLMODE", "disable"),
         ]))
         .expect_err("missing password");
-        assert!(matches!(error, ConnectionError::PasswordRequired));
+        assert_matches!(error, ConnectionError::PasswordRequired);
         assert_eq!(
             error.to_string(),
             "PGPASSWORD (HOLOLIVE_MIGRATOR_PASSWORD) is required"
@@ -126,10 +127,10 @@ fn verified_tls_keeps_the_deployment_root_certificate() {
         ("PGHOST", "postgres"),
         ("PGSSLMODE", "verify-full"),
     ]));
-    assert!(matches!(
+    assert_matches!(
         missing,
         Err(ConnectionError::Config(ConfigError::RootCertRequired))
-    ));
+    );
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::io;
 use std::time::Duration;
@@ -155,7 +156,7 @@ fn load_checksums_raw_bytes_and_keeps_contracts() {
 #[test]
 fn load_enforces_baseline_and_epoch5_names() {
     let wrong_first = load_tree(&baseline_tree("001 002_epoch5_a.sql\n", &[]));
-    assert!(matches!(wrong_first, Err(LoadError::BaselineFirst)));
+    assert_matches!(wrong_first, Err(LoadError::BaselineFirst));
     for name in [
         "003_epoch5_a.sql",
         "002_epoch5_.sql",
@@ -166,9 +167,10 @@ fn load_enforces_baseline_and_epoch5_names() {
     ] {
         let manifest = format!("001 {BASELINE}\n002 {name}\n");
         let result = load_tree(&baseline_tree(&manifest, &[(name, b"x")]));
-        assert!(
-            matches!(&result, Err(LoadError::InvalidName { position: 2, name: found }) if found == name),
-            "{name}: {result:?}"
+        assert_matches!(
+            &result,
+            Err(LoadError::InvalidName { position: 2, name: found }) if found == name,
+            "{name}: {result:?}",
         );
     }
 }
@@ -177,8 +179,9 @@ fn load_enforces_baseline_and_epoch5_names() {
 fn load_reports_missing_contracts_and_non_utf8_sql() {
     let manifest = format!("001 {BASELINE}\n002 002_epoch5_a.sql\n");
     let missing = load_tree(&baseline_tree(&manifest, &[("002_epoch5_a.sql", b"x")]));
-    assert!(
-        matches!(missing, Err(LoadError::ReadContract { ref name, .. }) if name == "002_epoch5_a.sql")
+    assert_matches!(
+        missing,
+        Err(LoadError::ReadContract { ref name, .. }) if name == "002_epoch5_a.sql",
     );
     let invalid = load_tree(&baseline_tree(
         &manifest,
@@ -187,7 +190,7 @@ fn load_reports_missing_contracts_and_non_utf8_sql() {
             ("contracts/002_epoch5_a.sql", b"SELECT 'fixture', true"),
         ],
     ));
-    assert!(matches!(invalid, Err(LoadError::NotUtf8 { ref name }) if name == "002_epoch5_a.sql"));
+    assert_matches!(invalid, Err(LoadError::NotUtf8 { ref name }) if name == "002_epoch5_a.sql");
 }
 
 #[test]
@@ -222,12 +225,10 @@ fn ledger_tables_are_validated_and_quoted() {
     assert_eq!("  ".parse::<LedgerTable>(), Err(LedgerTableError::Empty));
     let long = "l".repeat(64);
     for bad in ["public.", "2ledger", "a\"b", "a b", "a-b", long.as_str()] {
-        assert!(
-            matches!(
-                bad.parse::<LedgerTable>(),
-                Err(LedgerTableError::InvalidPart { .. })
-            ),
-            "{bad}"
+        assert_matches!(
+            bad.parse::<LedgerTable>(),
+            Err(LedgerTableError::InvalidPart { .. }),
+            "{bad}",
         );
     }
 }

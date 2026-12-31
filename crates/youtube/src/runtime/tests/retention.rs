@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -423,7 +424,7 @@ async fn projection_retention_stops_before_the_next_batch_when_stopping() {
         .supervisor
         .retain_projections(SystemTime::now())
         .await;
-    assert!(matches!(fault, Some(Fault::Stopping)), "{fault:?}");
+    assert_matches!(fault, Some(Fault::Stopping), "{fault:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
@@ -678,7 +679,7 @@ async fn source_retention_stopping_records_partial_metrics_without_errors() {
         ..Fake::default()
     });
     let fault = harness.supervisor.retain_source(SystemTime::now()).await;
-    assert!(matches!(fault, Some(Fault::Stopping)), "{fault:?}");
+    assert_matches!(fault, Some(Fault::Stopping), "{fault:?}");
     let metrics_text = text(&harness.supervisor.shared.metrics);
     assert_eq!(
         sample(
@@ -715,7 +716,7 @@ async fn hold_one_slot(
             },
         )
         .await;
-    assert!(matches!(outcome, Ok(Ok(()))), "{outcome:?}");
+    assert_matches!(outcome, Ok(Ok(())), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -738,7 +739,7 @@ async fn retention_slot_wait_aborts_promptly_when_stop_is_cancelled() {
     tokio::task::yield_now().await;
     harness.supervisor.stop_token().cancel();
     let fault = waiter.await.expect("waiter");
-    assert!(matches!(fault, Some(Fault::Stopping)), "{fault:?}");
+    assert_matches!(fault, Some(Fault::Stopping), "{fault:?}");
     let metrics_text = text(&harness.supervisor.shared.metrics);
     assert_eq!(
         sample(

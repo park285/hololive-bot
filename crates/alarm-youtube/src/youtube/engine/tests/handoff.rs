@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use hololive_alarm_core::handoff::{Disposition, Ledger, LedgerError, Settlement};
@@ -212,7 +213,7 @@ async fn a_settlement_past_its_deadline_is_not_applied() {
 
     let error = handoffs.settle(&claim, late).await.expect_err("late");
 
-    assert!(matches!(error, HandoffError::TimedOut), "{error}");
+    assert_matches!(error, HandoffError::TimedOut, "{error}");
     assert_eq!(error.disposition(), Disposition::Recheck);
     assert_eq!(fx.deliveries(outbox).await, ["room-a:SENT"]);
 }

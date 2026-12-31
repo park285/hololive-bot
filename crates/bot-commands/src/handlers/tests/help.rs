@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 
 use hololive_shared::metrics::Families;
@@ -81,7 +82,7 @@ async fn help_suppresses_text_fallback_when_image_outcome_is_unknown() {
         .await
         .expect_err("outcome unknown must return err");
 
-    assert!(matches!(err, HandlerError::ReplyOutcomeUnknown(_)));
+    assert_matches!(err, HandlerError::ReplyOutcomeUnknown(_));
     assert_eq!(reply.messages().len(), 0);
     assert_eq!(
         metrics.count(FallbackCommand::Help, FallbackReason::OutcomeUnknown),

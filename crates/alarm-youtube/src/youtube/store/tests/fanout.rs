@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::Duration;
 
 use hololive_db::postgres::Statement;
@@ -84,8 +85,9 @@ async fn fanout_refuses_a_claimed_outbox_that_already_has_a_child_subset() {
         .await
         .expect_err("partial child set");
 
-    assert!(
-        matches!(breach.error, StoreError::Atomicity { .. }),
+    assert_matches!(
+        breach.error,
+        StoreError::Atomicity { .. },
         "{}",
         breach.error
     );

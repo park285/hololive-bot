@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -166,8 +167,9 @@ async fn an_unreleased_claim_key_is_reported_without_a_recheck() {
         .settle(&claim, settlement)
         .await
         .expect_err("release fails");
-    assert!(
-        matches!(error, ReconcileError::Unreleased(Unreleased::Kv(_))),
+    assert_matches!(
+        error,
+        ReconcileError::Unreleased(Unreleased::Kv(_)),
         "{error}"
     );
     assert_eq!(error.disposition(), Disposition::Failed);

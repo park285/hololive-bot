@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use super::{AlphaMask, Canvas, Image, PixelRect, fill_coverage, hex, mv, outline, rasterize, xf};
+use super::{
+    AlphaMask, Canvas, Image, PixelRect, Scratch, fill_coverage, hex, index, mv, outline,
+    rasterize, xf,
+};
 use crate::draw::color::rgba;
 use crate::draw::geom::{Shape, circle, rect};
 use crate::draw::num::{ceil, floor, trunc};
@@ -233,4 +236,21 @@ fn nested_clips_clear_reused_layers_and_keep_the_outer_mask() {
     fresh.clip(&outer, 0.5, |layer| layer.fill(&inner, color));
     assert_eq!(reused.img, fresh.img);
     assert!(fresh.img.pixels.iter().any(|&byte| byte != 0));
+}
+
+impl<'a> Canvas<'a> {
+    pub fn new(w: usize, h: usize, s: f64, f: &'a Fonts<'a>) -> Self {
+        Self {
+            img: Image::sized(
+                index(trunc(super::super::num::float(w) * s)),
+                index(trunc(super::super::num::float(h) * s)),
+            ),
+            s,
+            f,
+            w: super::super::num::float(w),
+            h: super::super::num::float(h),
+            scratch: Scratch::default(),
+            drawn_text: None,
+        }
+    }
 }

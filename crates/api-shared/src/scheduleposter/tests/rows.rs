@@ -4,6 +4,7 @@ use crate::scheduleposter::{
     CollectedSaveRequest, Error, Image, ImageType, Korean, ReviewStatus, RowStatus, SlotEdit,
     SlotKey, Term, ThumbnailCandidate, collected_poster_id,
 };
+use std::assert_matches;
 
 fn full_row() -> crate::scheduleposter::Row {
     let mut full = row("2026-11-10", "<노래> & 잡담");
@@ -101,16 +102,16 @@ async fn invalid_rows_and_day_shifts_fail_before_writing() {
     let fx = Fixture::new().await;
     fx.confirm_101().await;
     let item = fx.pending(101, "2026-11-09").await;
-    assert!(matches!(
+    assert_matches!(
         fx.store.record_rows(&item, &[row("2026-11-10", "잡담")], 2).await,
-        Err(Error::Invalid(message)) if message == "record schedule poster rows: day shift 2 is outside -1..1"
-    ));
-    assert!(matches!(
+        Err(Error::Invalid(message)) if message == "record schedule poster rows: day shift 2 is outside -1..1",
+    );
+    assert_matches!(
         fx.store
             .record_rows(&item, &[row("2026-11-10", "")], 0)
             .await,
-        Err(Error::Invalid(_))
-    ));
+        Err(Error::Invalid(_)),
+    );
     assert_eq!(
         fx.store.get(101).await.expect("get").rows_status.into_str(),
         "pending"
@@ -602,12 +603,12 @@ async fn collected_poster_is_isolated_from_official_paths_and_notices() {
         (poster_id, true)
     );
     assert_collected_isolated(&fx, span).await;
-    assert!(matches!(
+    assert_matches!(
         fx.store
             .update_week(poster_id, stored.revision, week("2026-11-16", "2026-11-22"))
             .await,
-        Err(Error::InvalidState)
-    ));
+        Err(Error::InvalidState),
+    );
     assert_eq!(fx.insert(&[candidate(101, posted())], false).await, 1);
 }
 
@@ -764,13 +765,13 @@ async fn collected_poster_does_not_block_official_candidate_coverage() {
     let cand = [candidate(101, posted())];
     assert_eq!(fx.insert(&cand, true).await, 1);
     let rev = fx.store.get(101).await.expect("get 101").revision;
-    assert!(matches!(
+    assert_matches!(
         fx.store
             .auto_confirm(101, rev, span)
             .await
             .expect("auto confirm"),
-        AutoConfirm::Confirmed { .. }
-    ));
+        AutoConfirm::Confirmed { .. },
+    );
 }
 
 #[tokio::test]

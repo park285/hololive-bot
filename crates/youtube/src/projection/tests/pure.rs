@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_model::contracts::sourceobservation::ObservationKind;
@@ -132,10 +133,7 @@ fn time_finalization_targets_have_independent_input_budget() {
         not_before: None,
     });
     let error = build_policy_targets(&inputs, &default_policy_schedules()).expect_err("overflow");
-    assert!(
-        matches!(error, Error::Invalid(Invalid::TargetCount)),
-        "{error:?}"
-    );
+    assert_matches!(error, Error::Invalid(Invalid::TargetCount), "{error:?}");
 }
 
 fn finalization(video_id: &str, channel_id: &str, not_before: SystemTime) -> TimeFinalizationVideo {
@@ -394,10 +392,7 @@ fn normalize_rejects_reasons_without_target() {
         reasons: vec![dangling],
     })
     .expect_err("dangling");
-    assert!(
-        matches!(error, Error::Invalid(Invalid::ReasonTarget(0))),
-        "{error:?}"
-    );
+    assert_matches!(error, Error::Invalid(Invalid::ReasonTarget(0)), "{error:?}");
 }
 
 #[test]
@@ -525,23 +520,19 @@ fn policy_targets_reject_empty_roster_subjects_and_missing_schedules() {
     };
     let error =
         build_policy_targets(&inputs, &default_policy_schedules()).expect_err("empty subject");
-    assert!(
-        matches!(
-            error,
-            Error::Invalid(Invalid::EmptySubject("operational_roster"))
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::Invalid(Invalid::EmptySubject("operational_roster")),
+        "{error:?}",
     );
     let mut schedules = default_policy_schedules();
     schedules.remove(&ObservationKind::Schedule);
     let error =
         build_policy_targets(&PolicyInputs::default(), &schedules).expect_err("missing schedule");
-    assert!(
-        matches!(
-            error,
-            Error::Invalid(Invalid::ScheduleMissing(ObservationKind::Schedule))
-        ),
-        "{error:?}"
+    assert_matches!(
+        error,
+        Error::Invalid(Invalid::ScheduleMissing(ObservationKind::Schedule)),
+        "{error:?}",
     );
 }
 

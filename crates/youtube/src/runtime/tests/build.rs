@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ async fn build_fails_closed_on_a_budget_without_a_reserved_connection() {
         .await
         .err()
         .expect("invalid budget");
-    assert!(matches!(error, Error::Invalid(_)), "{error:?}");
+    assert_matches!(error, Error::Invalid(_), "{error:?}");
     assert!(
         render(&error).contains("leave one pool connection reserved"),
         "{}",
@@ -49,7 +50,7 @@ async fn build_fails_closed_on_any_role_but_the_runtime_role() {
             .await
             .err()
             .expect("wrong role");
-        assert!(matches!(error, Error::Role), "{user}: {error:?}");
+        assert_matches!(error, Error::Role, "{user}: {error:?}");
         assert!(
             render(&error).contains(POSTGRES_RUNTIME_ROLE_USER),
             "{user}"

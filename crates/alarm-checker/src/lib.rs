@@ -79,11 +79,6 @@ impl Clock {
         Self(None)
     }
 
-    #[cfg(test)]
-    fn paused(at: OffsetDateTime) -> Self {
-        Self(Some((at, tokio::time::Instant::now())))
-    }
-
     fn now(&self) -> OffsetDateTime {
         match self.0 {
             None => OffsetDateTime::now_utc(),
@@ -182,3 +177,6 @@ where
     }
     slots.into_iter().flatten().collect()
 }
+
+#[cfg(test)]
+mod tests;

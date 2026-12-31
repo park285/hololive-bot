@@ -5,6 +5,7 @@ use hololive_shared::secret::Secret;
 use hololive_store::kakaoroom::DeliveryPauses;
 use hololive_store::member::{self, AliasKind, Error, NewMember};
 use hololive_store::xspaces::{Cipher, Cookies, Sessions, Status};
+use std::assert_matches;
 use time::{Date, Month};
 
 const ROLE: &str = "hololive_runtime";
@@ -71,10 +72,10 @@ async fn create_replays_identical_members_and_rejects_different_ones() {
         name_ja: "星街すいせい".to_owned(),
         ..suisei()
     };
-    assert!(matches!(
+    assert_matches!(
         member::create_or_match(&leased(&fx.pool).await, &changed).await,
-        Err(Error::Conflict)
-    ));
+        Err(Error::Conflict),
+    );
     let lease = fx.admin.acquire().await.expect("lease");
     let row = lease.query_one(&STORED, &[&created.id]).await.expect("row");
     let japanese: Option<String> = row.get(2);
@@ -147,7 +148,7 @@ async fn mutations_update_one_member_or_report_it_missing() {
         member::add_alias(&lease, missing, AliasKind::Ko, "x").await,
         member::remove_alias(&lease, missing, AliasKind::Ja, "x").await,
     ] {
-        assert!(matches!(result, Err(Error::NotFound(found)) if found == missing));
+        assert_matches!(result, Err(Error::NotFound(found)) if found == missing);
     }
 }
 

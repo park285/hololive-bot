@@ -122,11 +122,7 @@ struct OutboxTarget<'a> {
 impl OutboxTarget<'_> {
     fn message_ref(&self) -> String {
         let message = self.claim.message_id.as_str();
-        privacylog::pseudonym(
-            message
-                .strip_prefix(MESSAGE_IDENTITY_PREFIX)
-                .unwrap_or(message),
-        )
+        privacylog::pseudonym(message.trim_prefix(MESSAGE_IDENTITY_PREFIX))
     }
 }
 

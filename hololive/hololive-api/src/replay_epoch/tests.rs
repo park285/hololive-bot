@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future;
 
 use envutil::Env;
@@ -57,19 +58,19 @@ fn parse_options_rejects_oversized_fields() {
         "--activated-by=operator-a".to_owned(),
         format!("--reason={}", "x".repeat(1025)),
     ];
-    assert!(matches!(
+    assert_matches!(
         parse_options(&oversized_reason),
         Err(ParseError::InvalidFlag(_))
-    ));
+    );
 
     let oversized_operator = [
         format!("--activated-by={}", "o".repeat(129)),
         "--reason=valid reason".to_owned(),
     ];
-    assert!(matches!(
+    assert_matches!(
         parse_options(&oversized_operator),
         Err(ParseError::InvalidFlag(_))
-    ));
+    );
 }
 
 #[tokio::test]

@@ -173,11 +173,9 @@ async fn conflicts(
 
 fn coverage_json(coverage: &content::Coverage) -> Result<Box<RawValue>, Error> {
     let bytes = coverage.to_json().map_err(Error::Coverage)?;
-    RawValue::from_string(String::from_utf8_lossy(&bytes).into_owned()).map_err(|source| {
-        Error::Decode {
-            action: "marshal content clock coverage",
-            source,
-        }
+    RawValue::from_string(String::from_utf8_lossy_owned(bytes)).map_err(|source| Error::Decode {
+        action: "marshal content clock coverage",
+        source,
     })
 }
 

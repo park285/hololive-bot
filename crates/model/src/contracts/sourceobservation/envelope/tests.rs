@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::collections::BTreeMap;
 
 use hololive_shared::rfc3339::Timestamp;
@@ -249,10 +250,10 @@ fn base(name: &str) -> Envelope {
 fn oversized_raw_payload_is_too_large() {
     let mut envelope = base("community/base");
     envelope.payload = format!("{{\"pad\":\"{}\"}}", "a".repeat(1 << 20));
-    assert!(matches!(
+    assert_matches!(
         envelope.prepare(),
         Err(ObservationError::PayloadTooLarge(_))
-    ));
+    );
 }
 
 #[test]

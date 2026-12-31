@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::time::{Duration, Instant};
 
 use crate::postgres::fixture::{self, Proxy};
@@ -51,10 +52,7 @@ async fn deadline_without_cancel_policy_discards_the_connection() {
     let mut lease = pool.acquire().await.expect("lease");
     let pid = backend(&lease).await;
     lease.set_deadline(Instant::now() + Duration::from_millis(100));
-    assert!(matches!(
-        lease.query(&SLEEP, &[]).await,
-        Err(Error::DeadlineExceeded)
-    ));
+    assert_matches!(lease.query(&SLEEP, &[]).await, Err(Error::DeadlineExceeded));
     drop(lease);
     let fresh = pool.acquire().await.expect("replacement");
     assert_ne!(backend(&fresh).await, pid);
@@ -124,7 +122,7 @@ async fn an_expired_deadline_never_sends_the_statement() {
     let refused = lease
         .execute(&Statement::asset("INSERT INTO late_probe VALUES (1)"), &[])
         .await;
-    assert!(matches!(refused, Err(Error::DeadlineExceeded)));
+    assert_matches!(refused, Err(Error::DeadlineExceeded));
     lease.clear_deadline();
     let rows: i64 = lease
         .query_one(&Statement::asset("SELECT count(*) FROM late_probe"), &[])
@@ -181,10 +179,7 @@ async fn a_cancel_that_may_still_land_retires_the_lease() {
         .await
         .expect("finished although a cancel was sent");
     lease.clear_deadline();
-    assert!(matches!(
-        lease.query(&BACKEND, &[]).await,
-        Err(Error::Discarded)
-    ));
+    assert_matches!(lease.query(&BACKEND, &[]).await, Err(Error::Discarded));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::future::{self, Future};
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
@@ -242,7 +243,7 @@ async fn bot_recovers_panics_and_suppresses_error_reply_on_unknown_outcome() {
     let err = Box::pin(bot.process_message(&msg))
         .await
         .expect_err("lookup error must fail");
-    assert!(matches!(err, ProcessError::CommandFailed(_)), "{err:?}");
+    assert_matches!(err, ProcessError::CommandFailed(_), "{err:?}");
     {
         let entries = outbox_normal
             .entries

@@ -227,16 +227,6 @@ impl<S> Supervisor<S> {
         self.stop.cancel();
     }
 
-    #[cfg(test)]
-    pub(in crate::runtime) const fn slots(&self) -> &Semaphore {
-        &self.slots
-    }
-
-    #[cfg(test)]
-    pub(in crate::runtime) fn stop_token(&self) -> CancellationToken {
-        self.stop.clone()
-    }
-
     fn take_failures(&self) -> Vec<Error> {
         std::mem::take(&mut *locked(&self.failures))
     }
@@ -281,15 +271,6 @@ impl<S: Store> Supervisor<S> {
             return Err(Fault::Stopping);
         }
         Ok(permit)
-    }
-
-    #[cfg(test)]
-    pub(in crate::runtime) async fn store_claim_for_test(
-        &self,
-        deadline: std::time::Instant,
-    ) -> Result<hololive_youtube_observation::ClaimedBatch, hololive_youtube_observation::Error>
-    {
-        self.store.claim(&self.settings.claim, deadline).await
     }
 
     pub(in crate::runtime) async fn with_slot<T, E, F>(
@@ -339,3 +320,6 @@ impl<S: Store> Supervisor<S> {
 fn now() -> SystemTime {
     SystemTime::now()
 }
+
+#[cfg(test)]
+mod tests;

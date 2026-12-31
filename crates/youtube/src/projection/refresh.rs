@@ -88,11 +88,6 @@ impl Refresher {
             }
         }
     }
-
-    #[cfg(test)]
-    pub(super) const fn cached_reasons(&self) -> Option<&ReasonsCache> {
-        self.reasons.as_ref()
-    }
 }
 
 async fn refresh_tx(
@@ -206,3 +201,6 @@ async fn verify_staging(
         Err(Invalid::StagingVerification.into())
     }
 }
+
+#[cfg(test)]
+mod tests;

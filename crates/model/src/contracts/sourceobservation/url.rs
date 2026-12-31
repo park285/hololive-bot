@@ -242,7 +242,7 @@ const fn host_byte(byte: u8) -> bool {
 }
 
 fn unescape(text: &str) -> String {
-    String::from_utf8_lossy(&unescape_bytes(text)).into_owned()
+    String::from_utf8_lossy_owned(unescape_bytes(text))
 }
 
 fn unescape_bytes(text: &str) -> Vec<u8> {

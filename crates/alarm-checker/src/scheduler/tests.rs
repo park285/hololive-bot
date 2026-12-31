@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -8,7 +9,9 @@ use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
-use super::{Checker, Parts, Settings, first_aligned, lookback, next_delay, repeat};
+use super::{
+    Checker, Parts, RELEASE_GRACE, Settings, first_aligned, lookback, next_delay, repeat, run,
+};
 use crate::policy::Policy;
 use crate::testing::{Alarm, Database, FakeHolodex, TestKv, at, on_channel, stream, upcoming};
 use crate::{Clock, DedupError, Error};
@@ -135,15 +138,34 @@ impl Harness {
     }
 
     fn checker(&self, now: OffsetDateTime) -> Checker<Arc<FakeHolodex>, TestKv> {
+        self.checker_every(now, Duration::from_mins(1))
+    }
+
+    fn checker_every(
+        &self,
+        now: OffsetDateTime,
+        interval: Duration,
+    ) -> Checker<Arc<FakeHolodex>, TestKv> {
+        self.assemble(
+            now,
+            Settings {
+                interval,
+                release_grace: RELEASE_GRACE,
+            },
+        )
+    }
+
+    fn assemble(
+        &self,
+        now: OffsetDateTime,
+        settings: Settings,
+    ) -> Checker<Arc<FakeHolodex>, TestKv> {
         let parts = Parts {
             pool: self.database.pool.clone(),
             holodex: Arc::clone(&self.holodex),
             kv: Arc::clone(&self.kv),
             publisher: self.publisher.clone(),
             targets: watch::channel(Targets::default()).1,
-        };
-        let settings = Settings {
-            interval: Duration::from_mins(1),
         };
         Checker::assemble(settings, parts, Clock::paused(now))
     }
@@ -217,7 +239,7 @@ async fn a_holodex_failure_without_persisted_sessions_fails_the_iteration() {
     harness.holodex.fail(true);
     let checker = harness.checker(at("2026-05-24T10:00:00Z"));
     let outcome = checker.iteration(&Policy::default()).await;
-    assert!(matches!(outcome, Err(Error::Holodex(_))), "{outcome:?}");
+    assert_matches!(outcome, Err(Error::Holodex(_)), "{outcome:?}");
     assert_eq!(harness.deliveries().await, Vec::new());
 }
 
@@ -245,8 +267,9 @@ async fn a_failing_channel_stays_due_without_silencing_another_channels_catchup(
     for seconds in [0, 30] {
         checker.clock = Clock::paused(now + time::Duration::seconds(seconds));
         let outcome = checker.iteration(&policy).await;
-        assert!(
-            matches!(outcome, Err(Error::Dedup(DedupError::Decode { .. }))),
+        assert_matches!(
+            outcome,
+            Err(Error::Dedup(DedupError::Decode { .. })),
             "{outcome:?}"
         );
         assert_eq!(harness.deliveries().await, both_rooms("started"));
@@ -345,4 +368,256 @@ async fn a_crossing_found_late_reports_the_minutes_that_remain() {
     tick(&mut checker, &policy, from, 2..=5).await;
     assert_eq!(harness.deliveries().await, both_rooms("soon"));
     assert_eq!(harness.minutes().await, [1]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stopped_loop_has_released_the_claims_of_its_cancelled_dispatch() {
+    let harness = Harness::new().await;
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T10:05:30Z"))]);
+    let checker = harness.checker_every(at("2026-05-24T10:00:00Z"), Duration::from_millis(50));
+    let reply = harness.kv.delay_claim_reply(1);
+    harness.kv.delay_delete(Duration::from_millis(300));
+    let cancel = CancellationToken::new();
+    let claims = || {
+        harness
+            .kv
+            .acquired()
+            .into_iter()
+            .map(|key| {
+                let value = harness.kv.value(&key);
+                (key, value)
+            })
+            .collect::<Vec<_>>()
+    };
+    let stop = async {
+        while harness.kv.acquired().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+        while claims().iter().all(|(_, value)| value.is_some()) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        reply.notify_one();
+    };
+    let stopped = async {
+        Box::pin(run(&checker, cancel.clone())).await;
+        claims()
+    };
+    let left = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(stopped, stop).0
+    })
+    .await;
+    let released: Vec<(String, Option<String>)> = harness
+        .kv
+        .acquired()
+        .into_iter()
+        .map(|key| (key, None))
+        .collect();
+    assert_eq!(
+        left.ok(),
+        Some(released),
+        "the loop must stop only after both claims are released"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stopped_loop_does_not_wait_for_a_stalled_release() {
+    let harness = Harness::new().await;
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T10:05:30Z"))]);
+    let checker = harness.assemble(
+        at("2026-05-24T10:00:00Z"),
+        Settings {
+            interval: Duration::from_millis(50),
+            release_grace: Duration::from_millis(50),
+        },
+    );
+    let _reply = harness.kv.delay_claim_reply(1);
+    harness.kv.delay_delete(Duration::from_hours(1));
+    let cancel = CancellationToken::new();
+    let stop = async {
+        while harness.kv.acquired().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+    };
+    let stopped = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(Box::pin(run(&checker, cancel.clone())), stop);
+    })
+    .await;
+    assert_eq!(
+        stopped.ok(),
+        Some(()),
+        "the loop must stop without the stalled release"
+    );
+    assert!(
+        harness
+            .kv
+            .acquired()
+            .iter()
+            .any(|key| harness.kv.value(key).is_some()),
+        "the stalled release leaves its claim for the next start to reclaim"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restarted_loop_sends_the_alarm_a_dead_dispatch_claimed_without_publishing() {
+    let harness = Harness::new().await;
+    let now = at("2026-05-24T10:00:00Z");
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T10:05:30Z"))]);
+    let policy = Policy::default();
+    let dead = harness.checker(now);
+    let _reply = harness.kv.delay_claim_reply(1);
+    let mut killed = std::mem::ManuallyDrop::new(Box::pin(dead.iteration(&policy)));
+    let outcome = tokio::time::timeout(Duration::from_millis(500), &mut *killed).await;
+    assert!(
+        outcome.is_err(),
+        "the dispatch must die while it holds claims: {outcome:?}"
+    );
+    let orphaned = harness.kv.acquired();
+    assert!(orphaned.len() >= 2, "{orphaned:?}");
+    for key in &orphaned {
+        assert!(harness.kv.value(key).is_some(), "{key}");
+    }
+    assert_eq!(harness.deliveries().await, Vec::new());
+
+    let restarted = harness.checker_every(now, Duration::from_millis(50));
+    let cancel = CancellationToken::new();
+    let stop = async {
+        while harness.deliveries().await.len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cancel.cancel();
+    };
+    let ran = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(Box::pin(run(&restarted, cancel.clone())), stop);
+    })
+    .await;
+    assert_eq!(
+        ran.ok(),
+        Some(()),
+        "the restarted loop must publish the alarm its predecessor left claimed"
+    );
+    assert_eq!(harness.deliveries().await, both_rooms("v1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restarted_loop_sends_the_live_alarm_a_dead_dispatch_claimed_without_publishing() {
+    let harness = Harness::new().await;
+    let now = at("2026-05-24T10:02:00Z");
+    harness
+        .holodex
+        .set(vec![stream("started", "live", at("2026-05-24T10:01:00Z"))]);
+    let policy = Policy::default();
+    let dead = harness.checker(now);
+    let _reply = harness.kv.delay_claim_reply(1);
+    let mut killed = std::mem::ManuallyDrop::new(Box::pin(dead.iteration(&policy)));
+    let outcome = tokio::time::timeout(Duration::from_millis(500), &mut *killed).await;
+    assert!(
+        outcome.is_err(),
+        "the dispatch must die while it holds claims: {outcome:?}"
+    );
+    let orphaned = harness.kv.acquired();
+    assert!(orphaned.len() >= 2, "{orphaned:?}");
+    assert_eq!(harness.deliveries().await, Vec::new());
+
+    let restarted = harness.checker(now);
+    let outcome = restarted.iteration(&policy).await;
+    assert_matches!(outcome, Ok(()), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, both_rooms("started"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claims_taken_after_the_first_clean_check_are_left_to_their_holder() {
+    let harness = Harness::new().await;
+    let now = at("2026-05-24T10:00:00Z");
+    let policy = Policy::default();
+    let settled = harness.checker(now);
+    let outcome = settled.iteration(&policy).await;
+    assert_matches!(outcome, Ok(()), "{outcome:?}");
+
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T10:05:30Z"))]);
+    let other = harness.checker(now);
+    let _reply = harness.kv.delay_claim_reply(1);
+    let mut in_flight = std::mem::ManuallyDrop::new(Box::pin(other.iteration(&policy)));
+    let outcome = tokio::time::timeout(Duration::from_millis(500), &mut *in_flight).await;
+    assert!(
+        outcome.is_err(),
+        "the other dispatch must still hold its claims: {outcome:?}"
+    );
+    let claimed = harness.kv.acquired();
+    assert!(claimed.len() >= 2, "{claimed:?}");
+
+    let outcome = settled.iteration(&policy).await;
+    assert_matches!(outcome, Ok(()), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, Vec::new());
+    for key in &claimed {
+        assert!(harness.kv.value(key).is_some(), "{key}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recovery_pass_that_could_not_read_the_claims_is_repeated() {
+    let harness = Harness::new().await;
+    let now = at("2026-05-24T10:00:00Z");
+    harness
+        .holodex
+        .set(vec![upcoming("v1", at("2026-05-24T10:05:30Z"))]);
+    let policy = Policy::default();
+    let dead = harness.checker(now);
+    let _reply = harness.kv.delay_claim_reply(1);
+    let mut killed = std::mem::ManuallyDrop::new(Box::pin(dead.iteration(&policy)));
+    let outcome = tokio::time::timeout(Duration::from_millis(500), &mut *killed).await;
+    assert!(
+        outcome.is_err(),
+        "the dispatch must die while it holds claims: {outcome:?}"
+    );
+    assert_eq!(harness.deliveries().await, Vec::new());
+
+    let restarted = harness.checker(now);
+    harness.kv.fail(true);
+    let outcome = restarted.iteration(&policy).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, Vec::new());
+
+    harness.kv.fail(false);
+    let outcome = restarted.iteration(&policy).await;
+    assert_matches!(outcome, Ok(()), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, both_rooms("v1"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_alarm_missed_by_a_failed_first_check_is_recovered_by_the_next() {
+    let harness = Harness::new().await;
+    let now = at("2026-05-24T10:02:00Z");
+    harness
+        .holodex
+        .set(vec![stream("started", "live", at("2026-05-24T10:01:00Z"))]);
+    let policy = Policy::default();
+    let dead = harness.checker(now);
+    let _reply = harness.kv.delay_claim_reply(1);
+    let mut killed = std::mem::ManuallyDrop::new(Box::pin(dead.iteration(&policy)));
+    let outcome = tokio::time::timeout(Duration::from_millis(500), &mut *killed).await;
+    assert!(
+        outcome.is_err(),
+        "the dispatch must die while it holds claims: {outcome:?}"
+    );
+
+    let restarted = harness.checker(now);
+    harness.holodex.fail(true);
+    let outcome = restarted.iteration(&policy).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, Vec::new());
+
+    harness.holodex.fail(false);
+    let outcome = restarted.iteration(&policy).await;
+    assert_matches!(outcome, Ok(()), "{outcome:?}");
+    assert_eq!(harness.deliveries().await, both_rooms("started"));
 }

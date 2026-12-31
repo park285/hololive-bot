@@ -1,5 +1,6 @@
 use hololive_db::postgres::{Querier, Statement, Tx};
 
+use std::assert_matches;
 use std::time::Duration;
 
 use super::fixture::{Fixture, SOPHIA};
@@ -227,7 +228,7 @@ async fn stale_worker_settle_after_reclaim_returns_lease_lost_and_preserves_pend
         .settle_notice(&stale, Settlement::sent(5, true))
         .await
         .expect_err("stale worker must lose lease");
-    assert!(matches!(err, Error::LeaseLost));
+    assert_matches!(err, Error::LeaseLost);
     assert_eq!(
         fx.texts("SELECT status || ':' || COALESCE(rooms::text, '-') FROM schedule_poster_notices")
             .await,
@@ -264,7 +265,7 @@ async fn expired_lease_settle_before_reclaim_returns_lease_lost() {
         .settle_notice(&notice, Settlement::sent(1, true))
         .await
         .expect_err("expired lease must be rejected");
-    assert!(matches!(err, Error::LeaseLost));
+    assert_matches!(err, Error::LeaseLost);
     assert_eq!(
         fx.texts("SELECT status FROM schedule_poster_notices").await,
         ["pending"]
@@ -304,7 +305,7 @@ async fn settle_after_concurrent_worker_settlement_returns_lease_lost() {
         .settle_notice(&first, Settlement::skipped())
         .await
         .expect_err("already settled notice must return LeaseLost");
-    assert!(matches!(err, Error::LeaseLost));
+    assert_matches!(err, Error::LeaseLost);
     assert_eq!(
         fx.texts("SELECT status || ':' || COALESCE(rooms::text, '-') FROM schedule_poster_notices")
             .await,
@@ -340,7 +341,7 @@ async fn failed_fenced_settle_does_not_absorb_pending_changed_notices() {
         .settle_notice(&stale, Settlement::sent(9, true))
         .await
         .expect_err("stale settle must not absorb sibling changes");
-    assert!(matches!(err, Error::LeaseLost));
+    assert_matches!(err, Error::LeaseLost);
     assert_eq!(
         stored(&fx).await,
         ["published:-:pending:-", "changed:201:pending:-"]

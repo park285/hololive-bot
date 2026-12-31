@@ -136,8 +136,9 @@ pub fn collected_poster_id(channel_id: &str, week: Week) -> i64 {
         iso_date(week.end())
     );
     let hash = digest(&SHA256, key.as_bytes());
-    let head: [u8; 8] = hash.as_ref()[..8]
-        .try_into()
+    let head = *hash
+        .as_ref()
+        .first_chunk::<8>()
         .expect("SHA-256 digest is 32 bytes");
     let top = u64::from_be_bytes(head) >> 4;
     i64::try_from(top).expect("60-bit digest fits in i64") + 1
