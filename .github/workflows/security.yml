@@ -89,6 +89,9 @@ jobs:
     if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CARGO_AUDIT_VERSION: 0.23.0
+      CARGO_DENY_VERSION: 0.22.3
     steps:
       - name: Checkout hololive-bot
         id: repo
@@ -98,13 +101,10 @@ jobs:
           path: hololive-bot
           persist-credentials: false
 
-      - name: Install Rust toolchain
-        run: rustup toolchain install
-
-      - name: Install audit tools
-        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd
-        with:
-          tool: cargo-audit@0.23.0,cargo-deny@0.22.3
+      - name: Install Rust toolchain and audit tools
+        run: |
+          rustup toolchain install
+          cargo install --locked "cargo-audit@${CARGO_AUDIT_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
 
       - name: cargo audit and cargo deny
         run: bash scripts/ci/rust-gate.sh --audit
