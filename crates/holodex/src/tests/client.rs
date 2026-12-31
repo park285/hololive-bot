@@ -198,8 +198,12 @@ async fn oversized_responses_fail_without_a_retry() {
 async fn slow_attempts_stop_after_three_timeouts() {
     let server = serve(
         H2,
-        always(Reply {
-            delay: Duration::from_secs(5),
+        Arc::new(|_, path| Reply {
+            delay: if path.contains("/users/live") {
+                Duration::from_secs(5)
+            } else {
+                Duration::ZERO
+            },
             ..Reply::json("[]")
         }),
     )
@@ -207,6 +211,7 @@ async fn slow_attempts_stop_after_three_timeouts() {
     let mut config = config(&server, 9);
     config.per_attempt_timeout = Duration::from_millis(200);
     let client = client(&server, config, None);
+    client.get("/channels", &[]).await.expect("connection");
 
     let error = client
         .get("/users/live", &[("channels", "UC1")])
@@ -215,7 +220,12 @@ async fn slow_attempts_stop_after_three_timeouts() {
 
     assert!(error.is_timeout(), "{error:?}");
     assert!(!error.to_string().contains("channels"));
-    assert_eq!(server.seen().len(), 3);
+    let slow = server
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.path_and_query.contains("/users/live"))
+        .count();
+    assert_eq!(slow, 3);
 }
 
 #[tokio::test]
