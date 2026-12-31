@@ -42,9 +42,7 @@ PostgreSQL은 여러 프로세스가 함께 쓰는 상태를 소유합니다. �
 | YouTube 발송 원장 | `youtube_notification_*`, `youtube_content_alarm_tracking`, `youtube_community_shorts_alarm_states` | 발송 의도와 추적 시작은 API, 발송·정산과 발송 표시는 worker |
 | 마이그레이션 원장 | `schema_migrations`, `schema_migration_checksums` | `db-migrate` |
 
-현재 코드가 읽거나 쓰지 않는 표는 `member_schedule_card_templates`, `message_strings`, `notification_template_revisions`, `notification_templates`, `source_observation_consumer_offsets`, `youtube_channel_profiles`, `youtube_community_shorts_source_posts`, `youtube_notification_delivery_telemetry`입니다.
-기존 DB와 신규 설치의 스키마를 같게 유지하려고 기준선에 남겨 두었습니다.
-제거하려면 이전 이미지로 롤백할 필요가 없는지 확인하고 별도 승인된 epoch-5 후속 마이그레이션을 사용합니다.
+미사용 과거 표 8종(`member_schedule_card_templates`, `message_strings`, `notification_template_revisions`, `notification_templates`, `source_observation_consumer_offsets`, `youtube_channel_profiles`, `youtube_community_shorts_source_posts`, `youtube_notification_delivery_telemetry`)과 `notification_template_row_version()` 함수는 epoch-5 후속 마이그레이션 `003_epoch5_drop_retired_tables.sql`에서 제거했습니다.
 
 ## Split Rules
 

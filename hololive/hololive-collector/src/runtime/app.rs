@@ -432,7 +432,7 @@ impl Started {
     }
 
     fn event_grade(&self, collection: &Arc<Collection>) {
-        let Some(helper) = collection.infra.event_grade.clone() else {
+        let Some(client) = collection.infra.event_grade.clone() else {
             return;
         };
         let (collection, token, reporter) = (
@@ -443,10 +443,10 @@ impl Started {
         self.tasks.spawn(async move {
             let runner = eventgrade::Runner::new(
                 collection.infra.pool.clone(),
-                &*helper,
+                &*client,
                 &collection.instance_id,
             );
-            if let Err(error) = runner.run(&token, helper.done()).await {
+            if let Err(error) = runner.run(&token).await {
                 reporter.report(Failure::wrap("event grade runner", error));
             }
         });

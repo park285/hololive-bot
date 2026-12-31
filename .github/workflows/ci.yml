@@ -53,7 +53,7 @@ jobs:
           emit_all() {
             {
               echo "formal=true"
-              echo "helpers=youtubejs eventgrade xspaces"
+              echo "helpers=youtubejs xspaces"
               echo "rust_packages=all"
               echo "script_tests=true"
               echo "script_test_packages=all"
@@ -155,9 +155,6 @@ jobs:
               hololive/hololive-collector/youtubejs/*)
                 helpers[youtubejs]=1
                 test_packages[hololive-collector-youtubejs]=1 ;;
-              hololive/hololive-collector/eventgrade/*)
-                helpers[eventgrade]=1
-                test_packages[hololive-collector-providers]=1 ;;
               hololive/hololive-alarm-worker/xspaces/*)
                 helpers[xspaces]=1 ;;
               scripts/build/*|scripts/ci/check-release-artifact.sh|scripts/deploy/ap-hosts/*)
@@ -292,12 +289,6 @@ jobs:
         timeout-minutes: 10
         working-directory: hololive/hololive-collector/youtubejs
         run: node --run check
-
-      - name: Event Grade helper tests
-        if: contains(needs.changes.outputs.helpers, 'eventgrade')
-        timeout-minutes: 5
-        working-directory: hololive/hololive-collector/eventgrade
-        run: node --run test
 
       - name: X Spaces helper tests
         if: contains(needs.changes.outputs.helpers, 'xspaces')
@@ -456,7 +447,7 @@ jobs:
           if [[ "$HELPERS" == none ]]; then
             test "$HELPERS_RESULT" = skipped
           else
-            [[ "$HELPERS" =~ ^(youtubejs|eventgrade|xspaces)([[:space:]](youtubejs|eventgrade|xspaces))*$ ]]
+            [[ "$HELPERS" =~ ^(youtubejs|xspaces)([[:space:]](youtubejs|xspaces))*$ ]]
             test "$HELPERS_RESULT" = success
           fi
           [[ "$SCRIPT_TESTS_RESULT" == success || ( "$SCRIPT_TESTS" == false && "$SCRIPT_TESTS_RESULT" == skipped ) ]]

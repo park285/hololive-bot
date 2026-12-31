@@ -1,31 +1,8 @@
 use hololive_model::contracts::eventgrade::{Binding, Chapter, Rank, Score};
 use hololive_shared::rfc3339::Timestamp;
-use serde::{Deserialize, Serialize};
-
-use super::secret::GameConfig;
+use serde::Deserialize;
 
 pub const PROTOCOL_VERSION: i64 = 1;
-
-#[derive(Serialize)]
-pub struct Bootstrap<'a> {
-    pub version: i64,
-    pub secret: &'a GameConfig,
-}
-
-#[derive(Serialize)]
-pub struct RegionRequest<'a> {
-    pub version: i64,
-    pub operation: &'static str,
-    pub region: &'a str,
-}
-
-#[derive(Serialize)]
-pub struct AckRequest<'a> {
-    pub version: i64,
-    pub operation: &'static str,
-    pub region: &'a str,
-    pub conflicts: &'a [String],
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BorderQuery {
@@ -34,38 +11,6 @@ pub struct BorderQuery {
     pub chapter_id: String,
     pub final_after: Timestamp,
     pub binding_observed_at: Timestamp,
-}
-
-#[derive(Serialize)]
-pub struct BorderRequest<'a> {
-    pub version: i64,
-    pub operation: &'static str,
-    pub region: &'a str,
-    pub event_id: &'a str,
-    pub chapter_id: &'a str,
-    pub final_after: Timestamp,
-    pub binding_observed_at: Timestamp,
-}
-
-impl<'a> BorderRequest<'a> {
-    pub const fn new(query: &'a BorderQuery) -> Self {
-        Self {
-            version: PROTOCOL_VERSION,
-            operation: "border",
-            region: query.region.as_str(),
-            event_id: query.event_id.as_str(),
-            chapter_id: query.chapter_id.as_str(),
-            final_after: query.final_after,
-            binding_observed_at: query.binding_observed_at,
-        }
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Status {
-    pub version: i64,
-    pub status: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

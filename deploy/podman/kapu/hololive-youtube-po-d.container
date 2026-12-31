@@ -1,6 +1,7 @@
 # collector-d의 PO issuer. iris-seoul의 hololive-youtube-po-b와 같은 격리 조건이다.
 [Unit]
 Description=hololive YouTube PO issuer for collector d
+StartLimitIntervalSec=0
 
 [Container]
 ContainerName=hololive-youtube-po-d
@@ -24,12 +25,19 @@ ShmSize=64m
 Volume=hololive-youtube-po-d.volume:/run/hololive-youtube-po:idmap
 HealthCmd=["/app/bin/po-broker","--healthcheck","--socket","/run/hololive-youtube-po/worker.sock"]
 HealthInterval=30s
+HealthTimeout=5s
 HealthStartPeriod=30s
+HealthStartupCmd=["/app/bin/po-broker","--healthcheck","--socket","/run/hololive-youtube-po/worker.sock"]
+HealthStartupInterval=2s
+HealthStartupTimeout=5s
+Notify=healthy
+LogDriver=journald
 # 중앙 po-c와 같이, 재시작 카운트가 issuer generation 교체 횟수라 unhealthy 자동 kill을 두지 않는다.
 
 [Service]
 Restart=always
 RestartSec=5
+TimeoutStartSec=120
 
 [Install]
 WantedBy=multi-user.target

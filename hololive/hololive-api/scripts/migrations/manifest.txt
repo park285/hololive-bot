@@ -1,2 +1,3 @@
 001 001_schema_epoch5_baseline.sql
 002 002_epoch5_collab_decisions.sql
+003 003_epoch5_drop_retired_tables.sql

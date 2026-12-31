@@ -4,6 +4,7 @@ Description=hololive collector d
 Requires=hololive-youtube-po-d.service
 After=hololive-youtube-po-d.service network-online.target tailscaled.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Container]
 ContainerName=hololive-collector-d
@@ -82,12 +83,19 @@ Volume=/etc/hololive-bot/collector-d/worker-profile-release:/run/hololive-bot/wo
 Volume=hololive-youtube-po-d.volume:/run/hololive-youtube-po:ro,idmap
 HealthCmd=["./bin/healthcheck","--container","https://127.0.0.1:30015/ready"]
 HealthInterval=30s
+HealthTimeout=7s
+HealthRetries=3
 HealthStartPeriod=180s
+HealthStartupCmd=["./bin/healthcheck","--container","https://127.0.0.1:30015/ready"]
+HealthStartupInterval=5s
+HealthStartupTimeout=7s
+Notify=healthy
 LogDriver=journald
 
 [Service]
 Restart=always
 RestartSec=10
+TimeoutStartSec=300
 TimeoutStopSec=90
 
 [Install]

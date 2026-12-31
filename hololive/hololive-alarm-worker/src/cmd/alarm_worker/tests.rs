@@ -36,3 +36,28 @@ fn an_invalid_profile_check_reports_the_load_failure() {
         "{text}"
     );
 }
+
+#[test]
+fn unrecognized_arguments_exit_with_usage_before_starting_the_runtime() {
+    let dir = TempDir::new().expect("dir");
+    let env = env(dir.path(), &[]);
+    for args in [
+        vec!["--unknown".to_owned()],
+        vec!["--check-templates".to_owned(), "extra".to_owned()],
+    ] {
+        let mut stderr = Vec::new();
+        let code = run(
+            &Invocation {
+                args: &args,
+                env: &env,
+            },
+            &mut stderr,
+        );
+        assert_eq!(code, 2, "{args:?}");
+        assert!(
+            String::from_utf8(stderr)
+                .expect("utf-8")
+                .starts_with("usage: alarm-worker ")
+        );
+    }
+}

@@ -10,12 +10,6 @@ RUN --mount=type=cache,target=/root/.npm chmod u=rwX,go=rX package.json package-
 COPY hololive/hololive-collector/youtubejs/src ./src
 RUN chmod -R u=rwX,go=rX ./src && rm -f ./src/*.test.mjs
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS eventgrade-build
-ARG NODE_VERSION
-WORKDIR /app/eventgrade
-COPY hololive/hololive-collector/eventgrade/server.mjs ./
-RUN test "$(node --version)" = "v${NODE_VERSION}" && chmod -R u=rwX,go=rX /app/eventgrade
-
 FROM --platform=$TARGETPLATFORM docker.io/library/node:${NODE_VERSION}-alpine${ALPINE_VERSION}@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS youtubejs-runtime
 
 FROM --platform=$TARGETPLATFORM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS glibc-runtime
@@ -95,7 +89,6 @@ COPY --from=youtubejs-runtime --link /usr/lib/libatomic.so.1* /usr/lib/
 COPY --from=youtubejs-runtime --link /usr/local/bin/node /usr/local/bin/node
 COPY --from=builder --link --chown=1000:1000 /dist ./
 COPY --from=youtubejs-build --chown=1000:1000 /app/youtubejs ./youtubejs
-COPY --from=eventgrade-build --chown=1000:1000 /app/eventgrade ./eventgrade
 
 EXPOSE 30025/tcp 30025/udp 30096/tcp
 

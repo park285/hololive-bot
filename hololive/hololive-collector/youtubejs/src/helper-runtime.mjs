@@ -2,6 +2,7 @@
 import { createFetchTransport } from "./fetch-transport.mjs";
 import { currentRequestSignal } from "./request-context.mjs";
 import { rpcErrorResult } from "./rpc-execution.mjs";
+import { isRecord } from "./rpc-validation-primitives.mjs";
 
 export const RuntimeState = Object.freeze({
   UNCONFIGURED: "UNCONFIGURED",
@@ -313,14 +314,6 @@ function boundedInt(record, field, min, max) {
     throw new HelperHTTPError(400, "invalid_request", `${field} is invalid`);
   }
   return Number(value);
-}
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** @param {unknown} error */

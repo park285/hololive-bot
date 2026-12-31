@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
-use super::helper::HelperError;
+use super::client::ClientError;
 use super::wire::{BorderQuery, BorderResponse, CatalogResponse, PROTOCOL_VERSION};
 
 pub const COLLECTOR_ROLE: &str = "hololive_collector_c";
@@ -35,18 +35,18 @@ pub trait GameClient: Sync {
     fn catalog(
         &self,
         region: &str,
-    ) -> impl Future<Output = Result<CatalogResponse, HelperError>> + Send;
+    ) -> impl Future<Output = Result<CatalogResponse, ClientError>> + Send;
 
     fn border(
         &self,
         query: &BorderQuery,
-    ) -> impl Future<Output = Result<BorderResponse, HelperError>> + Send;
+    ) -> impl Future<Output = Result<BorderResponse, ClientError>> + Send;
 
     fn acknowledge(
         &self,
         region: &str,
         conflicts: &[String],
-    ) -> impl Future<Output = Result<(), HelperError>> + Send;
+    ) -> impl Future<Output = Result<(), ClientError>> + Send;
 }
 
 #[derive(Debug, Error)]
@@ -55,12 +55,10 @@ pub enum RunError {
     Session(postgres::Error),
     #[error("event grade collection requires the collector c database login")]
     WrongSession,
-    #[error("event grade helper exited")]
-    HelperExited,
     #[error("claim: {0}")]
     Claim(postgres::Error),
     #[error("collect: {0}")]
-    Collect(HelperError),
+    Collect(ClientError),
     #[error("event grade collection cancelled")]
     Cancelled,
     #[error("invalid event grade catalog identity")]
@@ -132,46 +130,18 @@ impl<G: GameClient> Runner<G> {
         }
     }
 
-    pub async fn run(
-        &self,
-        shutdown: &CancellationToken,
-        helper_done: impl Future<Output = ()>,
-    ) -> Result<(), RunError> {
+    pub async fn run(&self, shutdown: &CancellationToken) -> Result<(), RunError> {
         let mut ticks = interval_at(Instant::now() + CYCLE, CYCLE);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let mut helper_done = std::pin::pin!(helper_done);
         loop {
             if shutdown.is_cancelled() {
                 return Ok(());
             }
-            if self.run_cycle(shutdown, helper_done.as_mut()).await {
-                return Err(RunError::HelperExited);
-            }
+            self.cycle(shutdown).await;
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => return Ok(()),
-                () = &mut helper_done => return Err(RunError::HelperExited),
                 _ = ticks.tick() => {}
-            }
-        }
-    }
-
-    async fn run_cycle(
-        &self,
-        shutdown: &CancellationToken,
-        mut helper_done: std::pin::Pin<&mut impl Future<Output = ()>>,
-    ) -> bool {
-        let stop = shutdown.child_token();
-        let mut helper_exited = false;
-        let mut cycle = std::pin::pin!(self.cycle(&stop));
-        loop {
-            tokio::select! {
-                biased;
-                () = helper_done.as_mut(), if !helper_exited => {
-                    helper_exited = true;
-                    stop.cancel();
-                }
-                () = &mut cycle => return helper_exited,
             }
         }
     }

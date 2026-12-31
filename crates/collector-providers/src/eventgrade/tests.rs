@@ -5,13 +5,7 @@ use hololive_shared::strictjson;
 use time::OffsetDateTime;
 
 use super::runner::{catalog_body, cutoff_body};
-use super::secret::GameConfig;
-use super::wire::{
-    AckRequest, Bootstrap, BorderQuery, BorderRequest, BorderResponse, CatalogResponse,
-    PROTOCOL_VERSION, RegionRequest, Status,
-};
-
-const FIXTURE_CONFIG: &str = r#"{"app_version":"fixture-app","api_secret":"fixture-api","credentials":{"jp":"fixture-jp","us":"fixture-us","as":"fixture-as"}}"#;
+use super::wire::{BorderQuery, BorderResponse, CatalogResponse};
 
 fn utc(at: SystemTime) -> String {
     Timestamp::new(OffsetDateTime::from(at))
@@ -27,87 +21,6 @@ fn border_query(final_after: &str, binding_observed_at: &str) -> BorderQuery {
         chapter_id: "c1".to_owned(),
         final_after: final_after.parse().expect("final_after"),
         binding_observed_at: binding_observed_at.parse().expect("binding_observed_at"),
-    }
-}
-
-#[test]
-fn requests_encode_protocol_version_and_operation_fields() {
-    let config: GameConfig = strictjson::decode(FIXTURE_CONFIG.as_bytes()).expect("fixture");
-    let bootstrap = serde_json::to_string(&Bootstrap {
-        version: PROTOCOL_VERSION,
-        secret: &config,
-    })
-    .expect("bootstrap");
-    assert!(
-        bootstrap.contains(r#""version":1"#)
-            && bootstrap.contains(r#""app_version":"fixture-app""#)
-    );
-
-    let catalog = serde_json::to_string(&RegionRequest {
-        version: PROTOCOL_VERSION,
-        operation: "catalog",
-        region: "us",
-    })
-    .expect("catalog");
-    assert_eq!(
-        catalog,
-        r#"{"version":1,"operation":"catalog","region":"us"}"#
-    );
-
-    let conflicts = vec!["gone".to_owned(), "x-1".to_owned()];
-    let ack = serde_json::to_string(&AckRequest {
-        version: PROTOCOL_VERSION,
-        operation: "ack",
-        region: "jp",
-        conflicts: &conflicts,
-    })
-    .expect("ack");
-    assert_eq!(
-        ack,
-        r#"{"version":1,"operation":"ack","region":"jp","conflicts":["gone","x-1"]}"#
-    );
-
-    let query = border_query("2026-04-10T10:00:00+09:00", "2026-04-10T00:00:00Z");
-    let border = serde_json::to_string(&BorderRequest::new(&query)).expect("border");
-    for needle in [
-        r#""version":1"#,
-        r#""operation":"border""#,
-        r#""region":"jp""#,
-        r#""event_id":"e1""#,
-        r#""chapter_id":"c1""#,
-    ] {
-        assert!(border.contains(needle), "missing {needle} in {border}");
-    }
-}
-
-#[test]
-fn status_decoding_validates_protocol_version_and_strict_json() {
-    let valid = |raw: &str, want: &str| {
-        strictjson::decode::<Status>(raw.as_bytes())
-            .is_ok_and(|status| status.version == PROTOCOL_VERSION && status.status == want)
-    };
-    for (raw, want, expected) in [
-        (r#"{"version":1,"status":"ready"}"#, "ready", true),
-        (
-            r#"{"version":1,"status":"acknowledged"}"#,
-            "acknowledged",
-            true,
-        ),
-        (r#"{"version":2,"status":"ready"}"#, "ready", false),
-        (
-            r#"{"version":1,"status":"ready","extra":1}"#,
-            "ready",
-            false,
-        ),
-        (r#"{"version":1,"status":true}"#, "ready", false),
-        (
-            r#"{"version":1,"status":"ready","status":"ready"}"#,
-            "ready",
-            false,
-        ),
-        (r#"{"version":1,"status":"ready"}"#, "acknowledged", false),
-    ] {
-        assert_eq!(valid(raw, want), expected, "{raw}");
     }
 }
 

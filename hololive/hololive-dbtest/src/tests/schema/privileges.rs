@@ -8,7 +8,7 @@ use crate::{TestDatabase, apply_migrations};
 const WORKER: &str = "hololive_alarm_worker";
 const RUNTIME: &str = "hololive_runtime";
 const SCRAPER: &str = "hololive_scraper";
-const WORKER_TABLES: [(&str, &str); 33] = [
+const WORKER_TABLES: [(&str, &str); 30] = [
     ("public.alarm_dispatch_closeout_receipts", "r"),
     ("public.alarm_dispatch_deliveries", "arwd"),
     ("public.alarm_dispatch_event_collisions", "arw"),
@@ -28,8 +28,6 @@ const WORKER_TABLES: [(&str, &str); 33] = [
     ("public.kakao_room_delivery_pauses", "ar"),
     ("public.kakao_rooms", "arw"),
     ("public.members", "r"),
-    ("public.message_strings", "r"),
-    ("public.notification_templates", "r"),
     ("public.x_space_session", "rw"),
     ("public.x_space_starts", "ard"),
     ("public.youtube_confirmed_collabs", "r"),
@@ -38,12 +36,11 @@ const WORKER_TABLES: [(&str, &str); 33] = [
     ("public.youtube_live_sessions", "r"),
     ("public.youtube_notification_delivery", "arw"),
     ("public.youtube_notification_delivery_ledger", "arwd"),
-    ("public.youtube_notification_delivery_telemetry", "arwd"),
     ("public.youtube_notification_outbox", "rwd"),
     ("public.youtube_notification_send_request", "arwd"),
     ("public.youtube_schedule_items", "r"),
 ];
-const WORKER_SEQUENCES: [(&str, &str); 8] = [
+const WORKER_SEQUENCES: [(&str, &str); 7] = [
     ("public.alarm_dispatch_deliveries_id_seq", "U"),
     ("public.alarm_dispatch_event_collisions_id_seq", "U"),
     ("public.alarm_dispatch_events_id_seq", "U"),
@@ -51,7 +48,6 @@ const WORKER_SEQUENCES: [(&str, &str); 8] = [
     ("public.alarms_id_seq", "U"),
     ("public.event_grade_requests_id_seq", "U"),
     ("public.youtube_notification_delivery_id_seq", "U"),
-    ("public.youtube_notification_delivery_telemetry_id_seq", "U"),
 ];
 const TABLE_ACL: Statement = Statement::asset(
     "SELECT format('%I.%I', namespace.nspname, relation.relname),

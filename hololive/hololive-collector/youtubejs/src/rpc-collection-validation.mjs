@@ -12,6 +12,7 @@ import {
   maxScheduleMetadataLookups,
   nonemptyStringField,
   nonnegativeIntegerField,
+  oneOf,
   optionalBoolean,
   optionalNullableString,
   optionalResponseString,
@@ -417,16 +418,16 @@ function validatePagination(record) {
   return validatedPagination({ page_count, exhausted, continuity, termination_reason });
 }
 
+const liveStatuses = /** @type {const} */ (["LIVE", "UPCOMING", "ENDED"]);
+const photoKinds = /** @type {const} */ (["avatar", "banner"]);
+
 /**
  * @param {Record<string, unknown>} record
  * @returns {import("./contracts.d.ts").LiveStatus}
  */
 function validateLiveStatus(record) {
-  const value = nonemptyStringField(record, "status");
-  if (value === "LIVE" || value === "UPCOMING" || value === "ENDED") {
-    return value;
-  }
-  throw new RpcResponseError("live session status is invalid");
+  nonemptyStringField(record, "status");
+  return oneOf(record, "status", liveStatuses, "live session status is invalid");
 }
 
 /**
@@ -434,11 +435,8 @@ function validateLiveStatus(record) {
  * @returns {import("./contracts.d.ts").PhotoKind}
  */
 function validatePhotoKind(record) {
-  const value = nonemptyStringField(record, "kind");
-  if (value === "avatar" || value === "banner") {
-    return value;
-  }
-  throw new RpcResponseError("photo kind is invalid");
+  nonemptyStringField(record, "kind");
+  return oneOf(record, "kind", photoKinds, "photo kind is invalid");
 }
 
 /**

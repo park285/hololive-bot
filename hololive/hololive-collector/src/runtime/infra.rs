@@ -18,7 +18,6 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::config::{Config, RuntimeConfig};
 
-pub const EVENT_GRADE_SCRIPT: &str = "/app/eventgrade/server.mjs";
 pub const DATABASE_POOL: RuntimePool<'static> = RuntimePool {
     name: "collector",
     reserved_conns: 1,
@@ -37,7 +36,7 @@ pub struct Infrastructure {
     pub rpc_metrics: Arc<RpcMetrics>,
     pub holodex: Arc<HolodexClient>,
     pub official: Arc<OfficialClient>,
-    pub event_grade: Option<Arc<eventgrade::Helper>>,
+    pub event_grade: Option<Arc<eventgrade::Client>>,
 }
 
 pub struct DatabaseWait {
@@ -92,12 +91,10 @@ impl Infrastructure {
                 .err()
         };
         let event_grade = async {
-            self.event_grade
-                .as_ref()?
-                .close_before(deadline)
-                .await
-                .context("close event grade helper")
-                .err()
+            if let Some(client) = self.event_grade.as_ref() {
+                client.close().await;
+            }
+            None
         };
         let pool = async { close_pool(&self.pool, deadline).await.err() };
         let closed = <[Option<Failure>; 3]>::from(tokio::join!(helper, event_grade, pool));
@@ -270,7 +267,7 @@ async fn open_event_grade(
     pool: &Pool,
     collector: &Config,
     deadline: Instant,
-) -> Result<Option<Arc<eventgrade::Helper>>, Failure> {
+) -> Result<Option<Arc<eventgrade::Client>>, Failure> {
     if !collector.policy.event_grade_enabled {
         return Ok(None);
     }
@@ -283,13 +280,7 @@ async fn open_event_grade(
         .await
         .context("verify event grade session: startup deadline exceeded")?
         .context("verify event grade session")?;
-    let helper = eventgrade::Helper::open_before(
-        Path::new(&collector.limits.youtubejs_node_path),
-        Path::new(EVENT_GRADE_SCRIPT),
-        Path::new(&collector.limits.event_grade_secret_file),
-        deadline,
-    )
-    .await
-    .context("open event grade helper")?;
-    Ok(Some(Arc::new(helper)))
+    let client = eventgrade::Client::open(Path::new(&collector.limits.event_grade_secret_file))
+        .context("open event grade client")?;
+    Ok(Some(Arc::new(client)))
 }

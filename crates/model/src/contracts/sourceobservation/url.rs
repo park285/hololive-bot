@@ -1,9 +1,50 @@
+use std::borrow::Cow;
 use std::net::Ipv6Addr;
+
+use percent_encoding::{AsciiSet, percent_decode_str, percent_encode};
 
 use super::error::{Checked, reject};
 use super::text::validate_identifier;
+use crate::PATH_SEGMENT;
 
 const MAX_URL_BYTES: usize = 2048;
+
+const HOST_ESCAPE_SET: &AsciiSet = &PATH_SEGMENT
+    .remove(b'!')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b':')
+    .remove(b'[')
+    .remove(b']')
+    .remove(b'<')
+    .remove(b'>')
+    .remove(b'"');
+
+const PATH_ESCAPE_SET: &AsciiSet = &PATH_SEGMENT
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b'/')
+    .remove(b':')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b'@');
+
+const FRAGMENT_ESCAPE_SET: &AsciiSet = &PATH_ESCAPE_SET
+    .remove(b'?')
+    .remove(b'!')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*');
 
 pub(super) fn validate_https_url(name: &str, value: &str) -> Checked<()> {
     validate_identifier(name, value, MAX_URL_BYTES)?;
@@ -39,7 +80,9 @@ impl<'a> HttpsUrl<'a> {
     }
 
     pub fn path(&self) -> String {
-        unescape(self.path)
+        percent_decode_str(self.path)
+            .decode_utf8_lossy()
+            .into_owned()
     }
 
     pub const fn query(&self) -> Option<&'a str> {
@@ -48,11 +91,11 @@ impl<'a> HttpsUrl<'a> {
 
     fn canonical(&self) -> String {
         let mut out = String::from("https://");
-        escape_into(&mut out, &unescape_bytes(self.host), host_byte);
+        push_encoded(&mut out, self.host, HOST_ESCAPE_SET);
         if valid_encoded(self.path, path_byte) {
             out.push_str(self.path);
         } else {
-            escape_into(&mut out, &unescape_bytes(self.path), path_escape_free);
+            push_encoded(&mut out, self.path, PATH_ESCAPE_SET);
         }
         if let Some(query) = self.query {
             out.push('?');
@@ -63,7 +106,7 @@ impl<'a> HttpsUrl<'a> {
             if valid_encoded(fragment, fragment_byte) {
                 out.push_str(fragment);
             } else {
-                escape_into(&mut out, &unescape_bytes(fragment), fragment_escape_free);
+                push_encoded(&mut out, fragment, FRAGMENT_ESCAPE_SET);
             }
         }
         out
@@ -162,7 +205,7 @@ fn parse_literal(host: &str) -> Result<&str, ()> {
         .find("%25")
         .map_or((literal, None), |at| (&literal[..at], Some(&literal[at..])));
     escapes(address, Mode::Host)?;
-    let address = unescape(address);
+    let address = percent_decode_str(address).decode_utf8_lossy();
     if let Some(zone) = zone {
         escapes(zone, Mode::Zone)?;
         if zone.len() == 3 {
@@ -241,43 +284,14 @@ const fn host_byte(byte: u8) -> bool {
         )
 }
 
-fn unescape(text: &str) -> String {
-    String::from_utf8_lossy_owned(unescape_bytes(text))
-}
-
-fn unescape_bytes(text: &str) -> Vec<u8> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        if let Some(value) = escaped(bytes, index).filter(|_| byte == b'%') {
-            out.push(value);
-            index += 3;
-        } else {
-            out.push(byte);
-            index += 1;
-        }
-    }
-    out
+fn push_encoded(out: &mut String, text: &str, set: &'static AsciiSet) {
+    let decoded: Cow<'_, [u8]> = percent_decode_str(text).into();
+    out.extend(percent_encode(&decoded, set));
 }
 
 fn valid_encoded(text: &str, keep: fn(u8) -> bool) -> bool {
     text.bytes().all(|byte| byte == b'%' || keep(byte))
 }
-
-fn escape_into(out: &mut String, bytes: &[u8], keep: fn(u8) -> bool) {
-    for &byte in bytes {
-        if keep(byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-    }
-}
-
-const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
 const fn unreserved(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
@@ -296,16 +310,4 @@ const fn path_byte(byte: u8) -> bool {
 
 const fn fragment_byte(byte: u8) -> bool {
     path_byte(byte) || byte == b'?'
-}
-
-const fn path_escape_free(byte: u8) -> bool {
-    unreserved(byte)
-        || matches!(
-            byte,
-            b'$' | b'&' | b'+' | b',' | b'/' | b':' | b';' | b'=' | b'@'
-        )
-}
-
-const fn fragment_escape_free(byte: u8) -> bool {
-    path_escape_free(byte) || matches!(byte, b'?' | b'!' | b'(' | b')' | b'*')
 }

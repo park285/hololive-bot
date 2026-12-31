@@ -16,7 +16,7 @@ fn regular_and_startup_checks_use_the_same_fixed_targets() {
         ("quadlet/hololive-bot/hololive-alarm-worker", WORKER, true),
         ("quadlet/hololive-bot/hololive-collector-c", CENTRAL, true),
         ("podman/iris-seoul/hololive-collector-b", REMOTE, true),
-        ("podman/kapu/hololive-collector-d", REMOTE, false),
+        ("podman/kapu/hololive-collector-d", REMOTE, true),
     ] {
         let unit = read(path(&format!("deploy/{file}.container")));
         let values = |key| {

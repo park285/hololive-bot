@@ -6,6 +6,11 @@
 
 ## 미출시
 
+- collector c가 Event Grade 자료를 Node 보조 프로세스 없이 직접 받아 옵니다. 수집 주기, 발행 내용, 인증 파일 형식은 같고, collector 이미지에서 `/app/eventgrade`가 빠집니다.
+  - 시간 초과나 전송 오류가 난 연결은 다시 쓰지 않고 다음 호출에서 새로 연결합니다.
+- 쓰지 않는 표 8종과 `notification_template_row_version()` 함수를 epoch-5 마이그레이션 003으로 지웁니다. 목록은 [서비스 소유권](docs/current/SERVICE_OWNERSHIP.md)에 있습니다.
+- `hololive-api`와 `alarm-worker`는 모르는 인자를 받으면 사용법을 출력하고 종료 코드 2로 끝납니다. 전에는 인자를 무시하고 서비스를 시작했습니다.
+- kapu의 collector d와 PO 발급기 d도 시작 점검(`HealthStartupCmd`, `Notify=healthy`)을 써서, 준비 상태가 확인된 뒤에 시작을 마친 것으로 봅니다.
 - 제품 파일의 시험 전용 보조 함수·재수출을 시험 모듈로 옮기고, 쓰이지 않는 마이그레이션 시험 파일 1개를 지웠습니다. 동작은 같습니다.
 
 ## r1.2.108 - 2026-12-31

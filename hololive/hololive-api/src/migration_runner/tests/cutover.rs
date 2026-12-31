@@ -13,7 +13,6 @@ async fn rechecking_the_baseline_does_not_replay_data_conversions() {
     exec(
         &db,
         "UPDATE public.event_grade_regions SET published_seq = 1 WHERE region = 'jp';
-         UPDATE public.notification_templates SET body = '운영 본문' WHERE template_key = 'CMD_HELP';
          INSERT INTO public.schedule_posters (id, channel_id, x_user_id, post_url, image_url, posted_at, text_excerpt,
             review_status, week_start, week_end, reviewed_at, reviewed_by, rows_status, rows_extracted_at)
          VALUES (1, 'UC_a', '1', 'https://x.com/i/status/1', 'https://pbs.twimg.com/media/a.jpg', now(), '', 'confirmed',
@@ -29,10 +28,13 @@ async fn rechecking_the_baseline_does_not_replay_data_conversions() {
             &db,
             "SELECT (SELECT r.published_seq = 1 AND o.applied_seq = 0 FROM public.event_grade_regions r
                      JOIN public.event_grade_consumer_offsets o USING (region) WHERE region = 'jp')
-                AND (SELECT bool_and(body = '운영 본문') FROM public.notification_templates WHERE template_key = 'CMD_HELP')
                 AND NOT EXISTS (SELECT FROM public.schedule_poster_notices)
                 AND to_regclass('public.event_grade_collection_targets') IS NULL
-                AND to_regclass('public.notification_templates_go_backup') IS NULL",
+                AND to_regclass('public.notification_templates_go_backup') IS NULL
+                AND to_regclass('public.notification_templates') IS NULL
+                AND to_regclass('public.message_strings') IS NULL
+                AND to_regclass('public.member_schedule_card_templates') IS NULL
+                AND to_regclass('public.youtube_notification_delivery_telemetry') IS NULL",
         )
         .await
     );

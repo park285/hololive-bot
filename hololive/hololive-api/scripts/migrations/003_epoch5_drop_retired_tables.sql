@@ -1,0 +1,12 @@
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DROP TABLE public.member_schedule_card_templates;
+DROP TABLE public.message_strings;
+DROP TABLE public.notification_template_revisions;
+DROP TABLE public.notification_templates;
+DROP FUNCTION public.notification_template_row_version();
+DROP TABLE public.source_observation_consumer_offsets;
+DROP TABLE public.youtube_channel_profiles;
+DROP TABLE public.youtube_community_shorts_source_posts;
+DROP TABLE public.youtube_notification_delivery_telemetry;
+COMMIT;

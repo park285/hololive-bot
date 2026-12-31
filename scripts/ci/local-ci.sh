@@ -40,7 +40,6 @@ run_local_ci() {
     run_step "Deploy/runtime script tests" cargo test --locked -p hololive-scripttest --tests -- --test-threads=4
     if [[ "${run_collector_js}" == true ]]; then
         run_step "YouTube.js typecheck and tests" run_helper hololive-collector/youtubejs check
-        run_step "Event Grade helper tests" run_helper hololive-collector/eventgrade test
     fi
     echo "[LOCAL CI] Passed"
 }
