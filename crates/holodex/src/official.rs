@@ -28,8 +28,6 @@ mod tests;
 
 pub use error::{Error, Reason};
 pub use fields::{scheduled_at, video_id};
-#[cfg(test)]
-pub(crate) use metrics::{page_count, request_count};
 
 const API_PATH: &str = "/api/list/2";
 const DEFAULT_MAX_RESPONSE_BODY_BYTES: u64 = 2 << 20;

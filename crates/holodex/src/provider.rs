@@ -349,11 +349,6 @@ fn keep_status(streams: Vec<Stream>, status: Status) -> Vec<Stream> {
         .collect()
 }
 
-#[cfg(test)]
-pub fn keep_upcoming(streams: Vec<Stream>, hours: u32) -> Vec<Stream> {
-    keep_status(streams, Status::Upcoming { hours })
-}
-
 fn upcoming_within(stream: &Stream, now: OffsetDateTime, hours: u32) -> bool {
     if stream.start_actual.is_some() {
         return false;

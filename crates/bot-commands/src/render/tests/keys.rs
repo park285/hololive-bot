@@ -3,7 +3,7 @@ use hololive_render_calendar::{PageKind, Theme};
 use hololive_store::member::{CalendarEntry, Member};
 
 use super::support::{card_schedule, entry, member, schedule_member};
-use crate::render::calendar::{CalendarKey, CalendarMonth, hash_entries, unique_photo_urls};
+use crate::render::calendar::{CalendarKey, CalendarMonth, unique_photo_urls};
 use crate::render::photos::thumbnail_url;
 use crate::render::schedule::ScheduleKey;
 
@@ -27,7 +27,7 @@ fn pekora() -> Member {
 #[test]
 fn calendar_entry_hashes_are_stable() {
     assert_eq!(
-        hash_entries(month(2026, 1), PageKind::Empty, &[]),
+        CalendarKey::new(month(2026, 1), PageKind::Empty, Theme::PrismDaylight, &[]).entries_hash,
         "851c64f331d27053995b962d9ff5608e569538051f3b103fbea966754ebf7327"
     );
     let one = [CalendarEntry {
@@ -37,7 +37,13 @@ fn calendar_entry_hashes_are_stable() {
         ordinal: 0,
     }];
     assert_eq!(
-        hash_entries(month(2025, 12), PageKind::Birthday, &one),
+        CalendarKey::new(
+            month(2025, 12),
+            PageKind::Birthday,
+            Theme::PrismDaylight,
+            &one
+        )
+        .entries_hash,
         "822c42edd9d3edd55d5be6420d302e608b2d13c8507d5b0cfa294a355182a696"
     );
     let negative = [CalendarEntry {
@@ -50,7 +56,13 @@ fn calendar_entry_hashes_are_stable() {
         ordinal: -2,
     }];
     assert_eq!(
-        hash_entries(month(2025, 3), PageKind::Anniversary, &negative),
+        CalendarKey::new(
+            month(2025, 3),
+            PageKind::Anniversary,
+            Theme::PrismDaylight,
+            &negative
+        )
+        .entries_hash,
         "cc0a3c69f33efdbbda868c0a1dc4c4fe7f97b72e70ca2e7bfa03dfde5f6f3fe7"
     );
 }

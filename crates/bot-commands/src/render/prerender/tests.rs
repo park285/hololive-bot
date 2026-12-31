@@ -5,4 +5,8 @@ impl<Src: Sources> Prerenderer<Src> {
         self.clock = clock;
         self
     }
+
+    pub(in super::super) fn requeue_after_retry_delay(&self) {
+        self.requeue_due(Instant::now() + retry::RETRY_DELAY);
+    }
 }

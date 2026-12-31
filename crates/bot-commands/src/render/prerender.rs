@@ -19,8 +19,6 @@ use super::schedule::Schedule;
 use crate::failuretext::distinct_causes;
 
 pub(super) use dirty::{Dirty, adjacent_months, jst_day};
-#[cfg(test)]
-pub(super) use retry::RETRY_DELAY;
 use retry::{Retries, Target};
 
 pub const INTERVAL: Duration = Duration::from_mins(30);

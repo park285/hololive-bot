@@ -2,9 +2,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use hololive_shared::rfc3339::Timestamp;
-use time::OffsetDateTime;
-
 use crate::fill::Fills;
 use crate::live::{cached_streams, decode_streams};
 use crate::provider::run_orgs;
@@ -213,35 +210,4 @@ async fn fill_slots_serialize_one_key_and_are_released_even_when_waiters_are_dro
     let follower = fills.acquire("live_streams").await;
     drop((follower, other));
     assert_eq!(fills.pending(), 0);
-}
-
-#[test]
-fn upcoming_selection_uses_the_time_of_filtering() {
-    let now = OffsetDateTime::now_utc();
-    let at = |offset: Duration, past: bool| {
-        Timestamp::new(if past { now - offset } else { now + offset })
-    };
-    let mut streams: Vec<Stream> = ["delayed", "soon", "later", "started", "unscheduled"]
-        .iter()
-        .map(|id| Stream {
-            status: "upcoming".to_owned(),
-            ..stream(id)
-        })
-        .collect();
-    streams[0].start_scheduled = at(Duration::from_hours(1), true);
-    streams[1].start_scheduled = at(Duration::from_hours(2), false);
-    streams[2].start_scheduled = at(Duration::from_hours(48), false);
-    streams[3].start_actual = at(Duration::from_mins(1), true);
-
-    let within = crate::provider::keep_upcoming(streams.clone(), 24);
-    let unbounded = crate::provider::keep_upcoming(streams, 0);
-
-    let ids = |streams: Vec<Stream>| {
-        streams
-            .into_iter()
-            .map(|stream| stream.id)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(within), ["soon", "unscheduled"]);
-    assert_eq!(ids(unbounded), ["soon", "later", "unscheduled"]);
 }

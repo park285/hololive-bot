@@ -107,28 +107,6 @@ pub(super) fn succeeded() {
     with(|state| state.last_success = Some(now));
 }
 
-#[cfg(test)]
-pub fn page_count(outcome: &str, reason: Reason) -> u64 {
-    with(|state| {
-        state
-            .fallback
-            .iter()
-            .find(|((seen, why), _)| *seen == outcome && *why == reason)
-            .map_or(0, |(_, count)| *count)
-    })
-}
-
-#[cfg(test)]
-pub fn request_count(outcome: &str, reason: Reason) -> u64 {
-    with(|state| {
-        state
-            .requests
-            .iter()
-            .find(|((seen, why), _)| *seen == outcome && *why == reason)
-            .map_or(0, |(_, count)| *count)
-    })
-}
-
 pub(super) fn export(families: &mut Families) {
     with(|state| {
         for ((outcome, reason), count) in &state.fallback {
