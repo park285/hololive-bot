@@ -16,11 +16,10 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 use super::ContentRunner;
+use crate::protocol::decode_success;
 use crate::youtubejscollector::testkit::{Fail, Generations, input_with, wire};
 use crate::youtubejscollector::{ContentClient, VideoLiveCheckClient};
-use crate::{
-    ContentRequest, ContentResult, VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
-};
+use crate::{ContentRequest, ContentResult, VideoLiveCheckRequest, VideoLiveCheckResult};
 
 const CURSOR_GOLDEN: &str = include_str!("testdata/cursor.jsonl");
 const SUBJECT: &str = "UC_TEST";

@@ -14,13 +14,14 @@ use hololive_model::contracts::sourceobservation::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::protocol::decode_success;
 use crate::youtubejscollector::{
     ChannelClient, ChannelLiveCheckClient, CommunityClient, VideoLiveCheckClient,
 };
 use crate::{
     ChannelLiveCheckRequest, ChannelLiveCheckResult, ChannelRequest, ChannelResult,
     CommunityRequest, CommunityResult, DEFAULT_RESPONSE_BODY_LIMIT, Endpoint,
-    VideoLiveCheckRequest, VideoLiveCheckResult, decode_success,
+    VideoLiveCheckRequest, VideoLiveCheckResult,
 };
 
 pub const SLOT: &str = "2026-08-14T01:00:00Z";

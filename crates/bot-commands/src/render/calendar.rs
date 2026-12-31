@@ -22,8 +22,6 @@ use super::variant::{IndexFn, VariantPicker, random_index};
 
 use flight::Flights;
 pub use key::CalendarMonth;
-#[cfg(test)]
-pub(super) use key::hash_entries;
 pub(super) use key::{CalendarKey, unique_photo_urls};
 
 pub const CACHE_LIMITS: (usize, usize) = (64, 96 << 20);

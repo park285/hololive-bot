@@ -16,9 +16,7 @@ use super::support::{
 };
 use crate::render::calendar::CalendarMonth;
 use crate::render::metrics::{CacheName, Mode, Outcome, Path, PrerenderKind};
-use crate::render::prerender::{
-    Dirty, INTERVAL, Prerenderer, RETRY_DELAY, Sources, adjacent_months,
-};
+use crate::render::prerender::{Dirty, INTERVAL, Prerenderer, Sources, adjacent_months};
 use crate::render::schedule::Schedule;
 
 #[derive(Debug, thiserror::Error)]
@@ -198,7 +196,7 @@ async fn a_failed_month_is_retried_on_the_next_cycle() {
     s.prerenderer.run_once().await;
     s.stub.take_months();
     assert_eq!(s.prerenderer.run_once().await, (0, 0));
-    s.prerenderer.requeue_due(Instant::now() + RETRY_DELAY);
+    s.prerenderer.requeue_after_retry_delay();
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_months(), ["2027-01"]);
 }
@@ -213,7 +211,7 @@ async fn only_a_card_that_failed_to_load_is_retried_on_the_next_cycle() {
     s.stub.take_months();
     s.stub.take_channels();
     lock(&s.stub.fail_cards).clear();
-    s.prerenderer.requeue_due(Instant::now() + RETRY_DELAY);
+    s.prerenderer.requeue_after_retry_delay();
     assert_eq!(s.prerenderer.run_once().await, (0, 1));
     assert_eq!(s.stub.take_months(), Vec::<String>::new());
     assert_eq!(s.stub.take_channels(), ["UCactive2"]);
@@ -233,7 +231,7 @@ async fn a_card_whose_photo_failed_is_retried_on_the_next_cycle() {
     });
     assert_eq!(s.prerenderer.run_once().await, (3 * PAGES, 0));
     s.stub.take_channels();
-    s.prerenderer.requeue_due(Instant::now() + RETRY_DELAY);
+    s.prerenderer.requeue_after_retry_delay();
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_channels(), ["UCphoto"]);
 }
@@ -364,7 +362,7 @@ async fn members_sharing_a_channel_are_retried_until_all_succeed() {
     });
     assert_eq!(s.prerenderer.run_once().await, (3 * PAGES, 1));
     s.stub.take_channels();
-    s.prerenderer.requeue_due(Instant::now() + RETRY_DELAY);
+    s.prerenderer.requeue_after_retry_delay();
     s.prerenderer.run_once().await;
     assert_eq!(s.stub.take_channels(), ["UCshared"; 2]);
 }

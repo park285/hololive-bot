@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hololive_shared::rfc3339::format;
+use hololive_shared::rfc3339::{Timestamp, format};
 use hololive_shared::secret::Secret;
 use http::StatusCode;
 use time::OffsetDateTime;
@@ -284,6 +284,45 @@ async fn upcoming_windows_hold_for_independent_all_and_single_orgs() {
         }
         assert_eq!(fx.server.seen().len(), org.targets().len(), "{org}");
     }
+}
+
+#[tokio::test]
+async fn upcoming_selection_uses_the_time_of_filtering() {
+    let fx = fixture(Arc::new(|_, _| Reply::status(StatusCode::BAD_REQUEST))).await;
+    let now = OffsetDateTime::now_utc();
+    let at = |offset: Duration, past: bool| {
+        Timestamp::new(if past { now - offset } else { now + offset })
+    };
+    let mut streams: Vec<Stream> = ["delayed", "soon", "later", "started", "unscheduled"]
+        .iter()
+        .map(|id| Stream {
+            id: (*id).to_owned(),
+            status: "upcoming".to_owned(),
+            ..Stream::default()
+        })
+        .collect();
+    streams[0].start_scheduled = at(Duration::from_hours(1), true);
+    streams[1].start_scheduled = at(Duration::from_hours(2), false);
+    streams[2].start_scheduled = at(Duration::from_hours(48), false);
+    streams[3].start_actual = at(Duration::from_mins(1), true);
+    let cached = serde_json::to_string(&streams).expect("encode");
+    fx.cache.put("upcoming_streams_independents_24", &cached);
+    fx.cache.put("upcoming_streams_independents_0", &cached);
+
+    let within = fx
+        .provider
+        .upcoming_by_org(24, Org::Independents)
+        .await
+        .expect("cached");
+    let unbounded = fx
+        .provider
+        .upcoming_by_org(0, Org::Independents)
+        .await
+        .expect("cached");
+
+    assert_eq!(ids(&within), ["soon", "unscheduled"]);
+    assert_eq!(ids(&unbounded), ["soon", "later", "unscheduled"]);
+    assert!(fx.server.seen().is_empty());
 }
 
 #[tokio::test]

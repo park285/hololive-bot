@@ -6,9 +6,33 @@ use http::{StatusCode, Version};
 use time::OffsetDateTime;
 
 use super::server::{Reply, Script, Server, serve};
-use crate::official::{Config, Official, Reason, page_count, request_count};
+use crate::official::{Config, Official, Reason};
 
 const HTTP1: &[&[u8]] = &[b"http/1.1"];
+
+fn exported_count(series: &str) -> u64 {
+    let mut families = hololive_shared::metrics::Families::default();
+    crate::export(&mut families);
+    let rendered = String::from_utf8(families.render()).expect("utf-8");
+    rendered
+        .lines()
+        .find_map(|line| line.strip_prefix(series)?.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn request_count(outcome: &str, reason: Reason) -> u64 {
+    exported_count(&format!(
+        r#"hololive_official_schedule_requests_total{{outcome="{outcome}",reason="{}",source="api"}}"#,
+        reason.into_str()
+    ))
+}
+
+fn page_count(outcome: &str, reason: Reason) -> u64 {
+    exported_count(&format!(
+        r#"hololive_holodex_official_schedule_fallback_total{{operation="official_schedule_page",outcome="{outcome}",reason="{}"}}"#,
+        reason.into_str()
+    ))
+}
 
 pub(super) fn jst(hours: i64) -> String {
     let offset = time::UtcOffset::from_hms(9, 0, 0).expect("offset");

@@ -1,7 +1,8 @@
 use hololive_shared::rfc3339::Timestamp;
 
 use super::classify;
-use crate::{VideoLiveCheckResult, decode_success};
+use crate::VideoLiveCheckResult;
+use crate::protocol::decode_success;
 
 type ResolvedCase = (&'static str, &'static str, &'static str);
 
