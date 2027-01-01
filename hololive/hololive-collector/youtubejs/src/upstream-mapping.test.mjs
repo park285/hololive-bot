@@ -123,7 +123,7 @@ test("real PageHeader ContentPreviewImageView exposes its image array", () => {
 test("metadata collection preserves real profile and photo classes through its response", async () => {
   const about = modernAbout({ description: "present description", country: "JP" });
   const result = await fetchChannelFeed({ channelId, kind: "metadata", innertube: {
-    getChannel: async () => ({ header: modernHeader(), getAbout: async () => about }),
+    getChannel: () => channelFixture({ header: modernHeader(), getAbout: async () => about }),
   } });
   assert.equal(result.profile.description, "present description");
   assert.equal(result.profile.country, "JP");

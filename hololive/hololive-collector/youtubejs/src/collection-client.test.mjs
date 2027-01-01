@@ -420,6 +420,18 @@ test("request cancellation stops before the first request, a tab load, or anothe
   }
 });
 
+test("metadata checks the final channel identity before requesting about", async () => {
+  const metadata = { kind: "metadata", fetch: fetchChannelFeed };
+  const wrong = { ...initial("about"), metadata: { channelMetadataRenderer: { externalId: "UC_OTHER" } } };
+  const missing = tabNode("featured", true);
+  delete missing.tabRenderer.endpoint.browseEndpoint.browseId;
+  missing.tabRenderer.endpoint.commandMetadata.webCommandMetadata.url = "/@alias/featured";
+  for (const final of [wrong, page([missing])]) {
+    await rejectsDrift(metadata, [final]);
+    await rejectsDrift(metadata, [navigate("featured"), final]);
+  }
+});
+
 test("metadata keeps its original about tab and shares the native actions and session", async () => {
   const about = { channelAboutFullMetadataRenderer: {
     channelId: "UC_TEST", title: { simpleText: "Channel" }, description: { simpleText: "About the channel" },

@@ -1,6 +1,7 @@
 import { FetchTransportError } from "./fetch-transport.mjs";
 import { readUpstream, runUpstream } from "./upstream-errors.mjs";
 import { fetchChannelTab } from "./channel-tabs.mjs";
+import { inspectChannelTab } from "./collection-client.mjs";
 import { textOf, thumbnailsOf } from "./map-posts.mjs";
 import { assertVideoRowTitled, hasDurationMarker, hasLiveMarker, hasUpcomingMarker, isVideoLockup, lockupLiveStatus, videoIDOf, videoThumbnailsOf, videoTitleOf } from "./map-lockup.mjs";
 import { fetchLiveMetadata } from "./live-metadata.mjs";
@@ -48,6 +49,7 @@ export async function fetchChannelFeed({
   const cache = kind === "live" && Number.isFinite(slotAt) ? scheduleCache : undefined;
   cache?.beginSlot(id, slotAt);
   const channel = await runUpstream(() => innertube.getChannel(id));
+  if (kind === "metadata") inspectChannelTab(channel, "about", false, id);
   const about = kind === "metadata" ? await runUpstream(() => channel.getAbout()) : {};
   const { liveFeed, missingTab } = kind === "live"
     ? await fetchLiveFeed(channel)

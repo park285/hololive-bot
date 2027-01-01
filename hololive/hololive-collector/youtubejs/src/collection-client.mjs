@@ -42,9 +42,10 @@ export function createCollectionClient(client) {
  * @param {string} tab
  * @param {boolean} [loaded]
  */
-export function inspectChannelTab(channel, tab, loaded = false) {
+export function inspectChannelTab(channel, tab, loaded = false, requestedId = "") {
   const source = evidence.get(channel);
   if (!source) throw drift("channel tab evidence is unavailable");
+  if (requestedId && source.channelId !== requestedId) throw drift("channel identity does not match the request");
   return inspectRawTab(source.raw, source.channelId, tab, loaded);
 }
 
@@ -223,6 +224,13 @@ function inspectRawTab(raw, channelId, tab, loaded = false) {
     }
     return { renderer, route: rendererRoute(renderer), browseId: recordOf(recordOf(renderer.endpoint)?.browseEndpoint)?.browseId };
   });
+  if (tab === "about" && (entries.some(entry =>
+    (entry.route?.channelId !== undefined && entry.route.channelId !== channelId) ||
+    (entry.browseId !== undefined && entry.browseId !== channelId)) ||
+    (returnedId === undefined && !entries.some(entry => entry.browseId === channelId)))) {
+    throw drift("channel metadata identity is missing or inconsistent");
+  }
+
   if (entries.filter(entry => entry.renderer.selected === true).length > 1) {
     throw drift("requested channel tab is not selected uniquely");
   }
