@@ -35,8 +35,11 @@ case "$limit" in
     ;;
 esac
 
-if [[ "$retention_days" -le 0 || "$limit" -le 0 || "$limit" -gt 10000 ]]; then
-  echo "retention-days and limit must be positive; limit must be <= 10000" >&2
+retention_days="${retention_days#"${retention_days%%[!0]*}"}"
+limit="${limit#"${limit%%[!0]*}"}"
+if [[ -z "$retention_days" || -z "$limit" || ${#retention_days} -gt 10 || ${#limit} -gt 5 ]] ||
+   (( retention_days > 2147483647 || limit > 10000 )); then
+  echo "retention-days must be in 1..2147483647; limit must be in 1..10000" >&2
   exit 2
 fi
 
