@@ -304,7 +304,7 @@ const FORGET_SEEDED_DATES: Statement =
     Statement::asset("UPDATE members SET birthday = NULL, debut_date = NULL");
 const BORN_TODAY: Statement = Statement::asset(
     "INSERT INTO members (slug, channel_id, english_name, korean_name, short_korean_name, photo, org, sync_source, birthday, debut_date, status, is_graduated)
-     VALUES ('today', 'UC_a', 'Today', '오늘', '', NULL, 'Hololive', 'manual', CAST($1::text AS date), DATE '2020-01-01', 'active', false)",
+     VALUES ('today', 'UC_a', 'Today', '오늘', '', NULL, 'Hololive', 'manual', CAST($1::text AS date), NULL, 'active', false)",
 );
 const HIDE_MEMBERS: Statement = Statement::asset("ALTER TABLE members RENAME TO members_hidden");
 const SHOW_MEMBERS: Statement = Statement::asset("ALTER TABLE members_hidden RENAME TO members");
