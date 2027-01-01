@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use gemini::DecodeError;
-use gemini::generate::{Chunk, UsageMetadata};
-use gemini::sse::{Decoder, LimitError, Limits};
+use llm::gemini::DecodeError;
+use llm::gemini::generate::{Chunk, UsageMetadata};
+use llm::sse::{Decoder, LimitError, Limits};
 
 use super::Usage;
 use super::error::VertexError;

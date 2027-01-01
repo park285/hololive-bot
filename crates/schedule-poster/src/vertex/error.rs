@@ -1,4 +1,4 @@
-use gemini::ApiError;
+use llm::gemini::ApiError;
 
 const MAX_ERROR_BODY_BYTES: usize = 64 << 10;
 

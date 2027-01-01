@@ -1065,9 +1065,9 @@ dependencies = [
  "hyper-util",
  "icu_normalizer",
  "iris-shared-envutil",
- "iris-shared-gemini",
  "iris-shared-h3",
  "iris-shared-httputil",
+ "iris-shared-llm",
  "rcgen",
  "reqwest",
  "rustix",
@@ -1484,8 +1484,8 @@ dependencies = [
  "hyper-util",
  "icu_casemap",
  "icu_normalizer",
- "iris-shared-gemini",
  "iris-shared-httputil",
+ "iris-shared-llm",
  "jiff",
  "regex",
  "reqwest",
@@ -1981,18 +1981,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "iris-shared-gemini"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ab757661c9b6c0e5bb2455c93b4481fd1fd68eddfde923fcb18d4d26644d6fd"
-dependencies = [
- "http",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "iris-shared-h3"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2063,6 +2051,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c1ae94395f17f6fd559369e118fe79408e9bb3d499ae8c11f4e27a81f7e382f"
 dependencies = [
  "pulldown-cmark",
+]
+
+[[package]]
+name = "iris-shared-llm"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "iris-shared-jsonv",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

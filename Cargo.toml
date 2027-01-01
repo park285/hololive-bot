@@ -8,6 +8,7 @@ members = [
     "crates/holodex",
     "crates/valkey",
     "crates/http",
+    "crates/iris-shared-llm",
     "hololive/hololive-dbtest",
     "hololive/hololive-api",
     "crates/api-shared",
@@ -89,7 +90,7 @@ flate2 = "1.2.0"
 redis = { version = "1.8.6", default-features = false, features = ["connection-manager", "tokio-rustls-comp"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["gzip", "http2", "rustls-no-provider"] }
 time = "0.3.55"
-gemini = { package = "iris-shared-gemini", version = "0.1.2" }
+llm = { package = "iris-shared-llm", version = "=0.1.0", path = "crates/iris-shared-llm" }
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.4"

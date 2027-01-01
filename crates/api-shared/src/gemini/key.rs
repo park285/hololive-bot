@@ -4,7 +4,7 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use ::gemini::endpoint::api_key_value;
+use llm::gemini::endpoint::api_key_value;
 use reqwest::header::HeaderValue;
 use rustix::fs::{Mode, OFlags};
 use zeroize::Zeroizing;

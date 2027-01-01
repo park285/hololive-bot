@@ -1,6 +1,6 @@
-use gemini::ApiError;
 use hololive_api_shared::scheduleposter::{RowsStatus, Term, Week};
 use hololive_store::member::Member;
+use llm::gemini::ApiError;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
