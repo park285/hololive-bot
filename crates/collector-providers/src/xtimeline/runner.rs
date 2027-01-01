@@ -22,7 +22,7 @@ mod tests;
 
 const PACING: Pacing = Pacing {
     wake: Spread::new(Duration::from_secs(40), Duration::from_secs(80)),
-    refresh: Spread::new(Duration::from_mins(7), Duration::from_mins(11)),
+    refresh: Spread::new(Duration::from_mins(3), Duration::from_mins(5)),
     page_gap: Spread::new(Duration::from_secs(2), Duration::from_secs(6)),
     target_gap: Spread::new(Duration::from_secs(6), Duration::from_secs(25)),
     resume_slack: Spread::new(Duration::from_secs(5), Duration::from_secs(90)),

@@ -15,7 +15,7 @@
 - 켜는 조건: 설정 `change_poll_seconds`가 300~86400이고 자동 검토 키(`SCHEDULE_POSTER_GEMINI_API_KEY_FILE`)가 있을 때만 켜집니다.
   기본값은 0(끔)이어서 image만 바꿔서는 새 외부 호출 루프가 켜지지 않습니다.
   0도 300~86400도 아닌 값은 기동 오류입니다.
-  예: `{"poll_seconds":3600,"change_poll_seconds":600,…}`.
+  예: `{"poll_seconds":3600,"change_poll_seconds":300,…}`.
   기동 30초 뒤 한 번, 그 뒤 `change_poll_seconds`마다 돕니다.
   X 글은 `x_user_id`가 있는 대상의 것만 읽고(유튜브 커뮤니티 글은 보지 않음), `x_user_id`가 없는 대상은 다른 멤버의 글이 알린 콜라보(아래 2번), 공식 일정 출연(아래 2-1), 주간 일정표 간 합방(아래 2-2)을 받습니다.
   기동 로그 `Starting schedule poster service`의 `change_detection`, `change_poll_interval`, `rows_match_model`, `rows_match_thinking_level`, `schedule_info_min`으로 확인합니다.
