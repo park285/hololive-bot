@@ -5,7 +5,10 @@ use hololive_alarm_core::ledger::{self, Backlog, Status, Store};
 use hololive_shared::metrics::{Families, Metric};
 use tokio_util::sync::CancellationToken;
 
-use super::{Counter, pause, unix_seconds};
+use super::{
+    counter::Counter,
+    time::{pause, unix_seconds},
+};
 
 const INTERVAL: Duration = Duration::from_mins(1);
 const TIMEOUT: Duration = Duration::from_secs(10);

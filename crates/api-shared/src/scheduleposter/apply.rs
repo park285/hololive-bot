@@ -4,7 +4,7 @@ use hololive_render_schedule::same_text;
 use time::macros::offset;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
-use super::Error;
+use super::error::Error;
 use super::types::{Change, ChangeKind, MatchResult, Row, RowStatus, Slot, Step};
 
 pub const MAX_POST_CHARS: usize = 4000;

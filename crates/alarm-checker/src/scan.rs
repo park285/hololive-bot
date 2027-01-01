@@ -8,17 +8,17 @@ use hololive_alarm_core::payload::Stream;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
+pub use self::staging::Unstaged;
 use super::dedup::Dedup;
-use super::guardrail::Loaded;
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::policy::{Policy, Window};
-use super::recovery::Unstaged;
 use super::sessions::{Session, Sessions};
 use super::targets::{ChannelRooms, Subscribers};
 use super::tier::{Tiers, scheduled_check};
-use super::{Error, channel_of, concurrently};
+use super::{error::Error, stream::channel_of, work::concurrently};
 
+mod staging;
 #[cfg(test)]
 mod tests;
 
@@ -35,13 +35,20 @@ pub struct Shared<K> {
     pub ledger: ledger::Store,
     pub metrics: Arc<Metrics>,
     pub tiers: Mutex<Tiers>,
-    pub unstaged: Mutex<Unstaged>,
+    pub unstaged: Unstaged,
 }
 
 impl<K> Shared<K> {
     pub fn tiers(&self) -> MutexGuard<'_, Tiers> {
         self.tiers.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct Loaded<'a> {
+    pub sessions: &'a [Session],
+    pub streams: &'a Streams,
+    pub rooms: &'a HashMap<String, ChannelRooms>,
 }
 
 pub struct Context {
@@ -209,7 +216,7 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
     }
 
     async fn ready(&self, now: OffsetDateTime) -> Result<Vec<String>, Error> {
-        self.shared.flush().await?;
+        self.shared.unstaged.flush(&self.shared.ledger).await?;
         self.due(now).await
     }
 
@@ -396,7 +403,8 @@ impl<S: LiveSource, K: Kv + Hashes> Scan<S, K> {
 impl<K: Kv + Hashes> Shared<K> {
     async fn channel(&self, work: Work, context: &Context) -> Result<Vec<Notification>, Error> {
         let built = self.build(&work, context).await?;
-        self.stage(&work.channel, context.now, &built.staged)
+        self.unstaged
+            .stage(&self.ledger, &work.channel, context.now, &built.staged)
             .await?;
         let next_check_at = scheduled_check(context.now, &work.streams, &context.policy);
         self.tiers()

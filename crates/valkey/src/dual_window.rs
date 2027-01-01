@@ -3,7 +3,12 @@ use std::time::{Duration, SystemTime};
 use redis::aio::ConnectionManager;
 
 use super::window::ttl_seconds;
-use super::{CachedScript, Error, Valkey, command, unix_millis};
+use super::{
+    connection::Valkey,
+    error::{Error, command},
+    script::CachedScript,
+    time::unix_millis,
+};
 
 static ADMIT: CachedScript = CachedScript::new(include_str!("scripts/dual_sliding_window.lua"));
 const OPERATION: &str = "dual sliding window";

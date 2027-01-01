@@ -1,67 +1,29 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use hololive_db::postgres::{Querier, Statement, Tx};
-use hololive_model::contracts::sourceobservation::{ObservationError, ObservationKind};
-use hololive_shared::strictjson;
+use hololive_db::postgres::Tx;
+use hololive_model::contracts::sourceobservation::ObservationKind;
 use hololive_valkey::Signaler;
-use serde::de::DeserializeOwned;
 
-use super::Repository;
 use super::error::Error;
 use super::finalize::Reconcile;
 use super::observation::Observation;
+use super::repository::Repository;
 use super::types::{Claim, Reconciled};
 
 mod channel;
+mod clock;
 mod community;
+mod conflict;
 pub mod content;
 pub mod live;
 mod livecheck;
+mod payload;
+mod policy;
 pub mod schedule;
 
 pub use livecheck::{TIME_FINALIZATION_FIRST_ATTEMPT_DELAY, TIME_FINALIZATION_NEW_WINDOW};
-
-const UNSET_CLOCK_BEFORE_EPOCH: Duration = Duration::from_hours(17_259_888);
-
-fn stored_unset_clock() -> SystemTime {
-    UNIX_EPOCH - UNSET_CLOCK_BEFORE_EPOCH
-}
-
-fn loaded_clock(stored: SystemTime) -> SystemTime {
-    if stored == stored_unset_clock() {
-        UNIX_EPOCH
-    } else {
-        stored
-    }
-}
-
-fn stored_clock(clock: SystemTime) -> SystemTime {
-    if clock == UNIX_EPOCH {
-        stored_unset_clock()
-    } else {
-        clock
-    }
-}
-
-const PERSIST_CONFLICT: Statement =
-    Statement::asset(include_str!("queries/persist_reconcile_conflict.sql"));
-const KEEP_EXISTING: &str = "KEEP_EXISTING";
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ChannelPolicy {
-    pub profile_clear_min_observations: i32,
-    pub profile_clear_stability: Duration,
-    pub photo_change_min_observations: i32,
-    pub photo_change_stability: Duration,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Graces {
-    pub content: Duration,
-    pub live: Duration,
-    pub live_unresolvable: Duration,
-}
+pub use policy::{ChannelPolicy, Graces};
 
 pub struct Consumer {
     repository: Repository,
@@ -168,54 +130,4 @@ impl Consumer {
             LiveRoute::Schedule => schedule::reconcile(tx, observation).await,
         }
     }
-}
-
-fn decode<T: DeserializeOwned>(
-    observation: &Observation,
-    action: &'static str,
-) -> Result<T, Error> {
-    strictjson::decode(observation.payload().as_bytes())
-        .map_err(|source| Error::Decode { action, source })
-}
-
-const fn envelope(action: &'static str) -> impl Fn(ObservationError) -> Error {
-    move |source| Error::Envelope { action, source }
-}
-
-pub struct Conflict<'a> {
-    entity_kind: &'static str,
-    entity_key: &'a str,
-    field: &'a str,
-    existing_sha256: &'a str,
-    attempted_sha256: &'a str,
-}
-
-pub async fn persist_conflict(
-    querier: &impl Querier,
-    observation: &Observation,
-    conflict: &Conflict<'_>,
-) -> Result<(), Error> {
-    let envelope = &observation.envelope;
-    querier
-        .execute(
-            &PERSIST_CONFLICT,
-            &[
-                &observation.id,
-                &envelope.provider.as_str(),
-                &envelope.observation_kind.as_str(),
-                &envelope.subject_key,
-                &envelope.observation_key,
-                &envelope.evidence_sha256,
-                &conflict.entity_kind,
-                &conflict.entity_key,
-                &conflict.field,
-                &observation.effective_at,
-                &conflict.existing_sha256,
-                &conflict.attempted_sha256,
-                &KEEP_EXISTING,
-            ],
-        )
-        .await
-        .map_err(Error::query("insert reconcile conflict"))?;
-    Ok(())
 }

@@ -6,7 +6,10 @@ use time::OffsetDateTime;
 use super::pg::Columns;
 use super::sql::{CORRECT_STREAM_POSTS, OFFICIAL_GUEST_VIDEOS, OFFICIAL_STREAMS, STREAM_POSTS};
 use super::types::{ChangeTarget, OfficialStream, PublishedSchedule};
-use super::{Error, Store, db};
+use super::{
+    connection::Store,
+    error::{Error, db},
+};
 
 pub struct StreamPost {
     pub id: i64,

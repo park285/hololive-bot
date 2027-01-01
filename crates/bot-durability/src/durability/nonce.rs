@@ -5,7 +5,7 @@ use iris_client::webhook::{BoxError, SetOnceNonceStore};
 use sqlitedb::rusqlite::params;
 
 use super::error::{Error, Operation, TxError};
-use super::{Store, identity, sql};
+use super::{connection::Store, identity, sql};
 
 #[derive(Clone, Debug)]
 pub struct WebhookNonceStore {

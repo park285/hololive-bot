@@ -2,7 +2,12 @@ use std::time::Duration;
 
 use hololive_db::postgres::{Querier, Statement};
 
-use super::{Store, StoreError, column, millis, sorted_unique};
+use super::{
+    connection::Store,
+    error::StoreError,
+    rows::column,
+    sql::{millis, sorted_unique},
+};
 use crate::youtube::{DeliveryStatus, OutboxStatus};
 
 const LOCK: Statement = Statement::asset(include_str!(
@@ -20,7 +25,7 @@ const EXPIRED: Statement =
 pub const AGGREGATE_FAILED_ERROR: &str = "per-room delivery failed";
 
 static READY: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(|| {
-    super::compose(
+    super::sql::compose(
         include_str!("../queries/delivery_ready_snapshot.sql"),
         "/* fragment:ready_predicate */",
         include_str!("../queries/delivery_ready_predicate.sql"),

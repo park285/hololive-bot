@@ -2,12 +2,12 @@ mod args;
 mod bootstrap;
 mod connection;
 mod logging;
+mod pools;
 #[cfg(test)]
 mod tests;
 
 use std::future::Future;
 use std::io::Write;
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use envutil::Env;
@@ -21,6 +21,7 @@ pub use args::{ArgsError, Invocation, parse};
 pub use bootstrap::BootstrapError;
 pub use connection::ConnectionError;
 pub use logging::TextLog;
+pub use pools::Pools;
 
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
 pub const USAGE: &str = "usage: db-migrate [flags]
@@ -51,25 +52,6 @@ pub enum Error {
     Bootstrap(#[source] BootstrapError),
     #[error("interrupted by a stop signal or the 15m command deadline")]
     Interrupted,
-}
-
-#[derive(Default)]
-pub struct Pools(Mutex<Vec<Pool>>);
-
-impl Pools {
-    fn track(&self, pool: &Pool) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(pool.clone());
-    }
-
-    async fn shutdown(&self, limit: Duration) {
-        let pools = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
-        for pool in pools {
-            pool.shutdown(limit).await;
-        }
-    }
 }
 
 pub struct Command<'a> {

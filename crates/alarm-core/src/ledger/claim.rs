@@ -7,8 +7,12 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    Claim, Error, MAX_PER_SEND_UNIT, Status, Store, StoredError, Terminal, Worker, column, limit,
-    millis, releasable, status,
+    connection::{Store, Worker},
+    error::Error,
+    model::{Claim, MAX_PER_SEND_UNIT, Status, releasable},
+    redact::StoredError,
+    rows::{column, limit, millis, status},
+    transition::Terminal,
 };
 use crate::payload::{DeliveryContext, Event};
 
@@ -41,7 +45,7 @@ pub struct Claimed {
     pub event_id: i64,
     pub room_id: String,
     pub claim_keys: Vec<String>,
-    pub unit: super::Unit,
+    pub unit: super::request::Unit,
     pub unpinned: bool,
 }
 
@@ -79,7 +83,7 @@ fn claimed(row: &Row) -> Result<(Claimed, Value), Error> {
             event_id: column(row, 1)?,
             room_id: column(row, 2)?,
             claim_keys: column(row, 4)?,
-            unit: super::Unit {
+            unit: super::request::Unit {
                 id: column(row, 7)?,
                 client_request_id: column(row, 8)?,
             },

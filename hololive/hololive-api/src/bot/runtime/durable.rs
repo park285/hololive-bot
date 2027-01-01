@@ -1,298 +1,33 @@
-use std::future::Future;
-use std::num::NonZeroU32;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aws_lc_rs::error::Unspecified;
-use hololive_bot_durability::durability::{
-    CommandExecutionRepository, CommandOutcome, DurableLedgerRepository, Error as DurabilityError,
-    InboxClaim, InboxFailure, InboxRelease, InboxReleaseOutcome, InboxRepository,
-    ReplyOutboxRepository, ReplyPolicy, Store,
-};
-use hololive_shared::hex::hex;
 use hololive_shared::lifecycle::{Reporter, Supervisor, join_by};
-use iris_client::Error as IrisError;
-use iris_client::webhook::{Message, decode_message};
-use kakaotalk_bot_runtime::Sender as OfficialSender;
-use time::OffsetDateTime;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use workercontract::{
-    Counters, ExecutorTracker, QueueSampler, QueueScope, QueueTarget, QueueValues, Registration,
-    Totals,
-};
+use workercontract::{Counters, QueueSampler, QueueScope, QueueTarget, Registration, Totals};
 
-use super::metrics::{DurableMetrics, DurableQueue, OwnershipReason};
-use crate::bot::official;
-use crate::bot::orchestration::ProcessError;
-use crate::config::BOT_COMMAND_STALE_AFTER;
+use super::metrics::DurableQueue;
 use worker_loop::run_durable_worker;
-
-pub enum Inbound {
-    Iris(Box<Message>),
-    Official(official::Message),
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum DecodeError {
-    #[error("decode iris webhook: {0}")]
-    Iris(#[from] IrisError),
-    #[error("decode kakao official message: {0}")]
-    Official(#[from] serde_json::Error),
-}
-
-pub trait MessageProcessor: Send + Sync {
-    fn process(&self, message: &Inbound) -> impl Future<Output = Result<(), ProcessError>> + Send;
-}
-
-impl MessageProcessor for crate::bot::orchestration::ProdBot {
-    async fn process(&self, message: &Inbound) -> Result<(), ProcessError> {
-        match message {
-            Inbound::Iris(message) => Box::pin(self.process_message(message)).await,
-            Inbound::Official(message) => Box::pin(self.process_official(message)).await,
-        }
-    }
-}
-
-pub trait ReplyDeliveryClient: crate::bot::orchestration::transport::ReplyClient {
-    fn probe_ready(&self) -> impl Future<Output = Result<(), IrisError>> + Send;
-
-    fn get_reply_status(
-        &self,
-        request_id: &str,
-    ) -> impl Future<Output = Result<iris_client::ReplyStatusSnapshot, iris_client::Error>> + Send;
-}
-
-impl ReplyDeliveryClient for iris_client::Client {
-    async fn probe_ready(&self) -> Result<(), IrisError> {
-        self.ping().await
-    }
-
-    fn get_reply_status(
-        &self,
-        request_id: &str,
-    ) -> impl Future<Output = Result<iris_client::ReplyStatusSnapshot, iris_client::Error>> + Send
-    {
-        Self::get_reply_status(self, request_id)
-    }
-}
-
-pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
-
-pub fn random_token() -> Result<String, Unspecified> {
-    let mut bytes = [0_u8; 16];
-    aws_lc_rs::rand::fill(&mut bytes)?;
-    Ok(hex(&bytes))
-}
-
-pub fn random_jitter() -> Result<u64, Unspecified> {
-    let mut raw = [0_u8; 8];
-    aws_lc_rs::rand::fill(&mut raw)?;
-    Ok(u64::from_le_bytes(raw))
-}
-
-pub fn decode_stored_message(message_id: &str, raw: &str) -> Result<Inbound, DecodeError> {
-    if official::is_message_identity(message_id) {
-        return Ok(Inbound::Official(serde_json::from_str(raw)?));
-    }
-    Ok(Inbound::Iris(Box::new(decode_message(raw.as_bytes())?)))
-}
 
 pub mod handoff;
 pub mod inbox;
 pub mod maintenance;
+mod message;
 pub mod outbox;
+mod ports;
+mod random;
 mod readiness;
 pub mod retry;
+mod state;
 pub mod worker_loop;
-
-type SampleFuture = Pin<Box<dyn Future<Output = Result<QueueValues, DurabilityError>> + Send>>;
-type SampleSource = Box<dyn Fn() -> SampleFuture + Send + Sync>;
-
-pub struct DurableConfig {
-    pub inbox_workers: usize,
-    pub outbox_workers: usize,
-    pub inbox_enabled: bool,
-    pub outbox_enabled: bool,
-    pub handler_timeout: Duration,
-    pub dispatch_budget: Duration,
-    pub outbox_claim_lease: Duration,
-    pub heartbeat_every: Duration,
-    pub claim_lease: Duration,
-    pub ownership_safety_margin: Duration,
-    pub heartbeat_retry_delay: Duration,
-    pub heartbeat_attempt_budget: Duration,
-    pub inbox_poll_every: Duration,
-    pub outbox_poll_every: Duration,
-    pub maintenance_every: Duration,
-    pub inbox_retry_after: Duration,
-    pub outbox_retry_after: Duration,
-    pub inbox_max_attempts: NonZeroU32,
-    pub outbox_max_attempts: NonZeroU32,
-    pub settlement_timeout: Duration,
-    pub terminal_retention: Duration,
-    pub manual_review_retention: Duration,
-}
-
-pub struct DurableRepos {
-    pub store: Store,
-    pub outbox_policy: ReplyPolicy,
-    pub inbox: InboxRepository,
-    pub commands: CommandExecutionRepository,
-    pub outbox: ReplyOutboxRepository,
-    pub ledger: DurableLedgerRepository,
-}
-
-impl DurableRepos {
-    pub fn new(store: &Store, outbox: ReplyOutboxRepository) -> Self {
-        let outbox_policy = outbox.policy();
-        Self {
-            store: store.clone(),
-            outbox_policy,
-            inbox: InboxRepository::new(store.clone()),
-            commands: CommandExecutionRepository::new(store.clone()),
-            outbox,
-            ledger: DurableLedgerRepository::new(store.clone()),
-        }
-    }
-
-    pub fn inbox_high(&self, budget: Duration) -> InboxRepository {
-        InboxRepository::new(self.store.within(budget))
-    }
-
-    pub fn commands_high(&self, budget: Duration) -> CommandExecutionRepository {
-        CommandExecutionRepository::new(self.store.within(budget))
-    }
-
-    pub fn outbox_high(&self, budget: Duration) -> ReplyOutboxRepository {
-        ReplyOutboxRepository::new(self.store.within(budget), self.outbox_policy)
-    }
-}
-
-pub struct DurableWakeups {
-    pub inbox: Arc<Notify>,
-    pub outbox: Arc<Notify>,
-    pub handoff: Arc<Notify>,
-    pub inbox_poll: Arc<Semaphore>,
-    pub outbox_poll: Arc<Semaphore>,
-    pub handoff_poll: Arc<Semaphore>,
-    wake_timers: Arc<Semaphore>,
-}
-
-impl DurableWakeups {
-    pub fn new(outbox: Arc<Notify>) -> Self {
-        Self {
-            inbox: Arc::new(Notify::new()),
-            outbox,
-            handoff: Arc::new(Notify::new()),
-            inbox_poll: Arc::new(Semaphore::new(1)),
-            outbox_poll: Arc::new(Semaphore::new(1)),
-            handoff_poll: Arc::new(Semaphore::new(1)),
-            wake_timers: Arc::new(Semaphore::new(retry::MAX_WAKE_TIMERS)),
-        }
-    }
-}
-
-pub struct DurableStateInit<B, I> {
-    pub config: DurableConfig,
-    pub repos: DurableRepos,
-    pub bot: Arc<B>,
-    pub iris: Arc<I>,
-    pub official: Option<OfficialSender>,
-    pub outbox_wake: Arc<Notify>,
-    pub outbox_totals: Arc<Counters>,
-    pub metrics: Arc<DurableMetrics>,
-}
-
-pub struct DurableState<B, I> {
-    pub config: DurableConfig,
-    pub repos: DurableRepos,
-    pub bot: Arc<B>,
-    pub iris: Arc<I>,
-    pub official: Option<OfficialSender>,
-    #[cfg(test)]
-    pub(super) official_wait: Option<Notify>,
-    pub wakeups: DurableWakeups,
-    pub(super) iris_gate: Arc<readiness::DispatchGate>,
-    pub metrics: Arc<DurableMetrics>,
-    pub inbox_tracker: Arc<ExecutorTracker>,
-    pub outbox_tracker: Arc<ExecutorTracker>,
-    pub inbox_totals: Arc<Counters>,
-    pub outbox_totals: Arc<Counters>,
-    pub inbox_sampler: Arc<QueueSampler<SampleSource>>,
-    pub outbox_sampler: Arc<QueueSampler<SampleSource>>,
-    pub now: Clock,
-}
-
-impl<B, I> DurableState<B, I> {
-    pub fn new(init: DurableStateInit<B, I>) -> Arc<Self> {
-        let inbox_sampler = new_queue_sampler(init.repos.inbox.clone());
-        let outbox_sampler = new_queue_sampler(init.repos.outbox.clone());
-        Arc::new(Self {
-            config: init.config,
-            repos: init.repos,
-            bot: init.bot,
-            iris: init.iris,
-            official: init.official,
-            #[cfg(test)]
-            official_wait: None,
-            wakeups: DurableWakeups::new(init.outbox_wake),
-            iris_gate: Arc::default(),
-            metrics: init.metrics,
-            inbox_tracker: Arc::new(ExecutorTracker::new()),
-            outbox_tracker: Arc::new(ExecutorTracker::new()),
-            inbox_totals: Arc::new(Counters::default()),
-            outbox_totals: init.outbox_totals,
-            inbox_sampler,
-            outbox_sampler,
-            now: Arc::new(OffsetDateTime::now_utc),
-        })
-    }
-}
-
-trait ReadySnapshotRepo: Send + Sync + Clone + 'static {
-    fn snapshot(
-        &self,
-    ) -> impl Future<
-        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
-    > + Send;
-}
-
-impl ReadySnapshotRepo for InboxRepository {
-    fn snapshot(
-        &self,
-    ) -> impl Future<
-        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
-    > + Send {
-        self.ready_snapshot()
-    }
-}
-
-impl ReadySnapshotRepo for ReplyOutboxRepository {
-    fn snapshot(
-        &self,
-    ) -> impl Future<
-        Output = Result<hololive_bot_durability::durability::ReadyQueueSnapshot, DurabilityError>,
-    > + Send {
-        self.ready_snapshot()
-    }
-}
-
-fn new_queue_sampler<R: ReadySnapshotRepo>(repo: R) -> Arc<QueueSampler<SampleSource>> {
-    let source: SampleSource = Box::new(move || {
-        let repo = repo.clone();
-        Box::pin(async move {
-            let snap = repo.snapshot().await?;
-            Ok(QueueValues {
-                depth: snap.depth,
-                oldest_queued_age: snap.oldest_age,
-            })
-        })
-    });
-    Arc::new(QueueSampler::new(source))
-}
+pub use message::{DecodeError, Inbound, decode_stored_message};
+pub use ports::{MessageProcessor, ReplyDeliveryClient};
+pub use random::{random_jitter, random_token};
+use state::SampleSource;
+pub use state::{
+    Clock, DurableConfig, DurableRepos, DurableState, DurableStateInit, DurableWakeups,
+};
 
 pub struct DurableRuntime<B, I> {
     state: Arc<DurableState<B, I>>,

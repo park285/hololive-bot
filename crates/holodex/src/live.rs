@@ -3,7 +3,7 @@ use hololive_shared::strictjson;
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{Client, Error};
+use super::{client::Client, error::Error};
 
 const USERS_LIVE: &str = "/users/live";
 const ORG_INDIE: &str = "Independents";

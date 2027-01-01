@@ -458,6 +458,16 @@ async fn webhook_route_admits_dedupes_enforces_limit_and_reports_metrics() {
     assert!(rendered.contains("hololive_bot_webhook_bad_request_total 1\n"));
 
     harness.handler.close().await;
+    let handler = Arc::downgrade(&harness.handler);
+    let metrics = Arc::downgrade(&harness.metrics);
+    drop(harness.router);
+    drop(harness.handler);
+    let mut after_close = Families::default();
+    harness.metrics.export(&mut after_close);
+    assert_eq!(after_close.render(), rendered.as_bytes());
+    drop(harness.metrics);
+    assert!(handler.upgrade().is_none());
+    assert!(metrics.upgrade().is_none());
     store.close().await.expect("close");
 }
 

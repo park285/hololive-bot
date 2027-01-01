@@ -5,10 +5,12 @@ use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
 use hololive_shared::mekparkhost::Identity;
 
-use super::apply::RETRY_LIMIT;
+use super::apply::{ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, RETRY_LIMIT};
 use super::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Outbox, Store, StoreError, column,
-    millis, parsed, truncated,
+    connection::Store,
+    error::StoreError,
+    rows::{Outbox, column, parsed},
+    sql::{millis, truncated},
 };
 use crate::youtube::OutboxStatus;
 
@@ -85,7 +87,7 @@ struct Failing {
 }
 
 impl Failing {
-    fn after(config: &super::Config, outbox: &Outbox, reason: &str) -> Self {
+    fn after(config: &super::connection::Config, outbox: &Outbox, reason: &str) -> Self {
         let attempt_count = outbox.attempt_count + 1;
         let attempts = u32::try_from(attempt_count).unwrap_or(u32::MAX);
         let terminal = attempts >= config.max_retries;

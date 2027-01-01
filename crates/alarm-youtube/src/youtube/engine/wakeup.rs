@@ -7,7 +7,6 @@ use tokio_util::sync::CancellationToken;
 use super::metrics::{Metrics, WakeupResult};
 
 pub const QUEUE: &str = YOUTUBE_DELIVERY.queue;
-pub const CHANNEL: &str = YOUTUBE_DELIVERY.name;
 const INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

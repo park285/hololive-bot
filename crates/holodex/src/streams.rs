@@ -1,5 +1,5 @@
-use super::live::{self, INDIE_CHANNELS};
-use super::{Channel, Client, Error, Org, Stream};
+use super::live::{self, Channel, INDIE_CHANNELS, Stream};
+use super::{client::Client, error::Error, org::Org};
 
 const LIVE: &str = "/live";
 const USERS_LIVE: &str = "/users/live";

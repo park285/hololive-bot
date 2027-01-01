@@ -6,7 +6,7 @@ use tokio::time::{Interval, MissedTickBehavior, interval_at, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::{Config, Error, JobLease, ReleaseReason};
+use super::{config::Config, error::Error, release::ReleaseReason, repository::JobLease};
 
 pub trait LeaseControl: Sync {
     fn renew(&self) -> impl Future<Output = Result<(), Error>> + Send;

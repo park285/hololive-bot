@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use hololive_store::iris::Decision;
 use tokio::task::JoinError;
 
-use super::{Error, HandoffClaim, Store, StoredError};
+use super::{connection::Store, error::Error, handoff::HandoffClaim, redact::StoredError};
 use crate::handoff::{Claims, Disposition, Due, Ledger, LedgerError, Settlement};
 use crate::kv::{Kv, KvError};
 

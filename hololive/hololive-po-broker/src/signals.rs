@@ -9,7 +9,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
 
-use super::ExitReporter;
+use super::exit::ExitReporter;
 use crate::pobroker::{Broker, ExitReason};
 
 pub struct Watcher {

@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use super::Error;
+use super::error::Error;
 use crate::postgres::{Fragment, Querier, Template};
 use thiserror::Error;
 

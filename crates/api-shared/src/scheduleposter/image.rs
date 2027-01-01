@@ -3,7 +3,10 @@ use hololive_db::postgres::Querier;
 use super::pg::Columns;
 use super::sql::{IMAGE, SAVE_IMAGE};
 use super::types::{Image, ImageType};
-use super::{Error, Store, db};
+use super::{
+    connection::Store,
+    error::{Error, db},
+};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 

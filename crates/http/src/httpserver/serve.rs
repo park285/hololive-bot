@@ -20,7 +20,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::{BODY_READ_TIMEOUT, Metrics, Router};
+use super::{
+    route::BODY_READ_TIMEOUT,
+    router::{Metrics, Router},
+};
 
 #[cfg(test)]
 #[path = "tests/serve/shutdown.rs"]

@@ -1,6 +1,6 @@
 use hololive_db::postgres::{Querier, Statement};
 
-use super::{Error, Status, Store, column, upcoming};
+use super::{connection::Store, error::Error, model::Status, rows::column, upcoming};
 
 pub const RETENTION_LOCK_KEY: i64 = 781_512_042;
 

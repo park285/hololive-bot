@@ -1,5 +1,5 @@
 use hololive_api_shared::scheduleposter::{
-    Change, ChangeKind, PendingRows, Row, Slot, Term, apply_changes, validate_changes,
+    Change, ChangeKind, Row, Slot, Term, apply_changes, validate_changes,
 };
 use hololive_shared::failure::Failure;
 
@@ -13,12 +13,12 @@ use super::super::prompt::{
     poster_zone,
 };
 use super::super::service::Shared;
-use super::{Case, ChangeError, STAGE_CHANGE_TRANSLATE, Work};
+use super::{
+    case::{STAGE_CHANGE_TRANSLATE, Work},
+    error::ChangeError,
+};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Report {
-    pub translated: usize,
-}
+use super::progress::Report;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Line {
@@ -100,17 +100,6 @@ fn fill_translated(
     filled
 }
 
-fn week_item(case: &Case<'_>) -> PendingRows {
-    PendingRows {
-        id: 0,
-        channel_id: case.target.channel_id.clone(),
-        image_url: String::new(),
-        image_sha256: String::new(),
-        week: case.schedule.week,
-        rows_revision: 0,
-    }
-}
-
 impl Shared {
     pub(super) async fn translate_changes(
         &self,
@@ -125,7 +114,7 @@ impl Shared {
         }
         let terms = self
             .store
-            .week_terms(&week_item(case))
+            .week_terms_for(0, case.schedule.week)
             .await
             .map_err(|e| ChangeError::failed("load schedule poster week terms", e))?;
         let memo = self
@@ -156,17 +145,18 @@ impl Shared {
         let owner = poster_owner(&case.target.channel_id, members).ok_or_else(|| {
             ChangeError::OutcomeUnknown(Failure::new("poster owner is not in members"))
         })?;
-        let rows: Vec<ExtractedRow> = lines.iter().map(|line| line.row.clone()).collect();
         let named = name_table_members(members);
-        let prompt = build_translate_prompt(&TranslateInput {
-            rows: &rows,
-            zone: &poster_zone(case.schedule.rows.iter().map(|row| row.tz.as_str())),
-            owner,
-            named: &named,
-            glossary: &self.config.translation.glossary,
-            renderings: &earlier_renderings(terms),
-            memo,
-        });
+        let prompt = build_translate_prompt(
+            lines.iter().map(|line| &line.row),
+            &TranslateInput {
+                zone: &poster_zone(case.schedule.rows.iter().map(|row| row.tz.as_str())),
+                owner,
+                named: &named,
+                glossary: &self.config.translation.glossary,
+                renderings: &earlier_renderings(terms),
+                memo,
+            },
+        );
         let checker = RowChecker::new(owner, &named);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Change>, StageError> {
             validate_translated(lines.len(), &translated)?;

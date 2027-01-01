@@ -1,9 +1,10 @@
+use crate::projection::model::TargetSpec;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::Statement;
 use hololive_model::contracts::sourceobservation::ObservationKind;
 
-use super::super::{Refreshed, Refresher, TargetSpec};
+use super::super::{Refreshed, Refresher};
 use super::support::{
     CHANNEL_A, Fixture, Membership, Scope, Static, must_refresh, projection_now, target, wall_now,
 };

@@ -1,7 +1,6 @@
 use reqwest::Url;
 
-use super::configuration;
-use crate::collecterr::CollectError;
+use crate::collecterr::{CollectError, configuration};
 
 #[derive(Clone, Copy)]
 enum Shape {

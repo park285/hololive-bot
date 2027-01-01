@@ -1,4 +1,4 @@
-use hololive_db::postgres::{self, FromSql, Querier, Row};
+use hololive_db::postgres::Querier;
 
 use crate::model::{CommunityPost, Notification, Tracking, Video, Watermark};
 
@@ -6,6 +6,7 @@ mod content;
 mod derive;
 mod error;
 mod outbox;
+mod rows;
 mod sent_state;
 #[cfg(test)]
 mod tests;
@@ -28,15 +29,6 @@ pub struct CommunityBatch {
     pub notifications: Vec<Notification>,
     pub tracking: Vec<Tracking>,
     pub watermark: Option<Watermark>,
-}
-
-fn column<'a, T: FromSql<'a>>(
-    row: &'a Row,
-    index: usize,
-    action: &'static str,
-) -> Result<T, WriteError> {
-    row.try_get(index)
-        .map_err(|source| WriteError::query(action)(postgres::Error::Db(source)))
 }
 
 pub async fn persist_videos(querier: &impl Querier, batch: VideoBatch) -> Result<(), WriteError> {

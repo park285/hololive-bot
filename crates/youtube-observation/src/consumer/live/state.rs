@@ -1,13 +1,12 @@
-use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_youtube_canonical::model::LiveStatus;
 use hololive_youtube_reconcile::live::{Clock, EndReason, PendingEnd, SessionState, State};
 
-use super::super::super::column;
 use super::super::super::error::Error;
-use super::super::loaded_clock;
+use super::super::super::rows::column;
+use super::super::clock::loaded_clock;
 
 const LOAD_SESSIONS: Statement =
     Statement::asset(include_str!("../../queries/load_live_sessions.sql"));
@@ -172,8 +171,12 @@ pub async fn load(
 ) -> Result<State, Error> {
     let mut state = load_sessions(querier, channel_ids, video_ids).await?;
     let mut ids: Vec<String> = state.sessions.keys().cloned().collect();
-    let seen: BTreeSet<String> = ids.iter().cloned().collect();
-    ids.extend(video_ids.iter().filter(|id| !seen.contains(*id)).cloned());
+    ids.extend(
+        video_ids
+            .iter()
+            .filter(|id| !state.sessions.contains_key(*id))
+            .cloned(),
+    );
     load_heads(querier, &mut state, &ids).await?;
     for session in state
         .sessions

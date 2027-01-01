@@ -5,9 +5,17 @@ use hololive_store::template::Format;
 
 use super::super::reply_request_id::{REPLY_PHASE, reply_client_request_id};
 use super::super::stored_reply::{StoredReply, StoredReplyKind};
-use super::{EmissionSpec, MAX_TEXT_FILE_BYTES};
 use crate::bot::official::PushReply;
 
+pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
+
+pub struct EmissionSpec<'a> {
+    pub room: &'a str,
+    pub identity: &'a str,
+    pub ordinal: u64,
+    pub format: Format,
+    pub reply: StoredReply,
+}
 pub(super) fn text_entry(mut spec: EmissionSpec<'_>) -> Result<ReplyOutboxEntry, SendError> {
     let rich_text = matches!(spec.format, Format::RichText);
     spec.reply.kind = if rich_text {

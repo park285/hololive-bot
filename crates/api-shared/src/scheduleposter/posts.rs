@@ -5,19 +5,21 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::apply::{MAX_POST_CHARS, validate_changes};
-use super::notices::insert_notice;
-use super::pg::Columns;
-use super::rows::iso_date;
+use super::pg::{Columns, insert_notice};
 use super::sql::{
     DELETE_CHANGES, GET, INSERT_CHANGES, INSERT_POSTS, PENDING_POSTS, POSTER_POST_CHANGES,
     POSTER_POSTS, PUBLISHED_CHANGES, PURGE_POSTS, RECORD_DECISION, RECORD_MATCH,
-    REQUEUE_LATER_POSTS, RESTORE_POST, REVOKE_POST,
+    REQUEUE_LATER_POSTS, RESTORE_POST, REVOKE_POST, list_limit,
 };
+use super::types::iso_date;
 use super::types::{
     Change, ChangeTarget, MatchResult, Matched, NoticeKind, Post, PostDecision, PostStatus,
     PosterPost, PublishedSchedule, ReviewStatus, RowStatus, Term,
 };
-use super::{Error, Store, begin, db, finish, list_limit, read_only};
+use super::{
+    connection::{Store, begin, finish, read_only},
+    error::{Error, db},
+};
 
 const MAX_ACTIONABLE_POSTER_POSTS: i64 = 200;
 const MAX_OTHER_POSTER_POSTS: i64 = 50;
@@ -40,14 +42,14 @@ pub struct WeeklyPost {
     pub body: String,
     pub text: String,
     pub starts_at: OffsetDateTime,
-    pub korean: super::Korean,
+    pub korean: super::types::Korean,
 }
 
 pub(super) fn past_weekly_posts(schedule: &PublishedSchedule, now: OffsetDateTime) -> Vec<i64> {
     if !schedule
         .changes
         .iter()
-        .any(|change| change.post_id >= super::WEEKLY_POST_MIN)
+        .any(|change| change.post_id >= super::apply::WEEKLY_POST_MIN)
     {
         return Vec::new();
     }
@@ -57,7 +59,7 @@ pub(super) fn past_weekly_posts(schedule: &PublishedSchedule, now: OffsetDateTim
         .filter(|slot| slot.row.jst_start().is_some_and(|start| start <= now))
         .flat_map(|slot| slot.steps)
         .map(|step| step.change.post_id)
-        .filter(|&id| id >= super::WEEKLY_POST_MIN)
+        .filter(|&id| id >= super::apply::WEEKLY_POST_MIN)
         .collect()
 }
 
@@ -377,8 +379,8 @@ async fn revoke(tx: &impl Querier, poster_id: i64, post_id: i64) -> Result<Strin
         &[
             &poster_id,
             &post_id,
-            &super::WEEKLY_POST_MIN,
-            &super::WEEKLY_POST_HEAD,
+            &super::apply::WEEKLY_POST_MIN,
+            &super::apply::WEEKLY_POST_HEAD,
         ],
     )
     .await?;
@@ -495,8 +497,8 @@ impl Store {
                     &bodies,
                     &now,
                     &past,
-                    &super::WEEKLY_POST_HEAD,
-                    &super::WEEKLY_POST_MIN,
+                    &super::apply::WEEKLY_POST_HEAD,
+                    &super::apply::WEEKLY_POST_MIN,
                 ],
             )
             .await
@@ -561,9 +563,9 @@ impl Store {
                     &extracted_at,
                     &list_limit(limit),
                     &all_x,
-                    &super::OFFICIAL_POST_HEAD,
-                    &super::WEEKLY_POST_MIN,
-                    &super::WEEKLY_POST_HEAD,
+                    &super::apply::OFFICIAL_POST_HEAD,
+                    &super::apply::WEEKLY_POST_MIN,
+                    &super::apply::WEEKLY_POST_HEAD,
                     &sources.include_weekly,
                 ],
             )

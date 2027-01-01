@@ -8,6 +8,7 @@ use workercontract::QueueValues;
 
 use super::error::{Error, Invalid};
 use super::failure::{ATTEMPTS_EXHAUSTED, REPLAY_EPOCH_EXPIRED};
+use super::millis;
 use super::observation::vocabulary;
 use super::types::{Claim, ClaimOptions, ClaimWork, ClaimedBatch, MAX_ATTEMPTS};
 use super::{CLAIM_OBSERVATIONS, READY_SNAPSHOT, Repository, begin, column, finish};
@@ -92,10 +93,6 @@ impl Repository {
             .map(drop)
             .ok_or(Error::ClaimLost)
     }
-}
-
-pub fn millis(duration: Duration) -> i64 {
-    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn lease_token() -> Result<String, Error> {

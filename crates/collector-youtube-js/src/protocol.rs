@@ -1,122 +1,49 @@
+mod pagination;
 mod result;
+mod success;
 
 use hololive_collector_core::collecterr::CollectError;
-use hololive_model::contracts::sourceobservation::{
-    CollectionErrorCode, Completeness, Continuity, FailureClass,
-};
+use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass};
 use hololive_shared::rfc3339::Timestamp;
-use hololive_shared::strictjson;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::{CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS, MAX_LIVE_CHECK_RESPONSE_BYTES, PROTOCOL_VERSION};
-use crate::failure::protocol_mismatch;
+use super::limits::{
+    CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS, MAX_LIVE_CHECK_RESPONSE_BYTES, PROTOCOL_VERSION,
+};
+pub use pagination::{Pagination, TerminationReason};
+pub use success::{Success, decode_success};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProofStatus {
+    pub state: String,
+    pub generation: String,
+    pub expires_at: String,
+    pub next_attempt_at: String,
+    pub last_error: String,
+    pub cleanup_error: String,
+    pub bootstrap_attempts: u64,
+    pub bootstrap_successes: u64,
+    pub upstream_requests: u64,
+    pub minted_total: u64,
+    pub attached_total: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HealthResponse {
+    pub protocol_version: i16,
+    pub state: String,
+    pub inflight: i64,
+    pub max_inflight: i64,
+    pub proof: Option<ProofStatus>,
+}
 
 pub use result::{
     ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem, ChannelResult, CommunityPost,
     CommunityResult, CommunityThumbnail, ContentItem, ContentResult, LiveSessionItem,
     UnavailableLiveSession, VideoLiveCheckResult,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TerminationReason {
-    Exhausted,
-    MaxPages,
-    MaxResults,
-    MaxSuccessResponseBytes,
-    CursorLoop,
-    ContinuationTransient,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pagination {
-    pub page_count: u32,
-    pub exhausted: bool,
-    pub continuity: Continuity,
-    pub termination_reason: TerminationReason,
-}
-
-impl Pagination {
-    pub const fn validate(self) -> Result<(), &'static str> {
-        if self.page_count < 1 || self.page_count > 100 {
-            return Err("validate pagination: page_count must be between 1 and 100");
-        }
-        match self.termination_reason {
-            TerminationReason::Exhausted => self.exhausted_tuple(),
-            TerminationReason::MaxPages
-            | TerminationReason::MaxResults
-            | TerminationReason::MaxSuccessResponseBytes => self.partial_tuple(),
-            TerminationReason::CursorLoop | TerminationReason::ContinuationTransient => {
-                self.interrupted_tuple()
-            }
-        }
-    }
-
-    const fn exhausted_tuple(self) -> Result<(), &'static str> {
-        if !self.exhausted {
-            return Err("validate pagination: exhausted reason requires exhausted=true");
-        }
-        match self.continuity {
-            Continuity::Contiguous | Continuity::NotApplicable => Ok(()),
-            Continuity::GapUnresolved => {
-                Err("validate pagination: exhausted reason has invalid continuity")
-            }
-        }
-    }
-
-    const fn partial_tuple(self) -> Result<(), &'static str> {
-        if self.exhausted {
-            return Err("validate pagination: partial reason requires exhausted=false");
-        }
-        match self.continuity {
-            Continuity::GapUnresolved | Continuity::NotApplicable => Ok(()),
-            Continuity::Contiguous => {
-                Err("validate pagination: partial reason has invalid continuity")
-            }
-        }
-    }
-
-    const fn interrupted_tuple(self) -> Result<(), &'static str> {
-        if !self.exhausted && matches!(self.continuity, Continuity::GapUnresolved) {
-            Ok(())
-        } else {
-            Err("validate pagination: interrupted reason requires unresolved continuity")
-        }
-    }
-
-    pub const fn quality(self) -> Result<(Completeness, Continuity), &'static str> {
-        if let Err(error) = self.validate() {
-            return Err(error);
-        }
-        let completeness = if matches!(self.termination_reason, TerminationReason::Exhausted) {
-            Completeness::Complete
-        } else {
-            Completeness::Partial
-        };
-        Ok((completeness, self.continuity))
-    }
-}
-
-pub trait Success: DeserializeOwned {
-    fn protocol_version(&self) -> i16;
-    fn validate(&self) -> Result<(), String>;
-}
-
-pub fn decode_success<T: Success>(payload: &[u8]) -> Result<T, CollectError> {
-    let decoded: T = strictjson::decode(payload).map_err(|error| {
-        protocol_mismatch(format!(
-            "decode youtube.js helper success response: {error}"
-        ))
-    })?;
-    if decoded.protocol_version() != PROTOCOL_VERSION {
-        return Err(protocol_mismatch(
-            "youtube.js helper success protocol version mismatch",
-        ));
-    }
-    decoded.validate().map_err(protocol_mismatch)?;
-    Ok(decoded)
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Prepared {

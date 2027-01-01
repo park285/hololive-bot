@@ -1,5 +1,6 @@
+use super::error::SplitError;
 use super::lexer::{Kind, Lexer};
-use super::{SplitError, statements};
+use super::statements;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment<'a> {

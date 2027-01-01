@@ -6,7 +6,11 @@ use hololive_model::youtube::contentid::LogicalKey;
 use hololive_model::youtube::timestamp::canonical;
 
 use super::ledger::{LedgerRecord, load_ledger};
-use super::{Store, StoreError, column, parsed};
+use super::{
+    connection::Store,
+    error::StoreError,
+    rows::{column, parsed},
+};
 use crate::youtube::{DeliveryStatus, LedgerStatus, OutboxStatus};
 
 const CANDIDATES: Statement =

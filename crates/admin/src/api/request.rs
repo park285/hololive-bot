@@ -106,5 +106,5 @@ impl Query {
 }
 
 fn unescape(text: &str) -> Option<String> {
-    String::from_utf8(super::percent_decode(text, b' ')?).ok()
+    String::from_utf8(super::router::percent_decode(text, b' ')?).ok()
 }

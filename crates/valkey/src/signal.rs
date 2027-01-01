@@ -6,7 +6,11 @@ use tokio::time::Instant;
 
 use redis::aio::ConnectionManager;
 
-use super::{CachedScript, Error, Valkey, command};
+use super::{
+    connection::Valkey,
+    error::{Error, command},
+    script::CachedScript,
+};
 
 static SIGNAL_WAKEUP: CachedScript = CachedScript::new(include_str!("scripts/signal_wakeup.lua"));
 

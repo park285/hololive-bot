@@ -1,8 +1,8 @@
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::{self, Rows, params};
 
-use super::super::{Tx, sql};
-use super::IrisAvailability;
+use super::super::{connection::Tx, sql};
+use super::availability::IrisAvailability;
 
 pub(super) fn candidate(
     tx: &Tx<'_>,

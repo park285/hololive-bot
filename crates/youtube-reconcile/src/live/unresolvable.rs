@@ -3,15 +3,12 @@ use std::time::SystemTime;
 use hololive_youtube_canonical::model::LiveStatus;
 
 use super::end::Termination;
-use super::{Clock, EndReason, Evidence, LifecycleOrigin, Session, SessionFact, SessionState};
+use super::model::{
+    Clock, EndReason, Evidence, LifecycleOrigin, SessionFact, SessionState,
+    any_positive_at_or_after,
+};
+use super::session::Session;
 use crate::Outcome;
-
-pub fn any_positive_at_or_after(clock: &Clock, at: SystemTime) -> bool {
-    [clock.last_upcoming_positive_at, clock.last_live_positive_at]
-        .into_iter()
-        .flatten()
-        .any(|positive| positive >= at)
-}
 
 impl Clock {
     pub(super) fn clear_unresolvable(&mut self, observed_at: SystemTime) {

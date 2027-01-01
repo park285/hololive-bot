@@ -4,7 +4,7 @@ use hololive_model::youtube::timestamp::canonical;
 use thiserror::Error;
 
 use super::DeliveryStatus;
-use super::store::Delivery;
+use super::delivery::Delivery;
 
 pub(super) const REASON_AUTH: &str = "provider_auth";
 pub(super) const REASON_PERMANENT: &str = "provider_permanent";

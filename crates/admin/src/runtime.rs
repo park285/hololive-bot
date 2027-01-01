@@ -2,19 +2,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use envutil::Env;
-use hololive_api_shared::acl::Acl;
 use hololive_api_shared::alarmhttp;
-use hololive_api_shared::officialidentity::Directory;
-use hololive_db::postgres::Pool;
 use hololive_http::exposition::Gather;
 use hololive_http::httpserver;
 use hololive_schedule_poster as poster;
 use hololive_shared::failure::{Context, Failure};
-use hololive_shared::health::Health;
 use hololive_shared::lifecycle::{Reporter, ShutdownReport, Supervisor, join_by};
 use hololive_store::kakaoroom::DeliveryPauses;
 use hololive_store::member::Roster;
-use hololive_valkey::Valkey;
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
@@ -26,33 +21,14 @@ use crate::config::AdminPlaneConfig;
 use crate::dispatchops;
 use crate::settings::Applier;
 
+mod dependencies;
 pub mod foundation;
 pub mod posters;
 pub mod server;
 pub mod tasks;
+pub use dependencies::{CardDataChange, Dependencies, OnCardDataChanged};
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CardDataChange {
-    All,
-    Schedule(String),
-    ProfileMember(i32),
-    ProfileChannels(Vec<String>),
-}
-
-pub type OnCardDataChanged = Arc<dyn Fn(CardDataChange) + Send + Sync>;
-
-pub struct Dependencies {
-    pub pool: Pool,
-    pub valkey: Valkey,
-    pub acl: Arc<Acl>,
-    pub directory: Arc<Directory>,
-    pub holodex: Arc<hololive_holodex::Provider>,
-    pub iris_rooms: Option<iris_client::Client>,
-    pub health: Arc<Health>,
-    pub on_card_data_changed: Option<OnCardDataChanged>,
-}
 
 pub struct AdminRuntime {
     pub config: AdminPlaneConfig,

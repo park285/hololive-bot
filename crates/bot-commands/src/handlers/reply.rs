@@ -5,7 +5,6 @@ use hololive_store::template::Format;
 use time::OffsetDateTime;
 
 use super::error::{HandlerError, NoticeStageError, SendError};
-use super::lookup::LookupContext;
 use crate::command;
 use crate::formatter::{self, Formatter};
 use crate::messaging::ErrorKey;
@@ -161,16 +160,6 @@ impl<'a, R: ReplySink> DispatchContext<'a, R> {
         match self.send_error(key).await {
             Ok(()) => HandlerError::Reported(key),
             Err(error) => HandlerError::Send(error),
-        }
-    }
-
-    pub fn lookup<'b, L>(&'b self, service: &'b L) -> LookupContext<'b, L, R> {
-        LookupContext {
-            lookup: service,
-            reply: self.reply,
-            formatter: self.formatter,
-            room: &self.cmd.room,
-            now: self.now,
         }
     }
 }

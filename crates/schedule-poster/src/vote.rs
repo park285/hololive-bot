@@ -2,10 +2,12 @@ use hololive_api_shared::scheduleposter::RowStatus;
 
 use super::check::warning;
 use super::extracted::ExtractedRow;
-use super::text::{clip, fields, fold, is_word, nfkc};
+use super::text::{clip, fields, fold, nfkc};
 use super::zone::lookup_zone;
 
+mod keys;
 mod pairing;
+pub use keys::{clock_key, text_key};
 #[cfg(test)]
 mod tests;
 
@@ -18,19 +20,13 @@ pub struct NoSharedRow;
 
 struct Slot<'a> {
     first_run: usize,
-    by: Vec<Option<&'a ExtractedRow>>,
-}
-
-impl<'a> Slot<'a> {
-    fn seen(&self) -> Vec<&'a ExtractedRow> {
-        self.by.iter().flatten().copied().collect()
-    }
+    seen: Vec<&'a ExtractedRow>,
 }
 
 pub fn vote_extracted(runs: &[Vec<ExtractedRow>]) -> Result<Vec<ExtractedRow>, NoSharedRow> {
     let (kept, dropped): (Vec<Slot<'_>>, Vec<Slot<'_>>) = slot_runs(runs)
         .into_iter()
-        .partition(|slot| slot.seen().len() >= EXTRACT_QUORUM);
+        .partition(|slot| slot.seen.len() >= EXTRACT_QUORUM);
     if kept.is_empty() && !dropped.is_empty() {
         if runs.iter().filter(|rows| rows.is_empty()).count() >= EXTRACT_QUORUM {
             return Ok(Vec::new());
@@ -39,7 +35,7 @@ pub fn vote_extracted(runs: &[Vec<ExtractedRow>]) -> Result<Vec<ExtractedRow>, N
     }
     let mut voted: Vec<ExtractedRow> = Vec::with_capacity(kept.len());
     for slot in &kept {
-        let row = vote_row(&slot.seen(), runs.len());
+        let row = vote_row(&slot.seen, runs.len());
         let at = if slot.first_run > 0 {
             insertion_point(&voted, &row)
         } else {
@@ -48,7 +44,7 @@ pub fn vote_extracted(runs: &[Vec<ExtractedRow>]) -> Result<Vec<ExtractedRow>, N
         voted.insert(at, row);
     }
     for slot in &dropped {
-        let row = slot.seen()[0];
+        let row = slot.seen[0];
         let target = dropped_target(&voted, row);
         voted[target]
             .disagreements
@@ -60,15 +56,18 @@ pub fn vote_extracted(runs: &[Vec<ExtractedRow>]) -> Result<Vec<ExtractedRow>, N
 fn slot_runs(runs: &[Vec<ExtractedRow>]) -> Vec<Slot<'_>> {
     let mut slots: Vec<Slot<'_>> = Vec::new();
     for (run, rows) in runs.iter().enumerate() {
-        let reps: Vec<&ExtractedRow> = slots.iter().map(|slot| slot.seen()[0]).collect();
+        let reps: Vec<&ExtractedRow> = slots.iter().map(|slot| slot.seen[0]).collect();
         let (pairs, unmatched) = pairing::pair_runs(&reps, rows);
         for (slot, row) in pairs {
-            slots[slot].by[run] = Some(&rows[row]);
+            slots[slot].seen.push(&rows[row]);
         }
         for row in unmatched {
-            let mut by = vec![None; runs.len()];
-            by[run] = Some(&rows[row]);
-            slots.push(Slot { first_run: run, by });
+            let mut seen = Vec::with_capacity(runs.len() - run);
+            seen.push(&rows[row]);
+            slots.push(Slot {
+                first_run: run,
+                seen,
+            });
         }
     }
     slots
@@ -78,14 +77,10 @@ fn airs(status: &str) -> bool {
     status == RowStatus::Planned.into_str() || status == RowStatus::Tentative.into_str()
 }
 
-fn count(got: &[&ExtractedRow], key: &str, value: impl Fn(&ExtractedRow) -> String) -> usize {
-    got.iter().filter(|row| value(row) == key).count()
-}
-
-fn majority(got: &[&ExtractedRow], value: impl Fn(&ExtractedRow) -> String) -> Option<String> {
-    got.iter()
-        .map(|row| value(row))
-        .find(|key| count(got, key, &value) >= EXTRACT_QUORUM)
+fn majority(values: &[String]) -> Option<usize> {
+    values
+        .iter()
+        .position(|key| values.iter().filter(|other| *other == key).count() >= EXTRACT_QUORUM)
 }
 
 fn shown_values(got: &[&ExtractedRow], value: impl Fn(&ExtractedRow) -> String) -> String {
@@ -103,8 +98,13 @@ fn vote_status(got: &[&ExtractedRow]) -> String {
     if splits_on_airing(got) {
         return RowStatus::Tentative.into_str().to_owned();
     }
-    if let Some(status) = majority(got, |row| row.status.clone()) {
-        return status;
+    if let Some(winner) = got.iter().find(|row| {
+        got.iter()
+            .filter(|other| other.status == row.status)
+            .count()
+            >= EXTRACT_QUORUM
+    }) {
+        return winner.status.clone();
     }
     let fallback = if airs(&got[0].status) {
         RowStatus::Tentative
@@ -147,13 +147,13 @@ fn vote_row(got: &[&ExtractedRow], runs: usize) -> ExtractedRow {
     let mut notes = status_warnings(got);
     row.status = vote_status(got);
     for (index, (name, value)) in FIELDS.iter().enumerate() {
-        let Some(key) = majority(got, value) else {
-            let detail = format!("{name} {}", shown_values(got, value));
+        let mut values: Vec<String> = got.iter().map(|candidate| value(candidate)).collect();
+        if let Some(winner) = majority(&values) {
+            set_field(&mut row, index, got[winner], got);
+        } else {
+            values.sort_unstable();
+            let detail = format!("{name} {}", values.join("/"));
             notes.push(warning("E7 실행 간 값 불일치", &detail));
-            continue;
-        };
-        if let Some(from) = got.iter().find(|candidate| value(candidate) == key) {
-            set_field(&mut row, index, from, got);
         }
     }
     zone_disagreement(got, &mut row, &mut notes);
@@ -192,10 +192,10 @@ fn zone_disagreement(got: &[&ExtractedRow], row: &mut ExtractedRow, notes: &mut 
 }
 
 fn most_common<'a>(got: &[&'a ExtractedRow]) -> (&'a ExtractedRow, usize) {
+    let keys: Vec<String> = got.iter().map(|row| text_badges_key(row)).collect();
     let mut best = (got[0], 0);
-    for row in got {
-        let key = text_badges_key(row);
-        let n = count(got, &key, text_badges_key);
+    for (&row, key) in got.iter().zip(&keys) {
+        let n = keys.iter().filter(|other| *other == key).count();
         if n > best.1 {
             best = (row, n);
         }
@@ -260,23 +260,11 @@ fn text_badges_key(row: &ExtractedRow) -> String {
     )
 }
 
-pub fn text_key(text: &str) -> Vec<char> {
-    fold(&nfkc(text)).chars().filter(|&c| is_word(c)).collect()
-}
-
 fn badge_form(badge: &str) -> String {
     fields(&fold(&nfkc(badge)))
         .join(" ")
         .trim_matches([' ', '#', '＃'])
         .to_owned()
-}
-
-pub fn clock_key(clock: Option<&str>) -> String {
-    match clock {
-        None => String::new(),
-        Some(clock) if clock.len() == 4 => format!("0{clock}"),
-        Some(clock) => clock.to_owned(),
-    }
 }
 
 fn order_key(row: &ExtractedRow) -> String {

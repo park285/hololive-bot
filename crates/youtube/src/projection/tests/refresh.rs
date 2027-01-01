@@ -1,3 +1,7 @@
+use crate::projection::builder::Builder;
+use crate::projection::limits::MAX_TARGET_COUNT;
+use crate::projection::model::Projection;
+use crate::projection::model::TargetSpec;
 use std::assert_matches;
 use std::future::{Future, ready};
 use std::sync::Arc;
@@ -9,9 +13,10 @@ use hololive_model::contracts::sourceobservation::ObservationKind;
 use tokio::sync::Notify;
 
 use super::super::{
-    Builder, Error, InputReader, LiveCheckVideo, LiveCheckVideoQuery, MAX_TARGET_COUNT,
-    PolicyBuilder, Projection, TargetSpec, TimeFinalizationVideo, default_policy_schedules,
+    Error, InputReader, LiveCheckVideo, LiveCheckVideoQuery, PolicyBuilder, TimeFinalizationVideo,
+    default_policy_schedules,
 };
+
 use super::support::{
     CHANNEL_A, Fixture, Static, chain, deadline, must_refresh, projection_now, reason, target,
     wall_now,
@@ -65,7 +70,7 @@ async fn reason_only_refresh(
     refresher: &mut super::super::Refresher,
     first: &TargetSpec,
     generation: i64,
-) -> super::super::TargetReason {
+) -> crate::projection::model::TargetReason {
     let moved = reason(first, "notification_target", "room:b");
     let reason_only = Static::new(std::slice::from_ref(first), std::slice::from_ref(&moved));
     let kept = must_refresh(

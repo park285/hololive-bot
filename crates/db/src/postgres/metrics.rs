@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use deadpool::Status;
 
-use super::Error;
+use super::error::Error;
 
 const CONNS_HELP: &str = "Current PostgreSQL pool connections by state.";
 

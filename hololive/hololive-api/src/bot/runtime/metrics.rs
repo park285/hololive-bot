@@ -274,7 +274,13 @@ impl DurableMetrics {
 
 pub type SignatureSource = Arc<dyn Fn() -> SignatureVersionDiagnostics + Send + Sync>;
 
+#[derive(Default)]
 pub struct WebhookMetrics {
+    observations: Arc<WebhookObservations>,
+    signature_source: OnceLock<SignatureSource>,
+}
+
+struct WebhookObservations {
     requests: AtomicU64,
     unauthorized: AtomicU64,
     bad_requests: AtomicU64,
@@ -283,10 +289,9 @@ pub struct WebhookMetrics {
     accepted: AtomicU64,
     decode_latency: Mutex<Observations>,
     handler_duration: Mutex<Observations>,
-    signature_source: OnceLock<SignatureSource>,
 }
 
-impl Default for WebhookMetrics {
+impl Default for WebhookObservations {
     fn default() -> Self {
         Self {
             requests: AtomicU64::default(),
@@ -297,24 +302,31 @@ impl Default for WebhookMetrics {
             accepted: AtomicU64::default(),
             decode_latency: Mutex::new(Observations::new(&WEBHOOK_DECODE_BUCKETS)),
             handler_duration: Mutex::new(Observations::new(&WEBHOOK_DURATION_BUCKETS)),
-            signature_source: OnceLock::new(),
         }
     }
 }
 
 impl WebhookMetrics {
+    pub(super) fn recorder(&self) -> WebhookMetricsHandle {
+        WebhookMetricsHandle(Arc::new(Self {
+            observations: Arc::clone(&self.observations),
+            signature_source: OnceLock::new(),
+        }))
+    }
+
     pub fn bind_signature_source(&self, source: SignatureSource) {
         let _ = self.signature_source.set(source);
     }
 
     pub fn export(&self, families: &mut Families) {
+        let observations = &self.observations;
         for (metric, counter) in [
-            (WEBHOOK_REQUESTS, &self.requests),
-            (WEBHOOK_UNAUTHORIZED, &self.unauthorized),
-            (WEBHOOK_BAD_REQUEST, &self.bad_requests),
-            (WEBHOOK_DUPLICATES, &self.duplicates),
-            (WEBHOOK_ENQUEUE_FAILURES, &self.enqueue_failures),
-            (WEBHOOK_ACCEPTED, &self.accepted),
+            (WEBHOOK_REQUESTS, &observations.requests),
+            (WEBHOOK_UNAUTHORIZED, &observations.unauthorized),
+            (WEBHOOK_BAD_REQUEST, &observations.bad_requests),
+            (WEBHOOK_DUPLICATES, &observations.duplicates),
+            (WEBHOOK_ENQUEUE_FAILURES, &observations.enqueue_failures),
+            (WEBHOOK_ACCEPTED, &observations.accepted),
         ] {
             families.add_count(metric, &[], counter.load(Ordering::Relaxed));
         }
@@ -325,11 +337,13 @@ impl WebhookMetrics {
         families.add_count(WEBHOOK_SIG_V3_VALIDATED, &[], diag.v3_validated);
         families.add_count(WEBHOOK_SIG_UNKNOWN_REJECTED, &[], diag.unknown_rejected);
         families.add_count(WEBHOOK_SIG_MALFORMED_REJECTED, &[], diag.malformed_rejected);
-        self.decode_latency
+        observations
+            .decode_latency
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .export(families, WEBHOOK_DECODE_LATENCY, &[]);
-        self.handler_duration
+        observations
+            .handler_duration
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .export(families, WEBHOOK_HANDLER_DURATION, &[]);
@@ -340,31 +354,44 @@ pub struct WebhookMetricsHandle(pub Arc<WebhookMetrics>);
 
 impl Metrics for WebhookMetricsHandle {
     fn observe_request(&self) {
-        self.0.requests.fetch_add(1, Ordering::Relaxed);
+        self.0.observations.requests.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_unauthorized(&self) {
-        self.0.unauthorized.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .observations
+            .unauthorized
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_bad_request(&self) {
-        self.0.bad_requests.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .observations
+            .bad_requests
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_duplicate(&self) {
-        self.0.duplicates.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .observations
+            .duplicates
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_enqueue_failure(&self) {
-        self.0.enqueue_failures.fetch_add(1, Ordering::Relaxed);
+        self.0
+            .observations
+            .enqueue_failures
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_accepted(&self) {
-        self.0.accepted.fetch_add(1, Ordering::Relaxed);
+        self.0.observations.accepted.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_decode_latency(&self, elapsed: Duration) {
         self.0
+            .observations
             .decode_latency
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -373,6 +400,7 @@ impl Metrics for WebhookMetricsHandle {
 
     fn observe_handler_duration(&self, elapsed: Duration) {
         self.0
+            .observations
             .handler_duration
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

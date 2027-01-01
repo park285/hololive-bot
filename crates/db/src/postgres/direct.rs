@@ -8,9 +8,11 @@ use tokio::task::JoinHandle;
 use tokio_postgres::Client;
 use tokio_postgres::config::ChannelBinding;
 
-use super::config::{TCP_KEEPALIVE_IDLE, TCP_KEEPALIVE_INTERVAL, TCP_KEEPALIVE_RETRIES};
+use super::config::{
+    Config, Endpoint, TCP_KEEPALIVE_IDLE, TCP_KEEPALIVE_INTERVAL, TCP_KEEPALIVE_RETRIES,
+};
 use super::transport::Transport;
-use super::{Config, Endpoint, Error, RuntimeParams};
+use super::{error::Error, options::RuntimeParams};
 
 pub struct Direct {
     client: Client,

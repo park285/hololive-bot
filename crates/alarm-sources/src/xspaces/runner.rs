@@ -13,8 +13,9 @@ use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    CollectionError, Collector, Config, ConfigError, Observation, ProcessCollector, StartError,
-    Starts,
+    collector::{CollectionError, Collector, Observation, ProcessCollector},
+    config::{Config, ConfigError},
+    starts::{StartError, Starts},
 };
 use crate::subscription::{self, StoreError};
 
@@ -175,7 +176,7 @@ impl<C: Collector> Runner<C> {
         {
             Ok(observations) => self.promote(snapshot.revision, observations, poll).await,
             Err(failure) => {
-                self.refuse(snapshot.revision, failure, poll.started_at)
+                self.refuse(snapshot.revision, failure, poll.observed())
                     .await
             }
         }
@@ -203,7 +204,7 @@ impl<C: Collector> Runner<C> {
         &self,
         revision: i64,
         failure: CollectionError,
-        now: OffsetDateTime,
+        time: ObservationTime,
     ) -> Result<ControlFlow<()>, Error> {
         if failure.code == ErrorCode::Authentication {
             let rejected = self
@@ -217,7 +218,7 @@ impl<C: Collector> Runner<C> {
                 ControlFlow::Break(())
             });
         }
-        let next = self.next_check(now, failure.cooldown);
+        let next = self.next_check(&time, failure.cooldown);
         self.sessions
             .candidate_failure(revision, failure.code, next)
             .await
@@ -233,7 +234,7 @@ impl<C: Collector> Runner<C> {
     ) -> Result<(), Error> {
         let failure = collected.as_ref().err();
         let next = self.next_check(
-            time.started_at,
+            &time,
             failure.map_or(Duration::ZERO, |failure| failure.cooldown),
         );
         let current = self
@@ -315,8 +316,12 @@ impl<C: Collector> Runner<C> {
         FRESH_PAST.max(gap)
     }
 
-    fn next_check(&self, now: OffsetDateTime, cooldown: Duration) -> SystemTime {
-        SystemTime::from(now + self.config.poll().max(cooldown))
+    fn next_check(&self, time: &ObservationTime, cooldown: Duration) -> SystemTime {
+        let regular = time.started_at + self.config.poll();
+        if cooldown.is_zero() {
+            return regular.into();
+        }
+        regular.max(time.observed_at + cooldown).into()
     }
 }
 

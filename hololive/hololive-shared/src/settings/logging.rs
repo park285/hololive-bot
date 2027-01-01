@@ -4,7 +4,7 @@ use std::str::FromStr;
 use envutil::Env;
 use thiserror::Error;
 
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 use crate::privacylog::LOGGER_PRIVACY_KEYS;
 
 const POLICY: ::logging::Policy = ::logging::Policy {

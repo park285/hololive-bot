@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::coverage::GlobalChannelCoverageV1;
 use super::error::{Checked, reject};
-use super::model::Completeness;
-use super::payload::DecodeInput;
+use super::model::{Completeness, DecodeInput};
 use super::text::{normalize_optional_time, validate_identifier, validate_optional_text};
 use super::url::validate_https_url;
 

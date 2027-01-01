@@ -1,7 +1,10 @@
 use hololive_db::migration::{File, LedgerTable, receipts, settle_constraints};
 use hololive_db::postgres::{FromSql, Querier, Row, Statement, Tx};
 
-use super::{BoxError, Error, Mode, Outcome, Refusal};
+use super::{
+    error::{BoxError, Error, Refusal},
+    model::{Mode, Outcome},
+};
 
 const SEARCH_PATH: Statement = Statement::asset(include_str!("queries/migration_search_path.sql"));
 const LEDGERS_PRESENT: Statement =

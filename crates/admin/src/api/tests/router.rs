@@ -149,7 +149,7 @@ async fn query_values_that_decode_to_invalid_utf8_are_rejected() {
 
 #[test]
 fn path_and_query_decoding_differ_only_on_literal_plus_before_utf8_conversion() {
-    use super::super::percent_decode;
+    use super::super::router::percent_decode;
 
     assert_eq!(
         percent_decode("a+%2b%2F%FF", b'+'),

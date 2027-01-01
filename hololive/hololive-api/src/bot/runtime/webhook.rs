@@ -14,7 +14,7 @@ use iris_client::webhook::{Admission, BoxError, Handler, Message, MessageAdmitte
 use tokio::sync::Notify;
 use workercontract::{AdmissionResult, Counters};
 
-use super::metrics::{WebhookMetrics, WebhookMetricsHandle};
+use super::metrics::WebhookMetrics;
 use crate::config::WebhookConfig;
 
 const ADMIT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -106,7 +106,7 @@ pub fn build_handler(params: HandlerParams<'_>) -> Result<Arc<WebhookHandler>, F
     let nonce_store = params.nonce_store.within(params.webhook.dedup_timeout);
     let handler = Handler::builder(params.admitter, nonce_store)
         .token(params.token)
-        .metrics(WebhookMetricsHandle(Arc::clone(params.metrics)))
+        .metrics(params.metrics.recorder())
         .without_admit_timeout()
         .without_nonce_timeout()
         .max_body_bytes(limit)

@@ -20,11 +20,10 @@ mod tests;
 
 pub use errors::{Cause, Error, StatusError, Transport};
 pub use key::{ApiKey, KeyError, load_api_key};
+pub use request::MODEL;
 pub use request::{Content, Input, Question, Request, Resolution};
 pub use response::{Answer, Feedback, Outcome, Response, Usage};
 pub use settings::Settings;
-
-pub const MODEL: &str = "gemini-decision-2";
 
 const API_HOST: &str = "generativelanguage.googleapis.com";
 const DECISIONS_PATH: &str = "/v1beta/decisions";

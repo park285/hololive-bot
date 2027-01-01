@@ -2,7 +2,11 @@ use minijinja::ErrorKind;
 use templates::{Bundle, Contract, Engine, Entry, Key, Problem, Scope, Spec};
 use thiserror::Error;
 
-use super::{Format, TemplateKey, context, filters, strings};
+use super::{
+    context, filters,
+    key::{Format, TemplateKey},
+    strings,
+};
 
 #[cfg(test)]
 mod tests;

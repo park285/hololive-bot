@@ -3,7 +3,7 @@ use hololive_shared::hex::hex;
 use hololive_shared::sha256::{Sha256, sha256};
 use sqlitedb::rusqlite::params;
 
-use super::{Tx, TxError, sql};
+use crate::durability::{connection::Tx, error::TxError, sql};
 
 pub(super) fn fingerprint(payload: &str, images: &[Bytes]) -> String {
     if images.is_empty() {

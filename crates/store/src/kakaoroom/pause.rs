@@ -3,7 +3,9 @@ use std::time::Instant;
 use hololive_db::postgres::{self, Pool, Querier, Statement};
 use time::OffsetDateTime;
 
-use super::{DEADLINE, RESUME};
+use super::DEADLINE;
+
+pub(super) const RESUME: Statement = Statement::asset(include_str!("queries/resume.sql"));
 
 const LIST_PAUSES: Statement = Statement::asset(include_str!("queries/list_pauses.sql"));
 

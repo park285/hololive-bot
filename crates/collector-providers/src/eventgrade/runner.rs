@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 
-use super::client::ClientError;
+use super::error::ClientError;
 use super::wire::{BorderQuery, BorderResponse, CatalogResponse, PROTOCOL_VERSION};
 use crate::pgquery::{query, query_one, query_opt};
 

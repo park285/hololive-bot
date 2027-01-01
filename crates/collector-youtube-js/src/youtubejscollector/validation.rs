@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, drift};
 use hololive_model::contracts::sourceobservation::LIVE_SCHEDULE_OBSERVATION_MAX_AGE;
 use hololive_shared::rfc3339::Timestamp;
 
-use super::drift;
 use crate::{ChannelResult, CommunityPost, ContentItem, LiveSessionItem};
 
 const MAX_UNAVAILABLE_LIVE_SESSIONS: usize = 32;

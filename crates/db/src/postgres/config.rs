@@ -5,7 +5,7 @@ use std::time::Duration;
 use hololive_shared::secret::Secret;
 use tokio_postgres::config::SslMode;
 
-use super::ConfigError;
+use super::error::ConfigError;
 use super::options::RuntimeParams;
 
 pub(super) const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(15);

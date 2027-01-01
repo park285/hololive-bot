@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use hololive_store::member::{Member, Roster};
 use icu_normalizer::ComposingNormalizerBorrowed;
 
-use super::{Korean, Row};
+use super::types::{Korean, Row};
 
 const OTHERS_MARKER: &str = "그 외 참가자";
 

@@ -1,9 +1,18 @@
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 
-use super::Error;
+use super::error::Error;
 
 const MAX_WEEK_DAYS: i64 = 6;
+
+pub(super) fn iso_date(day: Date) -> String {
+    format!(
+        "{:04}-{:02}-{:02}",
+        day.year(),
+        u8::from(day.month()),
+        day.day()
+    )
+}
 
 macro_rules! labeled {
     ($name:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {

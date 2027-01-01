@@ -9,7 +9,7 @@ use http::request::Parts;
 use http::{HeaderMap, Method, StatusCode};
 use serde::Serialize;
 
-use super::Reply;
+use super::route::Reply;
 
 const JSON: &str = "application/json; charset=utf-8";
 const TEXT: &str = "text/plain";

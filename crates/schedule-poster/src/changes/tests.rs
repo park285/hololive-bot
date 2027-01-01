@@ -8,12 +8,12 @@ use super::super::extracted::{ExtractedRow, MatchItem};
 use super::collect::{clean_post_text, display_name, one_line};
 use super::items::fold_item_text;
 use super::items::{Judged, judge_candidates, judge_items};
+use super::linked_videos;
 use super::own_words;
 use super::prompt::{
     PosterMatch, PosterWindow, build_match_prompt, build_poster_match_prompt,
     format_extracted_poster_rows, match_rows, poster_judge_body,
 };
-use super::streams::linked_videos;
 use crate::tests::harness::{date, go_testdata};
 use crate::tests::server::{Reply, Seen};
 

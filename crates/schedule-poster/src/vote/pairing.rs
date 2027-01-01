@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::super::extracted::ExtractedRow;
-use super::{clock_key, text_key};
+use super::keys::{clock_key, text_key};
 
 const SAME_DAY_SIMILARITY: f64 = 0.6;
 const ANY_DAY_SIMILARITY: f64 = 0.85;
@@ -33,12 +33,10 @@ impl Pairing<'_> {
     }
 
     fn similar(&mut self, i: usize, j: usize) -> f64 {
-        if let Some(score) = self.similarities.get(&(i, j)) {
-            return *score;
-        }
-        let score = similarity(&self.keys_a[i], &self.keys_b[j]);
-        self.similarities.insert((i, j), score);
-        score
+        *self
+            .similarities
+            .entry((i, j))
+            .or_insert_with(|| similarity(&self.keys_a[i], &self.keys_b[j]))
     }
 
     fn score(&mut self, pass: Pass, i: usize, j: usize) -> Option<f64> {
@@ -47,9 +45,10 @@ impl Pairing<'_> {
                 (self.same_slot(i, j) && self.keys_a[i] == self.keys_b[j]).then_some(1.0)
             }
             Pass::SameSlot => self.same_slot(i, j).then(|| self.similar(i, j)),
+            Pass::SameDay if self.a[i].date != self.b[j].date => None,
             Pass::SameDay => {
                 let score = self.similar(i, j);
-                (self.a[i].date == self.b[j].date && score >= SAME_DAY_SIMILARITY).then_some(score)
+                (score >= SAME_DAY_SIMILARITY).then_some(score)
             }
             Pass::AnyDay => {
                 let score = self.similar(i, j);
@@ -59,13 +58,18 @@ impl Pairing<'_> {
     }
 
     fn take(&mut self, pass: Pass) {
-        let open: Vec<(usize, usize)> = (0..self.a.len())
-            .flat_map(|i| (0..self.b.len()).map(move |j| (i, j)))
-            .filter(|&(i, j)| !self.used_a[i] && !self.used_b[j])
-            .collect();
-        let mut candidates: Vec<(f64, usize, usize)> = Vec::new();
-        for (i, j) in open {
-            candidates.extend(self.score(pass, i, j).map(|score| (score, i, j)));
+        let mut candidates = Vec::new();
+        for i in 0..self.a.len() {
+            if self.used_a[i] {
+                continue;
+            }
+            for j in 0..self.b.len() {
+                if !self.used_b[j]
+                    && let Some(score) = self.score(pass, i, j)
+                {
+                    candidates.push((score, i, j));
+                }
+            }
         }
         candidates.sort_by(|x, y| y.0.total_cmp(&x.0).then(y.1.cmp(&x.1)).then(y.2.cmp(&x.2)));
         for (_, i, j) in candidates {
@@ -170,22 +174,6 @@ fn matching_runes(a: &[char], b: &[char]) -> usize {
     matched
 }
 
-fn runs_at(at: &[usize], span: Span, lengths: &HashMap<usize, usize>) -> Vec<(usize, usize)> {
-    at.iter()
-        .copied()
-        .filter(|&j| j >= span.blo)
-        .take_while(|&j| j < span.bhi)
-        .map(|j| {
-            let previous = j
-                .checked_sub(1)
-                .and_then(|p| lengths.get(&p))
-                .copied()
-                .unwrap_or_default();
-            (j, previous + 1)
-        })
-        .collect()
-}
-
 fn longest_match(
     a: &[char],
     b: &[char],
@@ -198,24 +186,25 @@ fn longest_match(
         size: 0,
     };
     let mut lengths: HashMap<usize, usize> = HashMap::new();
+    let mut next = HashMap::new();
     for (i, rune) in a.iter().enumerate().take(span.ahi).skip(span.alo) {
-        let runs = runs_at(
-            positions.get(rune).map_or(&[][..], Vec::as_slice),
-            span,
-            &lengths,
-        );
-        let longest = runs
-            .iter()
-            .copied()
-            .max_by(|x, y| x.1.cmp(&y.1).then(y.0.cmp(&x.0)));
-        if let Some((j, size)) = longest.filter(|&(_, size)| size > best.size) {
-            best = Found {
-                a: i + 1 - size,
-                b: j + 1 - size,
-                size,
-            };
+        next.clear();
+        let at = positions.get(rune).map_or(&[][..], Vec::as_slice);
+        for &j in &at[at.partition_point(|&j| j < span.blo)..] {
+            if j >= span.bhi {
+                break;
+            }
+            let size = lengths.get(&j).copied().unwrap_or_default() + 1;
+            next.insert(j + 1, size);
+            if size > best.size {
+                best = Found {
+                    a: i + 1 - size,
+                    b: j + 1 - size,
+                    size,
+                };
+            }
         }
-        lengths = runs.into_iter().collect();
+        std::mem::swap(&mut lengths, &mut next);
     }
     while best.a > span.alo && best.b > span.blo && a[best.a - 1] == b[best.b - 1] {
         best = Found {

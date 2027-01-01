@@ -22,11 +22,11 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, OnceCell};
 use tokio::time::{Instant, sleep, timeout_at};
 
-use super::PROTOCOL_VERSION;
 use super::config::{Config, Resolved, helper_env};
-use super::control::{HealthResponse, HelperSocket};
+use super::limits::PROTOCOL_VERSION;
 use super::metrics::export_proof;
 use super::rpc::Rpc;
+use super::{control::HelperSocket, protocol::HealthResponse};
 
 const MAX_OLD_SPACE_MIB: u32 = 192;
 const RUNTIME_DIR_PREFIX: &str = "youtubejs-helper-";

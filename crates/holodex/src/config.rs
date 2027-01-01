@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use reqwest::Url;
 
-use super::Error;
+use super::error::Error;
 
 pub const MAX_RETRY_ATTEMPTS: u32 = 9;
 const DEFAULT_MAX_RESPONSE_BODY_BYTES: u64 = 2 << 20;

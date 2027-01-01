@@ -1,7 +1,7 @@
 use hololive_shared::rfc3339::Timestamp;
 use time::{Date, Month, OffsetDateTime};
 
-use super::ProfileField;
+use super::field::ProfileField;
 
 const MAX_HANDLE_BYTES: usize = 256;
 const MAX_TEXT_BYTES: usize = 4096;

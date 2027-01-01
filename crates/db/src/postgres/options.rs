@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use super::ConfigError;
+use super::error::ConfigError;
 use super::statement::Statement;
 use crate::sqlsplit::is_space;
 

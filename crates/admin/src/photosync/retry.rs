@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-use super::Error;
+use super::error::Error;
 
 pub(super) const MAX_ATTEMPTS: u32 = 3;
 pub(super) const BASE_DELAY: Duration = Duration::from_secs(5);

@@ -5,21 +5,11 @@ use cache::flight::{FlightError, FlightOutcome};
 use hololive_shared::panicguard;
 use tokio::time::Instant;
 
-use super::{CalendarError, CalendarKey, Inner, Plan};
+use super::{CalendarError, CalendarKey, Done, Inner, Plan};
 use crate::render::cache::Put;
-use crate::render::draw::{Demand, Priority, RenderFlights};
+use crate::render::draw::{Demand, Priority};
 use crate::render::metrics::{CacheName, Outcome, Path};
 use crate::render::photos::{CachePolicy, Fetched};
-
-#[derive(Clone, Debug)]
-pub(in crate::render) struct Done {
-    pub(in crate::render) image: Bytes,
-    pub(in crate::render) rendered: bool,
-    pub(in crate::render) stored: bool,
-    provisional: bool,
-}
-
-pub(super) type Flights = RenderFlights<CalendarKey, Result<Done, CalendarError>>;
 
 const fn outcome(shared: bool, rendered: bool) -> Outcome {
     if shared {

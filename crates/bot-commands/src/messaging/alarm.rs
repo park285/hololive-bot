@@ -1,6 +1,7 @@
+use crate::messaging::parsed::parsed;
 use hololive_model::contracts::alarm::AlarmKind;
 
-use super::{Parsed, normalize, parsed};
+use super::{args::normalize, parsed::Parsed};
 use crate::command::{AlarmSelection, AlarmTarget, Command};
 
 pub(super) const CANONICAL: &str = "알람";

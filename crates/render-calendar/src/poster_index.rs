@@ -6,11 +6,13 @@ use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::gfx::{clamp, stroke_inset_rect};
 use super::layout::{POSTER_COL_W, POSTER_GRID_W, POSTER_GRID_X};
+use super::model::ByDay;
 use super::model::{Celebrant, dow_ko, shared_group_info};
-use super::palette::{Palette, PortraitFrame, spot_color};
-use super::poster::Sheet;
-use super::poster_cells::portrait;
-use super::prism::ByDay;
+use super::palette::{
+    spot_color,
+    tokens::{Palette, PortraitFrame},
+};
+use super::poster_cells::{Sheet, portrait};
 
 pub struct Line {
     day: i32,

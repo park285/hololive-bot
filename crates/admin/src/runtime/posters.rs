@@ -10,7 +10,7 @@ use hololive_shared::failure::{Context, Failure};
 
 use crate::config::AdminPlaneConfig;
 
-use super::{CardDataChange, OnCardDataChanged};
+use super::dependencies::{CardDataChange, OnCardDataChanged};
 
 pub type BuiltPosters = (Store, Option<Service>);
 

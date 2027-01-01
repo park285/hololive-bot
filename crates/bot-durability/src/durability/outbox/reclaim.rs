@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::params;
 
-use crate::durability::Tx;
+use crate::durability::connection::Tx;
 
 use super::super::error::{Changed, Error, Operation, TxError};
 use super::super::sql;

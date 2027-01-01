@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 use super::dedup::{Dedup, NOTIFICATION_TTL};
 use super::holodex::LiveSource;
 use super::metrics::Metrics;
-use super::scan::Shared;
+use super::scan::{Shared, Unstaged};
 use super::sessions::Sessions;
 use super::targets::Subscribers;
 
@@ -407,6 +407,6 @@ pub fn shared(pool: &Pool, kv: Arc<TestKv>) -> Shared<TestKv> {
         ledger: Store::new(pool.clone()),
         metrics: Arc::new(Metrics::default()),
         tiers: Mutex::default(),
-        unstaged: Mutex::default(),
+        unstaged: Unstaged::default(),
     }
 }

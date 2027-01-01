@@ -4,7 +4,9 @@ use hololive_shared::rfc3339::Timestamp;
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset};
 
-use super::{Error, MAX_REPLAY_SIZE};
+use super::error::Error;
+
+pub const MAX_REPLAY_SIZE: usize = 100;
 
 const STORED_ZONE: UtcOffset = match UtcOffset::from_hms(9, 0, 0) {
     Ok(offset) => offset,

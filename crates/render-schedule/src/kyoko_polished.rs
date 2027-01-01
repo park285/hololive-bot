@@ -6,7 +6,7 @@ use hololive_render::draw::geom::{
 use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, Fonts, Txt, center, left, right, tracked, txt};
 
-use super::Status;
+use super::card::Status;
 use super::kyoko::{CAP_H, CELL_GAP, COLORS, HEAD_W, id_card, pill_w, row_style, time_widths};
 use super::layout::{
     Attempt, Pill, RowStyle, SOFT_MIN, SlotBox, TimeKind, TitleLimits, compact_scale, fit_scale,

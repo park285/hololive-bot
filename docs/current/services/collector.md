@@ -154,12 +154,12 @@ Job 계약 definition은 불변 handle을 공유하되 호출자에게 주는 ki
 
 Payload는 raw/canonical JSON과 PostgreSQL `jsonb::text` 각각 기존 1MiB 상한을 만족해야 합니다.
 문자열 내부 구분자·escape와 canonical 정수 규약을 구별하여 저장 크기를 판정하며, 임의 slack·절단·DB 상한 확대는 없습니다.
-초과 원인은 `Error::PayloadTooLarge`(`crates/collector-lease/src/publish.rs`)로 보존하고 기존 `response_too_large/RESOURCE_LIMIT`의 bounded DEFER를 사용합니다.
+초과 원인은 `Error::PayloadTooLarge`(`crates/collector-lease/src/publish/error.rs`)로 보존하고 기존 `response_too_large/RESOURCE_LIMIT`의 bounded DEFER를 사용합니다.
 scope/cursor 오류를 이 분류로 바꾸거나 INTERNAL fatal로 승격하지 않습니다.
 
 정규화·크기 제한·digest 계산은 `Prepared::new`(`crates/collector-lease/src/publish/prepare.rs`) 한 곳이 맡습니다.
 `Prepared`는 만든 뒤 바꿀 수 없으므로 Repository는 그 bytes를 다시 검증하지 않고 그대로 저장합니다.
-envelope 구조 오류는 `Error::Envelope`, 그 밖의 입력 오류는 `Error::Invalid`(`crates/collector-lease/src/publish.rs`)로 배치 전체를 거부하며, identity·checkpoint binding·중복/충돌 guard와 배치 전체 rollback은 유지합니다.
+envelope 구조 오류는 `Error::Envelope`, 그 밖의 입력 오류는 `Error::Invalid`(`crates/collector-lease/src/publish/error.rs`)로 배치 전체를 거부하며, identity·checkpoint binding·중복/충돌 guard와 배치 전체 rollback은 유지합니다.
 
 Discovery는 due-only입니다.
 GLOBAL job도 lease due predicate를 통과한 경우에만 candidate가 되며 매 cycle 무조건 enqueue하지 않습니다.
@@ -451,7 +451,7 @@ Helper 자체 불변식·프로그래밍 결함은 INTERNAL, helper 프로토콜
 Channel live snapshot RPC는 시각 없는 예정 영상마다 raw player를 한 번 조회합니다.
 같은 helper가 앞선 lease 슬롯에서 확인한 먼 예정 영상의 시각은 최대 10분 재사용하고 조회 수에서 뺍니다.
 재사용 행은 원래 슬롯 시각을 관측 행의 `schedule_observed_at`으로 실어 API가 더 새 일정과 비교하게 합니다(runbook의 YouTube.js live schedule metadata 절).
-Collector는 live 요청마다 조회 상한 `max_schedule_lookups`(`CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS`=32, protocol 최대값, `crates/collector-youtube-js/src/lib.rs`)를 보내고, 후보가 상한을 넘으면 helper가 player 요청 전에 `response_too_large/RESOURCE_LIMIT`로 거부합니다.
+Collector는 live 요청마다 조회 상한 `max_schedule_lookups`(`CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS`=32, protocol 최대값, `crates/collector-youtube-js/src/limits.rs`)를 보내고, 후보가 상한을 넘으면 helper가 player 요청 전에 `response_too_large/RESOURCE_LIMIT`로 거부합니다.
 Helper는 성공 응답(`live_query`와 함께)과 실패 응답에 실제 조회 수 `schedule_lookups`를 싣고, collector는 RPC 뒤 그 수만큼 기존 limiter 예약을 하나씩 기다려 다음 RPC가 같은 간격을 두게 합니다.
 그래서 `youtubejs_channel_live`의 호출 예산은 RPC 1회와 조회 32회입니다.
 실행 프로필이 호출마다 요청 시한을 곱하므로, RPC 하나를 HTTP 시한 하나가 묶는 이 경로의 수집 시한은 실제 최악(약 5분)보다 넉넉합니다.
@@ -510,7 +510,7 @@ HTTP 401/403은 `configuration_error/CONFIGURATION`이고, 429와 Retry-After가
 
 ## Discovery 오류의 진행 범위
 
-후보 조회에서 명시적인 runner/target 계약 오류(`joblease::Error::CandidateContract`, `crates/collector-lease/src/lib.rs`)가 발생하면 그 runner의 페이지를 거절하고 독립 runner 조회를 계속합니다.
+후보 조회에서 명시적인 runner/target 계약 오류(`joblease::Error::CandidateContract`, `crates/collector-lease/src/error.rs`)가 발생하면 그 runner의 페이지를 거절하고 독립 runner 조회를 계속합니다.
 mixed poll interval bundle은 실행하지 않습니다.
 실제 조회 지점과 잔여 capacity를 기준으로 cursor를 진행시키되 cycle 실패와 runner 진단은 유지합니다.
 취소·stale projection·DB/조회 스트림 오류는 전역 중단하며, local 오류 표식으로 완화하지 않습니다.

@@ -10,14 +10,14 @@ use hololive_youtube_canonical::rows::BATCH_MAX_SIZE;
 use hololive_youtube_reconcile::content::{
     self, AbsenceSlot, Decision, Entity, EntityState, NotificationIntent,
 };
-use serde_json::value::RawValue;
 
 use super::super::super::error::Error;
 use super::super::super::observation::Observation;
-use super::super::{Conflict, persist_conflict};
-use super::bounded_title;
+use super::super::conflict::{Conflict, persist_conflict};
+use super::title::bounded_title;
 
 pub mod clocks;
+use clocks::coverage_json;
 
 const UPDATE_FIELDS: Statement = Statement::asset(include_str!(
     "../../queries/persist_content_field_updates.sql"
@@ -169,14 +169,6 @@ async fn conflicts(
         persist_conflict(querier, observation, &conflict).await?;
     }
     Ok(())
-}
-
-fn coverage_json(coverage: &content::Coverage) -> Result<Box<RawValue>, Error> {
-    let bytes = coverage.to_json().map_err(Error::Coverage)?;
-    RawValue::from_string(String::from_utf8_lossy_owned(bytes)).map_err(|source| Error::Decode {
-        action: "marshal content clock coverage",
-        source,
-    })
 }
 
 async fn absence(

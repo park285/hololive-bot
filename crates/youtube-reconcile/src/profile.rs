@@ -4,7 +4,9 @@ use hololive_model::contracts::sourceobservation::{Provider, sha256_hex};
 
 use super::{Application, EntityKind, Outcome};
 
+mod field;
 mod normalize;
+pub use field::ProfileField;
 #[cfg(test)]
 mod tests;
 
@@ -18,15 +20,6 @@ impl Policy {
     pub const fn clear_enabled(self) -> bool {
         self.clear_min_observations >= 2 && !self.clear_stability.is_zero()
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, strum::IntoStaticStr)]
-#[strum(const_into_str, serialize_all = "snake_case")]
-pub enum ProfileField {
-    Handle,
-    Description,
-    Country,
-    JoinedDate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -93,7 +93,7 @@ type ScheduleObservedAt = Option<Json<BTreeMap<String, Timestamp>>>;
 
 impl Columns<'_> {
     fn get<'b, T: FromSql<'b>>(&'b self, index: usize) -> Result<T, Error> {
-        super::column(self.0, index, ACTION)
+        super::rows::column(self.0, index, ACTION)
     }
 
     fn time(&self, index: usize, field: &'static str) -> Result<Timestamp, Error> {

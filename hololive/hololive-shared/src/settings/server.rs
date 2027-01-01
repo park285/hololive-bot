@@ -1,7 +1,7 @@
 use envutil::Env;
 
 use super::envload::comma_separated;
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 use crate::failure::{Context, Failure};
 use crate::secret::Secret;
 

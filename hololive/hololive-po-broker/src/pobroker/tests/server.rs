@@ -1,3 +1,5 @@
+use crate::pobroker::broker::GENERAL_SLOTS;
+use crate::pobroker::limits::OPERATION_LIMIT;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,7 +14,7 @@ use super::super::reply::Delivery;
 use super::super::retirement::format_diagnostic_log;
 use super::super::server::MAX_CONNECTIONS;
 use super::super::worker::{STDERR_TAIL_LIMIT, WorkerExit};
-use super::super::{Broker, ExitReason, GENERAL_SLOTS, OPERATION_LIMIT, ServeError};
+use super::super::{Broker, ExitReason, ServeError};
 use super::{envelope, registered, retired};
 use crate::testkit::{Client, Exchange, Outgoing, fake_node};
 

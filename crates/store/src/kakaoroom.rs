@@ -18,7 +18,6 @@ const GET: Statement = Statement::asset(include_str!("kakaoroom/queries/get.sql"
 const UPSERT: Statement = Statement::asset(include_str!("kakaoroom/queries/upsert.sql"));
 const UPSERT_BATCH: Statement =
     Statement::asset(include_str!("kakaoroom/queries/upsert_batch.sql"));
-const RESUME: Statement = Statement::asset(include_str!("kakaoroom/queries/resume.sql"));
 const DEADLINE: Duration = Duration::from_secs(5);
 const REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
 const MAX_CACHE_ENTRIES: usize = 4096;

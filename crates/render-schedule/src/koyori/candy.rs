@@ -4,14 +4,13 @@ use hololive_render::draw::geom::{Rect, Shape, circle, dash, deg, line, poly, pt
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, KokoroInks, OffInks, RowCtx, SlotPalette, StickerLayer, TagMode, TimeMode,
-    benzene_ring, draw_off_inline, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
-    isw_round_flask, isw_test_tube, kokoro, std_row_style, wave_top,
+    DayRows, HASHTAG, KokoroInks, OffInks, RowCtx, SlotPalette, StickerLayer, TagMode, TimeMode,
+    benzene_ring, draw_off_inline, draw_sticker_name, fit_name, isw_round_flask, isw_test_tube,
+    kokoro, std_row_style, wave_top,
 };
-use crate::layout::{RowStyle, Spec};
+use crate::layout::RowStyle;
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{pose, sparkle};
-use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const PINK: Rgba = hex(0xFE5586);
@@ -162,22 +161,8 @@ fn rows(c: &mut Canvas<'_>, sheet: Rect, v: &View<'_>) {
     let time_x = sheet.x + 162.0;
     let right_x = sheet.right() - 30.0;
     let pal = slot_pal();
-    let spec = Spec {
-        st: &ROW,
-        inner_w: right_x - time_x,
-        avail: sheet.h - pad_v * 2.0,
-        gap: 0.0,
-        min_row: 76.0,
-        pad: 12.0,
-    };
-    let fit = fit_rows(c.f, &v.days, &spec);
-    let ctx = RowCtx {
-        k: fit.k,
-        time_x,
-        time_w: fit.time_w,
-        title_x: fit.title_x,
-        right: right_x,
-    };
+    let avail = sheet.h - pad_v * 2.0;
+    let fit = DayRows::fit(c, &v.days, &ROW, time_x, right_x, avail);
     let mut ry = sheet.y + pad_v;
     for (i, cell) in fit.cells.iter().enumerate() {
         if cell.d.off() {
@@ -197,28 +182,9 @@ fn rows(c: &mut Canvas<'_>, sheet: Rect, v: &View<'_>) {
                 hex(0xECCAD9),
             );
         }
-        day_row(c, sheet.x, &pal, cell, ctx, ry);
+        day_stub(c, sheet.x, cell.d, (ry, cell.h, ry + cell.h / 2.0));
+        fit.draw_content(c, cell, ry, &pal, hex(0xE8C6D5), off_row);
         ry += cell.h;
-    }
-}
-
-fn day_row(
-    c: &mut Canvas<'_>,
-    sx: f64,
-    pal: &SlotPalette,
-    cell: &crate::smartrows::Cell,
-    ctx: RowCtx,
-    ry: f64,
-) {
-    let cy = ry + cell.h / 2.0;
-    day_stub(c, sx, &cell.d, (ry, cell.h, cy));
-    if cell.d.slots.is_empty() {
-        empty_dash(c, ctx.time_x, cy, hex(0xE8C6D5));
-    } else if cell.d.off() {
-        off_row(c, &cell.d, ctx, cy, pal.mark);
-    } else {
-        let sy = ry + (cell.h - cell.content) / 2.0;
-        draw_slot_list(c, cell, ctx, pal, &ROW, sy);
     }
 }
 

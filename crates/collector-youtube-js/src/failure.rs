@@ -6,7 +6,7 @@ use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::strictjson;
 use serde::Deserialize;
 
-use super::{CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS, PROTOCOL_VERSION};
+use super::limits::{CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS, PROTOCOL_VERSION};
 
 const MAX_FAILURE_MESSAGE_BYTES: usize = 512;
 const MAX_AFTER_MILLIS: i64 = i64::MAX / 1_000_000;

@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::AdminPlaneConfig;
 use crate::photosync::{self, PhotosUpdated};
 
-use super::{CardDataChange, Dependencies, OnCardDataChanged};
+use super::dependencies::{CardDataChange, Dependencies, OnCardDataChanged};
 
 const ROSTER_REFRESH_INTERVAL: Duration = Duration::from_mins(5);
 

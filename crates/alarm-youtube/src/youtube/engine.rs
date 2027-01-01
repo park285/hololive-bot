@@ -38,6 +38,7 @@ use wakeup::Waiter;
 
 const MIN_FINALIZE_GRACE: Duration = Duration::from_secs(5);
 const MAX_ROUNDS: usize = 4;
+const CLEANUP_INTERVAL: Duration = Duration::from_hours(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -408,7 +409,7 @@ impl<K: Kv, L: RoomLister + 'static> Engine<K, L> {
     }
 
     async fn cleanup_loop(&self, shutdown: &CancellationToken) {
-        let mut ticker = ticker(sweep::CLEANUP_INTERVAL);
+        let mut ticker = ticker(CLEANUP_INTERVAL);
         while tick(&mut ticker, shutdown).await {
             self.cleanup().await;
         }

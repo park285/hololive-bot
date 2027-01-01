@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use hololive_db::postgres::{self, Lease, Pool, Querier, Statement};
 use time::OffsetDateTime;
 
-use super::Error;
+use super::error::Error;
 
 const NEEDING_SYNC: Statement =
     Statement::asset(include_str!("queries/members_needing_photo_sync.sql"));

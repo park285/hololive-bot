@@ -15,7 +15,11 @@ use tokio::task::{Id, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use super::retry::retry_delay;
-use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter};
+use super::{
+    ports::{MessageProcessor, ReplyDeliveryClient},
+    random::random_jitter,
+    state::DurableState,
+};
 
 pub const FIRST_CHECK: Duration = Duration::from_millis(250);
 const BATCH_SIZE: usize = 32;

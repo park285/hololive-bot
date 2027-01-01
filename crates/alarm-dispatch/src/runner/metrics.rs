@@ -6,8 +6,6 @@ use std::time::Duration;
 use hololive_alarm_core::ledger::{Miss, Reason};
 use hololive_shared::metrics::{Families, Metric, Observations};
 
-use super::idle::Woken;
-
 const IDLE_BUCKETS: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
 ];
@@ -127,14 +125,6 @@ impl Metrics {
             .entry(mode.into_str())
             .or_insert_with(|| Observations::new(IDLE_BUCKETS))
             .observe(elapsed.as_secs_f64());
-    }
-
-    pub(super) fn woken(&self, woken: Woken) {
-        match woken {
-            Woken::Consumed => self.wakeup_consumed.add(1),
-            Woken::TimedOut => self.wakeup_timeout.add(1),
-            Woken::Cancelled => {}
-        }
     }
 
     pub(super) fn partial(&self, miss: &Miss) {

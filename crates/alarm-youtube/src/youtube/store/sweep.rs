@@ -1,20 +1,25 @@
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use hololive_db::postgres::{Querier, Row, Statement};
+use hololive_db::postgres::{Querier, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 
-use super::apply::{Attempted, Plan, Transition, apply_rows};
+use super::apply::{
+    ApplyError, ApplyOutcome, ApplyResult, Attempted, Plan, Transition, apply_rows,
+};
 use super::claim::transitioned_at;
 use super::ledger::{LedgerWrite, record_ledger};
 use super::resolved::{Resolved, resolve};
-use super::{
-    ApplyError, ApplyOutcome, ApplyResult, Blocked, Member, Store, StoreError, column, millis,
-};
+use super::{connection::Store, error::StoreError, outcome::Blocked, sql::millis};
 use crate::youtube::resolver::Outcome;
 use crate::youtube::{DeliveryStatus, LedgerStatus};
 
+mod candidate;
+mod reason;
 mod revive;
 
+use candidate::{checked, limit_param};
+use reason::expired;
+pub use reason::{EXPIRED_REASON, GENERATIONS_EXHAUSTED_REASON, STALE_SENDING_REASON};
 pub(in crate::youtube) use revive::ReviveCursor;
 pub use revive::ReviveReport;
 
@@ -22,11 +27,6 @@ const STALE_SENDING: Statement =
     Statement::asset(include_str!("../queries/transition_stale_sending.sql"));
 const EXPIRED_PENDING: Statement =
     Statement::asset(include_str!("../queries/transition_expired_pending.sql"));
-
-pub const EXPIRED_REASON: &str = "delivery freshness expired";
-pub const STALE_SENDING_REASON: &str = "stale sending; external send outcome unknown";
-pub const GENERATIONS_EXHAUSTED_REASON: &str = "client request id generations exhausted";
-const CHECKED_AT: usize = 18;
 
 const QUARANTINE_PLAN: Plan = Plan {
     action: "quarantine logical groups",
@@ -48,31 +48,6 @@ pub struct ExpiryReport {
     pub expired: usize,
     pub stale_expired: usize,
     pub blocked: Vec<Blocked>,
-}
-
-struct Checked {
-    rows: Vec<Member>,
-    at: SystemTime,
-}
-
-fn checked(rows: &[Row]) -> Result<Option<Checked>, StoreError> {
-    let Some(first) = rows.first() else {
-        return Ok(None);
-    };
-    Ok(Some(Checked {
-        at: column(first, CHECKED_AT)?,
-        rows: rows.iter().map(Member::decode).collect::<Result<_, _>>()?,
-    }))
-}
-
-fn limit_param(limit: usize) -> i64 {
-    i64::try_from(limit).unwrap_or(i64::MAX)
-}
-
-fn active_lock(row: &Member, at: SystemTime, timeout: Duration) -> bool {
-    row.delivery
-        .locked_at
-        .is_some_and(|locked| locked >= at.checked_sub(timeout).unwrap_or(SystemTime::UNIX_EPOCH))
 }
 
 #[derive(Default)]
@@ -222,21 +197,6 @@ impl Store {
             self.confirm_quarantine(&keys).await?;
         }
         Ok(report)
-    }
-}
-
-fn expired(resolved: &Resolved) -> Result<Option<Transition>, StoreError> {
-    const ACTION: &str = "expire pending";
-    match resolved.resolution {
-        Err(_) => Ok(None),
-        Ok(Outcome::Fulfilled) => resolved.fulfilled(ACTION),
-        Ok(Outcome::Unresolved) => resolved.unresolved(ACTION),
-        Ok(Outcome::Active) => Ok(Some(Transition::terminal(
-            resolved.member.delivery.clone(),
-            DeliveryStatus::Failed,
-            EXPIRED_REASON,
-        ))),
-        Ok(Outcome::InFlight | Outcome::Failed) => Err(resolved.unexpected(ACTION)),
     }
 }
 

@@ -11,12 +11,15 @@ use http::StatusCode;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::super::Collect;
+use super::super::context::Collect;
 use super::super::reply;
 use super::super::request::Call;
 use super::super::router::Poster;
 use super::views::timestamp;
-use super::{INVALID_BODY, decode, parse_id, poster_id, store_error};
+use super::{
+    failure::store_error,
+    request::{INVALID_BODY, decode, parse_id, poster_id},
+};
 
 const MAX_IMAGE_BYTES: usize = 750_000;
 const MAX_POST_URL_CHARS: usize = 2048;

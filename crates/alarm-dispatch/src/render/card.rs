@@ -8,7 +8,7 @@ use kakaotalk_bot::model::limits::{
 use kakaotalk_bot::model::{BasicCard, Button, LimitError, Link, ListCard, ListItem, Thumbnail};
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 
-use super::watch_url;
+pub(super) const WATCH_URL: &str = "https://youtube.com/watch?v=";
 
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 const CARD_THUMBNAIL: &str = "hqdefault.jpg";
@@ -206,4 +206,13 @@ fn encode(outputs: Vec<Component>) -> Result<String, Error> {
     let response = SkillResponse::new(Outputs::try_from_vec(outputs)?);
     response.validate_for_chatroom(false)?;
     Ok(serde_json::to_string(&response)?)
+}
+
+pub(super) fn watch_url(broadcast: &Broadcast) -> String {
+    match &broadcast.stream {
+        Some(stream) if stream.id.is_empty() => String::new(),
+        Some(stream) if !stream.link.is_empty() => stream.link.clone(),
+        Some(stream) => format!("{WATCH_URL}{}", stream.id),
+        None => String::new(),
+    }
 }

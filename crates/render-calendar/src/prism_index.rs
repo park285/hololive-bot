@@ -4,10 +4,11 @@ use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, center, left, right, txt};
 
 use super::gfx::clamp;
+use super::layout::WIDTH;
 use super::layout::{GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X};
 use super::model::{Celebrant, col_alpha, dow_ko, shared_group_info};
-use super::prism::{Look, Prism, WIDTH};
-use super::prism_grid::{Disc, cell_badge, colors, hero_portrait};
+use super::prism_grid::{Disc, Prism, cell_badge, colors, hero_portrait};
+use super::prism_palette::Look;
 
 pub fn empty_banner(c: &mut Canvas<'_>, px: &Prism<'_, '_>) {
     let (lay, th, text) = (px.lay, px.th, px.spec.empty);

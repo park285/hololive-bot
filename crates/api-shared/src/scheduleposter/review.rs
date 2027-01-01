@@ -7,12 +7,16 @@ use super::sql::{
     INSERT_CANDIDATES, INSERT_COMMUNITY_CANDIDATES, INSERT_MANUAL, INSERT_THUMBNAIL_CANDIDATES,
     LIST, LIST_WEEK, LOCK_CHANNEL_CONFIRM, LOCK_UNREVIEWED_CANDIDATE, PURGE, REJECT,
     REQUEST_REVIEW, REQUEST_ROWS, SUMMARY, UNREVIEWED_CANDIDATES, UPDATE_WEEK, WEEK_COVERAGE,
+    list_limit,
 };
 use super::types::{
     AutoConfirm, Candidate, ChangeTarget, CommunityScan, ManualUpload, Poster, ReviewCandidate,
     ReviewRequestReason, ReviewStatus, Reviewer, Summary, ThumbnailCandidate, Week,
 };
-use super::{Error, Store, begin, db, finish, list_limit, mutation_outcome};
+use super::{
+    connection::{Store, begin, finish},
+    error::{Error, db},
+};
 
 type Params<'a> = Vec<&'a (dyn ToSql + Sync)>;
 
@@ -498,4 +502,17 @@ pub(super) fn poster(row: &Row) -> Result<Poster, Error> {
         rows_extracted_at: c.get(18)?,
         rows_count: c.get(19)?,
     })
+}
+
+pub(super) const fn mutation_outcome(
+    current: Option<i64>,
+    updated: Option<i64>,
+    expected_revision: i64,
+) -> Result<i64, Error> {
+    match (current, updated) {
+        (None, _) => Err(Error::NotFound),
+        (_, Some(updated)) => Ok(updated),
+        (Some(current), None) if current != expected_revision => Err(Error::RevisionConflict),
+        _ => Err(Error::InvalidState),
+    }
 }

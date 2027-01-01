@@ -6,8 +6,7 @@ use hololive_youtube_canonical::rows::{BATCH_MAX_SIZE, PLACEHOLDER, Rows};
 use hololive_youtube_reconcile::content::{self, EntityState};
 use serde_json::value::RawValue;
 
-use super::coverage_json;
-use crate::consumer::stored_clock;
+use crate::consumer::clock::stored_clock;
 use crate::error::Error;
 
 const UPSERT_CLOCKS: Template =
@@ -156,4 +155,12 @@ pub async fn persist(
         written += write_batch(querier, &rows).await?;
     }
     Ok(written)
+}
+
+pub(super) fn coverage_json(coverage: &content::Coverage) -> Result<Box<RawValue>, Error> {
+    let bytes = coverage.to_json().map_err(Error::Coverage)?;
+    RawValue::from_string(String::from_utf8_lossy_owned(bytes)).map_err(|source| Error::Decode {
+        action: "marshal content clock coverage",
+        source,
+    })
 }

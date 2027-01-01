@@ -1,3 +1,4 @@
+use crate::pobroker::limits::OPERATION_LIMIT;
 use std::time::Duration;
 
 use hyper::{Method, StatusCode};
@@ -5,7 +6,7 @@ use tokio::time::{Instant, sleep};
 
 use super::super::context::Ctx;
 use super::super::worker::Worker;
-use super::super::{Broker, ExitReason, OPERATION_LIMIT, State};
+use super::super::{Broker, ExitReason, State};
 use super::{
     activation, broker, call, call_with, challenge, envelope, error_code, expect_ok, loaded, mint,
     reaped, registered, retired, session,

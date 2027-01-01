@@ -22,7 +22,11 @@ use super::context::Ctx;
 use super::deadline::{ConnStage, DeadlineIo};
 use super::reply::{Delivery, Reply, worker_failed};
 use super::retirement::Cause;
-use super::{Broker, ExitReason, OPERATION_LIMIT, RetireError, StartupError};
+use super::{
+    broker::{Broker, ExitReason, RetireError},
+    limits::OPERATION_LIMIT,
+    worker::StartupError,
+};
 
 const IDLE_CONNECTION_LIMIT: Duration = Duration::from_secs(30);
 const MAX_HEAD_BUFFER: usize = (8 << 10) + 4096;

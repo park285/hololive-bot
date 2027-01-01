@@ -4,7 +4,12 @@ use hololive_db::postgres::{Pool, Tx};
 
 use super::normalize::{Normalized, hash_reasons, normalize};
 use super::store::{self, Current, Validity};
-use super::{Builder, Error, Invalid, MAX_VALIDITY, MIN_VALIDITY, Projection};
+use super::{
+    builder::Builder,
+    error::{Error, Invalid},
+    limits::{MAX_VALIDITY, MIN_VALIDITY},
+    model::Projection,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refreshed {

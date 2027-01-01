@@ -14,6 +14,7 @@
 mod gfx;
 mod layout;
 mod model;
+mod page;
 mod palette;
 mod poster;
 mod poster_cells;
@@ -21,17 +22,16 @@ mod poster_index;
 mod prism;
 mod prism_grid;
 mod prism_index;
+mod prism_palette;
 
 use std::sync::{Arc, OnceLock};
 
-use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::encode_png;
 use hololive_render::draw::image::{Backdrop, Image};
 use hololive_render::draw::text::{Fallback, Fonts};
 use png::EncodingError;
 use thiserror::Error;
-use time::Month;
 
 pub use hololive_render::draw::MAX_CONCURRENT_RENDERS;
 pub use hololive_render::draw::text::{FontError, FontSet};
@@ -40,74 +40,9 @@ pub use hololive_render::draw::text::{FontError, FontSet};
 mod tests;
 
 pub use hololive_render::{OUTPUT_HEIGHT, OUTPUT_WIDTH};
-pub const DEFAULT_EMPTY_TEXT: &str = "등록된 기념일이 없습니다.";
-pub const DEFAULT_UNKNOWN_NAME: &str = "알 수 없음";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
-#[strum(const_into_str, serialize_all = "snake_case")]
-pub enum Theme {
-    PrismDaylight,
-    ShirokamiRisograph,
-    SakuraSoraPress,
-    MuseumArchive,
-    CreamBromide,
-    KurokamiRisograph,
-    HoloStage,
-}
-
-impl Theme {
-    pub const POOL: [Self; 7] = [
-        Self::PrismDaylight,
-        Self::ShirokamiRisograph,
-        Self::SakuraSoraPress,
-        Self::MuseumArchive,
-        Self::CreamBromide,
-        Self::KurokamiRisograph,
-        Self::HoloStage,
-    ];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    Birthday,
-    Anniversary,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
-#[strum(const_into_str, serialize_all = "snake_case")]
-pub enum PageKind {
-    Empty,
-    Birthday,
-    Anniversary,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Member {
-    pub short_korean_name: String,
-    pub name_ko: String,
-    pub name: String,
-    pub unit: Option<String>,
-    pub photo: Option<Arc<Photo>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub day: i32,
-    pub kind: Kind,
-    pub ordinal: i32,
-    pub member: Option<Member>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Page {
-    pub year: i32,
-    pub month: Month,
-    pub kind: PageKind,
-    pub theme: Theme,
-    pub entries: Vec<Entry>,
-    pub empty_text: String,
-    pub unknown_name: String,
-}
+pub use page::{
+    DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Kind, Member, Page, PageKind, Theme,
+};
 
 #[derive(Debug, Error)]
 pub enum RenderError {

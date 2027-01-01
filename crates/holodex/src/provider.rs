@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use hololive_shared::coordination::Cache;
 use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -9,11 +10,11 @@ use tokio::sync::Semaphore;
 use tokio::task::{Id, JoinSet};
 
 use super::fill::Fills;
-use super::live::{self, hololive};
+use super::live::{self, Stream, hololive};
 use super::metrics;
 use super::official::Official;
 use super::streams::{Status, limited};
-use super::{Cache, Client, Error, Org, Stream};
+use super::{client::Client, error::Error, org::Org};
 
 mod error;
 
@@ -273,7 +274,9 @@ impl Provider {
         };
         let stored = match serde_json::to_string(value) {
             Ok(text) => cache.set(key, text, ttl).await,
-            Err(error) => Err(super::CoordinationError(Box::new(error))),
+            Err(error) => Err(hololive_shared::coordination::CoordinationError(Box::new(
+                error,
+            ))),
         };
         if let Err(error) = stored {
             tracing::warn!(key, %error, "holodex cache set failed");

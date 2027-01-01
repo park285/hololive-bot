@@ -138,7 +138,6 @@ fn write_editor_notes(prompt: &mut String, memo: &str) {
 }
 
 pub struct TranslateInput<'a> {
-    pub rows: &'a [ExtractedRow],
     pub zone: &'a str,
     pub owner: &'a Member,
     pub named: &'a [&'a Member],
@@ -147,7 +146,10 @@ pub struct TranslateInput<'a> {
     pub memo: &'a str,
 }
 
-pub fn build_translate_prompt(input: &TranslateInput<'_>) -> String {
+pub fn build_translate_prompt<'a>(
+    rows: impl IntoIterator<Item = &'a ExtractedRow>,
+    input: &TranslateInput<'_>,
+) -> String {
     let mut prompt = String::from(TRANSLATE_BASE);
     let zone = if input.zone.is_empty() {
         "(none)"
@@ -169,7 +171,7 @@ pub fn build_translate_prompt(input: &TranslateInput<'_>) -> String {
     write_pairs(&mut prompt, input.renderings);
     write_editor_notes(&mut prompt, input.memo);
     prompt.push_str("\n\nRows:");
-    for (index, row) in input.rows.iter().enumerate() {
+    for (index, row) in rows.into_iter().enumerate() {
         prompt.push('\n');
         prompt.push_str(&row_line(index + 1, row));
     }

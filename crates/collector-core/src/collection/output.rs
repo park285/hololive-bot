@@ -4,8 +4,11 @@ use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, Envelope, FailureClass, ObservationKind as Kind,
 };
 
-use super::{MAX_COLLECTION_LATENCY, MAX_PUBLISH_BATCH_SIZE, clamp_latency, invariant};
-use crate::collecterr::CollectError;
+use super::{
+    envelope::clamp_latency,
+    limits::{MAX_COLLECTION_LATENCY, MAX_PUBLISH_BATCH_SIZE},
+};
+use crate::collecterr::{CollectError, invariant};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunOutput {

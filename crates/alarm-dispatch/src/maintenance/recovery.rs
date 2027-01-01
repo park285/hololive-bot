@@ -6,7 +6,7 @@ use hololive_alarm_core::ledger::Store;
 use hololive_shared::metrics::{Families, Metric};
 use tokio::time::Instant;
 
-use super::{Counter, unix_seconds};
+use super::{counter::Counter, time::unix_seconds};
 
 const LAST_SUCCESS: Metric<'static> = Metric::gauge(
     "alarm_dispatch_recovery_last_success_timestamp_seconds",

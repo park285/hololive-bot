@@ -5,11 +5,22 @@ use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, center, left, tracked, txt};
 
 use super::gfx::{clamp, sparkle};
-use super::layout::{GRID_CELL_GAP, GRID_CELL_W};
+use super::layout::{Board, GRID_CELL_GAP, GRID_CELL_W, GRID_PAD_X};
 use super::model::{
-    Celebrant, MemberColors, col_alpha, initial, member_palette, shared_group_info,
+    ByDay, Celebrant, MemberColors, Spec, col_alpha, initial, member_palette, shared_group_info,
 };
-use super::prism::{Badge, Look, Prism, column_x};
+use super::prism_palette::{Badge, Look};
+
+pub struct Prism<'a, 'p> {
+    pub spec: &'a Spec<'p>,
+    pub lay: &'a Board,
+    pub th: &'a Look,
+    pub by_day: &'a ByDay<'a, 'p>,
+}
+
+pub fn column_x(col: i32) -> f64 {
+    GRID_PAD_X + f64::from(col) * (GRID_CELL_W + GRID_CELL_GAP)
+}
 
 const WHITE: Rgba = hex(0xFFFFFF);
 

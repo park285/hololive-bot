@@ -4,25 +4,9 @@ use hololive_db::postgres::{Json, Querier};
 
 use super::apply::post_url;
 use super::pg::Columns;
-use super::sql::{CLAIM_NOTICE, INSERT_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
-use super::types::{Notice, NoticeKind, NoticeStatus, Settlement};
+use super::sql::{CLAIM_NOTICE, NOTICE_CHANGE_POSTS, SETTLE_NOTICE};
+use super::types::{Notice, NoticeStatus, Settlement};
 use super::{CardRequest, Error, NoticeCard, Store, begin, db, finish, read_only};
-
-pub(super) async fn insert_notice(
-    tx: &impl Querier,
-    kind: NoticeKind,
-    poster_id: i64,
-    post_id: Option<i64>,
-) -> Result<(), Error> {
-    let action = match kind {
-        NoticeKind::Published => "insert published notice",
-        NoticeKind::Changed => "insert changed notice",
-    };
-    tx.execute(&INSERT_NOTICE, &[&kind.into_str(), &poster_id, &post_id])
-        .await
-        .map_err(db(action))?;
-    Ok(())
-}
 
 async fn change_posts(tx: &impl Querier, notice: &Notice) -> Result<Vec<i64>, Error> {
     const ACTION: &str = "list schedule poster notice change posts";

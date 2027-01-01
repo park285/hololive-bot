@@ -12,9 +12,11 @@ use hololive_shared::runtimepolicy::{
 use hololive_shared::settings::{PostgresSettings, ServerSettings, validate_server_transports};
 
 use super::listeners::validate_listener_ports;
+use super::model::{BotPlaneConfig, RuntimeConfig};
 use super::worker_profile::validate_api_worker_profile;
 use super::youtube::validate_youtube_production_retention;
-use super::{BotPlaneConfig, MAX_API_PROCESS_POSTGRES_CONNS, RuntimeConfig};
+
+pub const MAX_API_PROCESS_POSTGRES_CONNS: usize = 16;
 
 impl BotPlaneConfig {
     pub fn validate(&self, env: &Env) -> Result<(), Failure> {

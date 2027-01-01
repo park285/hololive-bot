@@ -18,10 +18,10 @@ use super::holodex::LiveSource;
 use super::metrics::Metrics;
 use super::notifier::Notifier;
 use super::policy::Policy;
-use super::scan::{Scan, Shared};
+use super::scan::{Scan, Shared, Unstaged};
 use super::sessions::Sessions;
 use super::targets::Subscribers;
-use super::{Clock, Error};
+use super::{clock::Clock, error::Error};
 
 #[cfg(test)]
 mod tests;
@@ -170,7 +170,7 @@ impl<S: LiveSource, K: Kv + Hashes> Checker<S, K> {
             sessions: Sessions::new(parts.pool),
             metrics: Arc::clone(&metrics),
             tiers: Mutex::default(),
-            unstaged: Mutex::default(),
+            unstaged: Unstaged::default(),
         });
         Self {
             scan: Scan::new(parts.holodex, shared, lookback(settings.interval)),

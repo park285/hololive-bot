@@ -4,9 +4,17 @@ use std::time::{Duration, Instant, SystemTime};
 use hololive_db::postgres::{self, Querier, Row, Statement};
 use thiserror::Error;
 
-use super::{Delivery, Store, StoreError, column, millis, sorted_unique, truncated};
-use crate::youtube::fence::{self, Observation};
+use super::{
+    connection::Store,
+    error::StoreError,
+    rows::column,
+    sql::{millis, sorted_unique, truncated},
+};
 use crate::youtube::lifecycle::{Due, Rule};
+use crate::youtube::{
+    delivery::Delivery,
+    fence::{self, Observation},
+};
 
 const APPLY_ROWS: Statement =
     Statement::asset(include_str!("../queries/transition_apply_rows.sql"));

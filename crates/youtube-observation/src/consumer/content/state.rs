@@ -8,10 +8,10 @@ use hololive_youtube_reconcile::content::{
 };
 use serde_json::value::RawValue;
 
-use super::super::super::column;
 use super::super::super::error::Error;
+use super::super::super::rows::column;
+use super::super::clock::loaded_clock;
 use super::super::community::typed_watermark;
-use super::super::loaded_clock;
 
 const LOAD_HEAD: Statement = Statement::asset(include_str!("../../queries/load_content_head.sql"));
 const LOAD_VIDEOS: Statement =

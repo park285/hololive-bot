@@ -1,3 +1,5 @@
+mod delivery;
+
 pub mod engine;
 pub mod fence;
 pub mod lifecycle;

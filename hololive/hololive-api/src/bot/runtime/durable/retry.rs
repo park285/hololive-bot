@@ -6,10 +6,9 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::DurableWakeups;
+use super::state::DurableWakeups;
 
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
-pub(super) const MAX_WAKE_TIMERS: usize = 1024;
 
 pub fn retry_delay(status: SubmitStatus, attempts: u32, base: Duration, jitter: u64) -> Duration {
     if !matches!(

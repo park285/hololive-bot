@@ -4,11 +4,11 @@ use std::time::Duration;
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::{OptionalExtension, params};
 
-use crate::durability::Tx;
+use crate::durability::connection::Tx;
 use time::OffsetDateTime;
 
 use super::super::error::{Changed, Error, Operation, TxError};
-use super::super::{Store, sql, timestamp};
+use super::super::{connection::Store, convert::timestamp, sql};
 
 pub const MANUAL_REPLAY_CUTOFF: Duration = Duration::from_hours(144);
 

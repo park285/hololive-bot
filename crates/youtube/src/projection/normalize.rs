@@ -6,7 +6,9 @@ use hololive_shared::sha256::Sha256;
 use serde::Serialize;
 
 use super::{
-    Error, Invalid, MAX_REASON_COUNT, MAX_TARGET_COUNT, Projection, TargetReason, TargetSpec,
+    error::{Error, Invalid},
+    limits::{MAX_REASON_COUNT, MAX_TARGET_COUNT},
+    model::{Projection, TargetReason, TargetSpec},
 };
 
 const MAX_SUBJECT_BYTES: usize = 256;

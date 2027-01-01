@@ -5,9 +5,37 @@ use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::gfx::{clamp, photo_focus, stroke_inset_rect};
-use super::model::{Celebrant, initial, shared_group_info};
-use super::palette::{Palette, PortraitFrame, spot_color};
-use super::poster::{Sheet, column_x};
+use super::layout::{POSTER_COL_W, POSTER_GRID_X, Poster};
+use super::model::{ByDay, Celebrant, Spec, initial, shared_group_info};
+use super::palette::{
+    spot_color,
+    tokens::{Palette, PortraitFrame},
+};
+
+pub struct Sheet<'a, 'p> {
+    pub spec: &'a Spec<'p>,
+    pub lay: &'a Poster,
+    pub p: &'a Palette,
+    pub by_day: &'a ByDay<'a, 'p>,
+}
+
+impl Sheet<'_, '_> {
+    pub const fn has_entries(&self) -> bool {
+        !self.spec.entries.is_empty()
+    }
+
+    pub const fn active_days(&self) -> usize {
+        self.by_day.len()
+    }
+
+    pub fn cells_top(&self) -> f64 {
+        self.lay.grid_top() + self.lay.dow_h
+    }
+}
+
+pub fn column_x(col: i32) -> f64 {
+    POSTER_GRID_X + f64::from(col) * POSTER_COL_W
+}
 
 const WHITE: Rgba = hex(0xFFFFFF);
 
@@ -32,7 +60,7 @@ pub fn active_cells(c: &mut Canvas<'_>, sh: &Sheet<'_, '_>) {
             let Some(list) = sh.by_day.get(&day).filter(|l| !l.is_empty()) else {
                 continue;
             };
-            let slot = Rect::new(column_x(col), ry, super::layout::POSTER_COL_W, lay.row_h);
+            let slot = Rect::new(column_x(col), ry, POSTER_COL_W, lay.row_h);
             active_cell(
                 c,
                 sh,

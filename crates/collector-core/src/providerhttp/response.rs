@@ -8,7 +8,7 @@ use http::{HeaderMap, Response, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::Body;
 
-use super::{JsonDocument, status, transport_error};
+use super::{status, transport::transport_error};
 use crate::collecterr::{BoxError, CollectError, MAX_DETAIL_BYTES};
 
 const MAX_DRAIN_BYTES: usize = 64 << 10;
@@ -144,4 +144,21 @@ where
     };
     JsonDocument::parse(data)
         .ok_or_else(|| protocol(provider, "response is not a single JSON document"))
+}
+
+#[cfg_attr(test, derive(Debug))]
+pub struct JsonDocument(String);
+
+impl JsonDocument {
+    pub fn parse(body: Bytes) -> Option<Self> {
+        let text = String::from_utf8(body.into()).ok()?;
+        hololive_shared::strictjson::GO_SYNTAX
+            .validate(&text)
+            .ok()?;
+        Some(Self(text))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }

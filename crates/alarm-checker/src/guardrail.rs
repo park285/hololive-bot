@@ -6,7 +6,7 @@ use hololive_alarm_core::payload::Stream;
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
-use super::scan::{Rooms, Shared, Streams};
+use super::scan::{Loaded, Rooms, Shared, Streams};
 use super::sessions::{Session, Settlements, Windows};
 use super::targets::ChannelRooms;
 use super::{Error, channel_of};
@@ -40,13 +40,6 @@ impl Evidence {
         }
         rooms
     }
-}
-
-#[derive(Clone, Copy)]
-pub struct Loaded<'a> {
-    pub sessions: &'a [Session],
-    pub streams: &'a Streams,
-    pub rooms: &'a HashMap<String, ChannelRooms>,
 }
 
 fn kept<T: Default>(outcome: Result<T, Error>, errors: &mut Vec<Error>) -> T {

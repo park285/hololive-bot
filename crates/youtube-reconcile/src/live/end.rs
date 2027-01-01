@@ -3,11 +3,11 @@ use std::time::{Duration, SystemTime};
 use hololive_youtube_canonical::model::LiveStatus;
 
 use super::absence::pending_from_fact;
-use super::unresolvable::any_positive_at_or_after;
-use super::{
-    Clock, EndEvidenceKind, EndReason, Evidence, LifecycleOrigin, PendingEnd, Session, SessionFact,
-    SessionState,
+use super::model::{
+    Clock, EndEvidenceKind, EndReason, Evidence, LifecycleOrigin, PendingEnd, SessionFact,
+    SessionState, any_positive_at_or_after,
 };
+use super::session::Session;
 use crate::Outcome;
 
 pub fn terminal_end_blocked_by_positive(

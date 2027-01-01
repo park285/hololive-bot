@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep_until};
 
-use super::OPERATION_LIMIT;
+use super::limits::OPERATION_LIMIT;
 use super::reply::Delivery;
 
 const HEADER_LIMIT: Duration = Duration::from_secs(2);

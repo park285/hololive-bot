@@ -2,7 +2,7 @@ use std::fmt;
 
 use hololive_model::contracts::sourceobservation::{ObservationKind as Kind, Provider};
 
-use super::SCHEDULE_SUBJECT;
+pub const SCHEDULE_SUBJECT: &str = "global:hololive-schedule";
 
 #[derive(
     Clone,

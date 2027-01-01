@@ -9,7 +9,7 @@ use super::super::dates::{jst_clock, parse_date, posted_date};
 use super::super::extracted::MatchItem;
 use super::super::prompt::forges_marker;
 use super::super::text::{drop_spaces, loose, lower_char, nfkc, rune_count};
-use super::own_words;
+use super::case::own_words;
 use super::translate::slot_line;
 
 const MAX_MATCH_ZONE_CHARS: usize = 40;

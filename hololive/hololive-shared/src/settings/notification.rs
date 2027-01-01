@@ -5,7 +5,7 @@ use envutil::Env;
 use thiserror::Error;
 use tracing::warn;
 
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 
 const DEFAULT_SETTINGS_DIR: &str = "data";
 const SETTINGS_FILE: &str = "settings.json";

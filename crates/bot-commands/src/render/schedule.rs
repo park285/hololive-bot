@@ -13,13 +13,20 @@ use hololive_api_shared::scheduleposter::PublishedSchedule;
 use hololive_store::member::Member;
 
 use super::cache::{ImageCache, Limits};
-use super::draw::{Drawing, Priority, RenderExecutor, ScheduleDraw};
+use super::draw::{Drawing, Priority, RenderExecutor, RenderFlights, ScheduleDraw};
 use super::metrics::{CacheName, Metrics};
 use super::photos::Photos;
 use super::variant::{IndexFn, VariantPicker, random_index};
 
 pub(super) use card::card;
-use flight::Flights;
+#[derive(Clone, Debug)]
+pub(super) struct Done {
+    image: Bytes,
+    rendered: bool,
+    stored: bool,
+}
+
+type Flights = RenderFlights<String, Result<Done, ScheduleError>>;
 pub(super) use key::{ScheduleKey, highlight_key};
 
 pub const CACHE_LIMITS: (usize, usize) = (128, 64 << 20);

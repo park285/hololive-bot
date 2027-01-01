@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration, drift};
 use hololive_collector_core::collection::{CollectResult, JobKind, JobRunner, RunInput};
 use hololive_model::contracts::sourceobservation::{
     ChannelLiveCheckOutcome, Completeness, Continuity, Envelope, FailureClass,
@@ -9,7 +9,10 @@ use hololive_model::contracts::sourceobservation::{
 use serde::Serialize;
 
 use super::client::{ChannelLiveCheckClient, VideoLiveCheckClient};
-use super::{Quality, configuration, drift, emit, mapper};
+use super::{
+    emission::{Quality, emit},
+    mapper,
+};
 use crate::{ChannelLiveCheckRequest, VideoLiveCheckRequest};
 
 pub struct ChannelLiveCheckRunner<C> {

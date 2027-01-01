@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use hololive_alarm_core::kv::{Hashes, Kv};
-use hololive_alarm_core::ledger::{self, Candidate, CandidateOutcome, Notification};
+use hololive_alarm_core::ledger::{Candidate, CandidateOutcome, Notification};
 use time::OffsetDateTime;
 
 use super::scan::{Shared, Streams};
@@ -13,19 +12,6 @@ use super::{Error, is_past, ledger_error};
 mod tests;
 
 type Subscriptions = HashMap<(String, String), Vec<String>>;
-
-#[derive(Clone, Debug)]
-struct Batch {
-    id: u64,
-    evaluated_at: OffsetDateTime,
-    notifications: Vec<Notification>,
-}
-
-#[derive(Debug, Default)]
-pub struct Unstaged {
-    next: u64,
-    batches: HashMap<String, Batch>,
-}
 
 fn terminated(
     candidate: &Candidate,
@@ -58,77 +44,7 @@ fn terminated(
     None
 }
 
-impl<K> Shared<K> {
-    fn unstaged(&self) -> MutexGuard<'_, Unstaged> {
-        self.unstaged.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn forget(&self, channel: &str, id: u64) {
-        let mut unstaged = self.unstaged();
-        if unstaged
-            .batches
-            .get(channel)
-            .is_some_and(|batch| batch.id == id)
-        {
-            unstaged.batches.remove(channel);
-        }
-    }
-}
-
 impl<K: Kv + Hashes> Shared<K> {
-    pub async fn stage(
-        &self,
-        channel: &str,
-        now: OffsetDateTime,
-        notifications: &[Notification],
-    ) -> Result<(), Error> {
-        let id = {
-            let mut unstaged = self.unstaged();
-            unstaged.next += 1;
-            let id = unstaged.next;
-            let batch = Batch {
-                id,
-                evaluated_at: now,
-                notifications: notifications.to_vec(),
-            };
-            unstaged.batches.insert(channel.to_owned(), batch);
-            id
-        };
-        let staged = self
-            .ledger
-            .stage_candidates(channel, SystemTime::from(now), notifications)
-            .await;
-        if matches!(staged, Ok(()) | Err(ledger::Error::Invalid(_))) {
-            self.forget(channel, id);
-        }
-        staged.map_err(ledger_error(
-            "stage selected candidates: stage upcoming channel",
-        ))
-    }
-
-    pub async fn flush(&self) -> Result<(), Error> {
-        let batches: Vec<(String, Batch)> = self
-            .unstaged()
-            .batches
-            .iter()
-            .map(|(channel, batch)| (channel.clone(), batch.clone()))
-            .collect();
-        for (channel, batch) in batches {
-            self.ledger
-                .stage_candidates(
-                    &channel,
-                    SystemTime::from(batch.evaluated_at),
-                    &batch.notifications,
-                )
-                .await
-                .map_err(ledger_error(
-                    "flush unstaged upcoming: flush upcoming channel",
-                ))?;
-            self.forget(&channel, batch.id);
-        }
-        Ok(())
-    }
-
     pub async fn recover(
         &self,
         current: Option<&Streams>,

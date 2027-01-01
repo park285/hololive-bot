@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use hololive_shared::mediatype;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
@@ -8,7 +7,11 @@ use http::header::{ACCEPT, CONTENT_TYPE, USER_AGENT};
 use tokio::time::{Instant, timeout_at};
 
 use super::metrics;
-use super::{Error, Inner, Reason, Stream, decode};
+use super::{
+    Inner, decode,
+    error::{Error, Reason},
+};
+use crate::live::Stream;
 
 const JSON: &str = "application/json";
 
@@ -101,7 +104,3 @@ impl Inner {
         }
     }
 }
-
-pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-pub(super) const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
-pub(super) const MAX_IDLE_PER_HOST: usize = 16;

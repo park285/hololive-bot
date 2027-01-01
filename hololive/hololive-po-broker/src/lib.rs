@@ -1,5 +1,7 @@
+mod exit;
 mod health;
 mod listener;
+mod output;
 pub mod pobroker;
 mod signals;
 
@@ -10,13 +12,14 @@ mod tests;
 
 use std::io::{self, Write};
 use std::os::unix::net::UnixListener as StdUnixListener;
-use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hololive_process::goflag::{self, FlagError, Kind};
 use serde::Serialize;
 
 use crate::pobroker::{Broker, ExitReason, ServeError, StartupError};
+pub use exit::ExitReporter;
 
 pub const REVISION: &str = match option_env!("HOLOLIVE_BUILD_REVISION") {
     Some(revision) => revision,
@@ -27,7 +30,8 @@ pub const VERSION: &str = match option_env!("HOLOLIVE_BUILD_VERSION") {
     None => "dev",
 };
 
-pub type Stderr = Arc<Mutex<dyn Write + Send>>;
+pub use output::Stderr;
+use output::write_line;
 
 const SUCCESS: u8 = 0;
 const FAILURE: u8 = 1;
@@ -177,39 +181,6 @@ fn goarch(arch: &str) -> &str {
         "x86" => "386",
         other => other,
     }
-}
-
-pub struct ExitReporter {
-    generation: String,
-    once: Once,
-    stderr: Stderr,
-}
-
-impl ExitReporter {
-    pub fn new(generation: &str, stderr: Stderr) -> Self {
-        Self {
-            generation: generation.to_owned(),
-            once: Once::new(),
-            stderr,
-        }
-    }
-
-    pub fn report(&self, reason: ExitReason) {
-        self.once.call_once(|| {
-            let line = format!(
-                "po-broker exit reason={reason} generation={}\n",
-                self.generation
-            );
-            write_line(&self.stderr, &line);
-        });
-    }
-}
-
-pub(crate) fn write_line(stderr: &Stderr, line: &str) {
-    let _ = stderr
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .write_all(line.as_bytes());
 }
 
 fn report_startup_failure(stderr: &Stderr, error: &StartupError) {

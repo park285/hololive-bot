@@ -13,8 +13,40 @@ use hyper::header::{
 use hyper::{Response, StatusCode};
 use serde::Serialize;
 
-use super::retirement::RetireTrigger;
-use super::{MAX_WORKER_FRAME, PROTOCOL_VERSION};
+use super::retirement::{Cause, RetireTrigger};
+use super::worker::MAX_WORKER_FRAME;
+use super::{
+    broker::{Broker, ExitReason},
+    limits::PROTOCOL_VERSION,
+};
+
+impl Broker {
+    pub(super) fn worker_failure(&self, cause: Cause) -> Reply {
+        let (status, code, reason) = match cause {
+            Cause::Aborted => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "worker_timeout",
+                ExitReason::RequestAborted,
+            ),
+            Cause::Timeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "worker_timeout",
+                ExitReason::WorkerTimeout,
+            ),
+            Cause::Worker => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "worker_failed",
+                ExitReason::WorkerFailed,
+            ),
+        };
+        Reply::failure(status, code).then_retire(self.retire_after_response(reason))
+    }
+
+    pub(super) fn expired(&self) -> Reply {
+        Reply::failure(StatusCode::CONFLICT, "expired")
+            .then_retire(self.retire_after_response(ExitReason::LeaseExpired))
+    }
+}
 
 #[derive(Serialize)]
 struct ErrorBody<'a> {

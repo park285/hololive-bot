@@ -1,3 +1,6 @@
+use crate::projection::builder::Builder;
+use crate::projection::model::Projection;
+use crate::projection::model::TargetReason;
 use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
@@ -6,7 +9,7 @@ use hololive_shared::panicguard;
 
 use super::super::refresh::ReasonsCache;
 use super::super::store::Current;
-use super::super::{Builder, Error, Projection, Refresher, TargetReason};
+use super::super::{Error, Refresher};
 use super::support::{
     Fixture, Static, capacity_targets, chain, deadline, must_refresh, projection_now,
 };

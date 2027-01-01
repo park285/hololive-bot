@@ -7,7 +7,7 @@ use super::super::config::Target;
 use super::super::judge::ClassifyError;
 use super::super::rows::log_usage;
 use super::super::service::Shared;
-use super::collect::split_post_photo;
+use super::split_post_photo;
 use super::{
     Case, ChangeError, ChangesLoop, JudgeKey, PostOutcome, REASON_BAD_ANSWER, REASON_BLOCKED,
     STAGE_CHANGE_DECISION, give_up_at, log_post_failure,

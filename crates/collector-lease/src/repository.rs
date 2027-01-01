@@ -13,9 +13,13 @@ use time::OffsetDateTime;
 use tokio::time::timeout_at;
 
 use super::{
-    Config, Error, JobSpec, ReleaseReason, cadence_kinds, exact_subject, membership_kinds,
-    owner_instance, release_jitter,
+    config::Config,
+    error::Error,
+    job::{JobSpec, cadence_kinds, exact_subject, membership_kinds},
+    release::{ReleaseReason, release_jitter},
 };
+
+pub const MAX_OWNER_BYTES: usize = 128;
 
 const LOCK_PROJECTION_GUARD: Statement =
     Statement::asset(include_str!("queries/lock_projection_guard_share.sql"));
@@ -607,4 +611,12 @@ pub fn timestamp(at: SystemTime) -> Result<Timestamp, Error> {
 
 fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+pub fn owner_instance(owner: &str) -> Result<&str, Error> {
+    let owner = owner.trim();
+    if owner.is_empty() || owner.len() > MAX_OWNER_BYTES {
+        return Err(Error::InvalidJob("owner is outside bounds"));
+    }
+    Ok(owner)
 }

@@ -9,7 +9,7 @@ use hololive_api_shared::scheduleposter::{
 use hololive_store::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
-use super::dedup::{MAX_GUEST_CAST, SAME_SLOT_WINDOW};
+use super::guests::{MAX_GUEST_CAST, SAME_SLOT_WINDOW, push_unique_with_ko};
 use super::title::{MAX_TITLE_CHARS, normalize_spaces, truncate_chars};
 
 const REVERSE_DEDUP_WINDOW: Duration = Duration::minutes(30);
@@ -227,7 +227,7 @@ fn merge_reverse_pair(
     existing.cast_channels.sort_unstable();
     existing.external_guests.extend(candidate.external_guests);
     for guest in candidate.korean.with_ko {
-        super::dedup::push_unique_with_ko(&mut existing.korean.with_ko, guest);
+        push_unique_with_ko(&mut existing.korean.with_ko, guest);
     }
     for tag in candidate.korean.tags_ko {
         if existing.korean.tags_ko.len() < 3 && !existing.korean.tags_ko.contains(&tag) {

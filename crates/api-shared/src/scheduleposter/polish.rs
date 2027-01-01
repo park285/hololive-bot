@@ -5,7 +5,10 @@ use super::pg::Columns;
 use super::rows::{load_poster_rows, poster_header, poster_week};
 use super::sql::{LOCK_POSTER_SCHEDULE, MEMO, POLISH_CHANGE, POLISH_ROW, SAVE_MEMO};
 use super::types::{ChangeTarget, Korean, Memo, PublishedSchedule, Slot, SlotEdit, SlotKey};
-use super::{Error, Store, begin, db, finish};
+use super::{
+    connection::{Store, begin, finish},
+    error::{Error, db},
+};
 
 pub const MAX_MEMO_CHARS: usize = 4000;
 

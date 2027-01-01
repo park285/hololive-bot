@@ -1,4 +1,8 @@
-use super::{Image, MaskView, PixelRect, Pt, index};
+use crate::draw::{
+    geom::Pt,
+    image::{Image, MaskView, PixelRect},
+    num::index,
+};
 
 #[derive(Default)]
 pub(super) struct Scratch {

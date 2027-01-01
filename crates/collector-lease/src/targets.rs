@@ -12,9 +12,12 @@ use hololive_model::contracts::sourceobservation::{
 };
 use hololive_shared::rfc3339::Timestamp;
 
-use super::repository::{Lane, finish, lock_projection_guard, timestamp};
+use super::repository::{
+    JobLease, Lane, Repository, finish, lock_projection_guard, timestamp, verify_membership,
+};
 use super::{
-    Error, JobLease, JobSpec, Repository, cadence_kinds, exact_subject, job_key, verify_membership,
+    error::Error,
+    job::{JobSpec, cadence_kinds, exact_subject, job_key},
 };
 
 const CURRENT_GENERATION: Statement =

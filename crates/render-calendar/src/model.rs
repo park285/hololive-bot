@@ -4,7 +4,7 @@ use hololive_render::Photo;
 use hololive_render::draw::color::{Rgba, hex, mix, rgb_to_hsv};
 use time::{Date, Duration, Month};
 
-use super::{DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Page, PageKind};
+use super::page::{DEFAULT_EMPTY_TEXT, DEFAULT_UNKNOWN_NAME, Entry, Page, PageKind};
 
 pub struct Celebrant<'p> {
     pub day: i32,
@@ -97,8 +97,10 @@ impl<'p> Spec<'p> {
     }
 }
 
-pub fn group_by_day<'p>(entries: &'p [Celebrant<'p>]) -> BTreeMap<i32, Vec<&'p Celebrant<'p>>> {
-    let mut by_day: BTreeMap<i32, Vec<&Celebrant<'_>>> = BTreeMap::new();
+pub type ByDay<'a, 'p> = BTreeMap<i32, Vec<&'a Celebrant<'p>>>;
+
+pub fn group_by_day<'p>(entries: &'p [Celebrant<'p>]) -> ByDay<'p, 'p> {
+    let mut by_day = ByDay::new();
     for e in entries.iter().filter(|e| (1..=31).contains(&e.day)) {
         by_day.entry(e.day).or_default().push(e);
     }
@@ -121,12 +123,13 @@ pub fn first_weekday(year: i32, month: Month) -> i32 {
     )
 }
 
+pub const DOW_KO: [&str; 7] = ["일", "월", "화", "수", "목", "금", "토"];
+
 pub fn dow_ko(year: i32, month: Month, day: i32) -> &'static str {
-    const KO: [&str; 7] = ["일", "월", "화", "수", "목", "금", "토"];
     let date = first_of_month(year, month)
         .checked_add(Duration::days(i64::from(day) - 1))
         .unwrap_or(Date::MIN);
-    KO[usize::from(date.weekday().number_days_from_sunday())]
+    DOW_KO[usize::from(date.weekday().number_days_from_sunday())]
 }
 
 pub fn shared_group_info(list: &[&Celebrant<'_>]) -> (String, i32) {

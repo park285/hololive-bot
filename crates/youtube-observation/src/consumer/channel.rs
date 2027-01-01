@@ -2,8 +2,8 @@ use hololive_db::postgres::Querier;
 
 use super::super::error::Error;
 use super::super::observation::Observation;
+use super::conflict::{Conflict, persist_conflict};
 use super::live::lock_subject;
-use super::{Conflict, persist_conflict};
 
 pub(super) mod photo;
 pub(super) mod profile;

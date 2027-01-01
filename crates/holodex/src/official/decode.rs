@@ -9,8 +9,11 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::metrics::Rows;
-use super::{Error, Stream, scheduled_at, video_id};
-use crate::live::nullable;
+use super::{
+    error::Error,
+    fields::{scheduled_at, video_id},
+};
+use crate::live::{Stream, nullable};
 
 pub(super) type Decoded = (Result<Vec<Stream>, Error>, Rows);
 

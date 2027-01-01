@@ -49,18 +49,28 @@ impl Inner {
     ) -> Vec<Vec<Missing>> {
         let mut order: Vec<PageKind> = Vec::new();
         let mut missing: Vec<Missing> = Vec::new();
-        let plans = Theme::POOL
+        let mut pages: Vec<(CalendarKey, Plan)> = plan_pages(entries, |_| Theme::POOL[0])
             .into_iter()
-            .flat_map(|theme| plan_pages(entries, |_| theme));
-        for plan in plans {
-            let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
-            if self.cache.is_warm(&key) {
-                continue;
+            .map(|plan| {
+                let key = CalendarKey::new(scope, plan.kind, plan.theme, &plan.entries);
+                (key, plan)
+            })
+            .collect();
+        for theme in Theme::POOL {
+            for (key, plan) in &mut pages {
+                key.theme = theme;
+                if self.cache.is_warm(key) {
+                    continue;
+                }
+                if !order.contains(&plan.kind) {
+                    order.push(plan.kind);
+                }
+                plan.theme = theme;
+                missing.push(Missing {
+                    key: key.clone(),
+                    plan: plan.clone(),
+                });
             }
-            if !order.contains(&plan.kind) {
-                order.push(plan.kind);
-            }
-            missing.push(Missing { key, plan });
         }
         order
             .into_iter()

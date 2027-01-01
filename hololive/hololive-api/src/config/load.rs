@@ -11,9 +11,11 @@ use hololive_shared::settings::{
     settings_file_path,
 };
 
+use super::model::{BotPlaneConfig, RuntimeConfig, WebhookConfig};
 use super::worker_profile::load_api_worker_profile;
 use super::youtube::{apply_source_observation_worker_profile, load_youtube_plane_config};
-use super::{BotPlaneConfig, DEFAULT_ADMIN_API_PORT, RuntimeConfig, WebhookConfig};
+
+pub const DEFAULT_ADMIN_API_PORT: i64 = 30006;
 
 pub fn load_runtime_config(env: &Env) -> Result<RuntimeConfig, Failure> {
     let mut strict = Strict::new(env);

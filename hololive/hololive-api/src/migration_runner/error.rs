@@ -3,7 +3,7 @@ use std::fmt;
 use hololive_db::migration::{self, LockError};
 use hololive_db::postgres;
 
-use super::Outcome;
+use super::model::Outcome;
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 

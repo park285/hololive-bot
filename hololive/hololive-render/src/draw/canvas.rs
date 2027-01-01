@@ -17,8 +17,6 @@ use scratch::Scratch;
 #[cfg(test)]
 mod tests;
 
-pub(super) use outlines::OutlineCache;
-
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug)]
 pub struct DrawnText {

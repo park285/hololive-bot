@@ -3,7 +3,7 @@ use hololive_model::contracts::youtube::OutboxKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::TemplateKey;
+use super::key::TemplateKey;
 
 pub trait Context: Serialize + Default {
     const KEYS: &'static [TemplateKey];

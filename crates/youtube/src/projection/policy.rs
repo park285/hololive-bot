@@ -7,8 +7,10 @@ use hololive_model::contracts::sourceobservation::ObservationKind;
 
 use super::normalize::validate_counts;
 use super::{
-    Builder, Error, Invalid, MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, Projection,
-    TargetReason, TargetSpec,
+    builder::Builder,
+    error::{Error, Invalid},
+    limits::{MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT},
+    model::{Projection, TargetReason, TargetSpec},
 };
 
 const MAX_LIVE_FRESHNESS_BUDGET: Duration = Duration::from_mins(5);

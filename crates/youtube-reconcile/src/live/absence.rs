@@ -4,8 +4,11 @@ use hololive_model::contracts::sourceobservation::GlobalChannelCoverageV1;
 use hololive_youtube_canonical::model::LiveStatus;
 
 use super::{
-    AbsenceSlot, EndEvidenceKind, Evidence, FactStatus, LifecycleOrigin, PendingEnd, ReduceError,
-    Session, SessionFact, SessionState, State,
+    model::{
+        AbsenceSlot, EndEvidenceKind, Evidence, FactStatus, LifecycleOrigin, PendingEnd,
+        ReduceError, SessionFact, SessionState, State,
+    },
+    session::Session,
 };
 
 pub(super) fn pending_from_fact(

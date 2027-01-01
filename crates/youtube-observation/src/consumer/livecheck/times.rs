@@ -6,8 +6,8 @@ use hololive_youtube_canonical::model::system_time;
 use hololive_youtube_reconcile::live::{EndReason, LifecycleOrigin, SessionState};
 
 use super::super::super::application::Decision;
-use super::super::super::column;
 use super::super::super::error::Error;
+use super::super::super::rows::column;
 use super::{Check, wire};
 
 pub const TIME_FINALIZATION_NEW_WINDOW: Duration = Duration::from_hours(48);

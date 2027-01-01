@@ -8,13 +8,12 @@ use hololive_render::draw::geom::{
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, benzene_ring, chalk_kokoro,
+    DayRows, HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, benzene_ring, chalk_kokoro,
     chalk_stroke, draw_off_inline, draw_slot_list, fit_name,
 };
-use crate::layout::{RowStyle, Spec};
+use crate::layout::RowStyle;
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{Tape, pose, washi};
-use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const BOARD_0: Rgba = hex(0x1E3931);
@@ -348,22 +347,7 @@ fn rows(c: &mut Canvas<'_>, grid: Rect, v: &View<'_>) {
     let time_x = grid.x + stub_w + 22.0;
     let right_x = grid.right() - 18.0;
     let pal = slot_pal();
-    let spec = Spec {
-        st: &ROW,
-        inner_w: right_x - time_x,
-        avail: grid.h - 8.0,
-        gap: 0.0,
-        min_row: 76.0,
-        pad: 12.0,
-    };
-    let fit = fit_rows(c.f, &v.days, &spec);
-    let ctx = RowCtx {
-        k: fit.k,
-        time_x,
-        time_w: fit.time_w,
-        title_x: fit.title_x,
-        right: right_x,
-    };
+    let fit = DayRows::fit(c, &v.days, &ROW, time_x, right_x, grid.h - 8.0);
     let mut ry = grid.y + 8.0;
     for (i, cell) in fit.cells.iter().enumerate() {
         if i > 0 {
@@ -373,7 +357,7 @@ fn rows(c: &mut Canvas<'_>, grid: Rect, v: &View<'_>) {
                 (1.6, rgba(0xF3F0E4, 0.36)),
             );
         }
-        day_row(c, grid.x, stub_w, &pal, cell, ctx, ry);
+        day_row(c, grid.x, stub_w, &pal, cell, fit.ctx, ry);
         ry += cell.h;
     }
 }
@@ -383,12 +367,12 @@ fn day_row(
     gx: f64,
     stub_w: f64,
     pal: &SlotPalette,
-    cell: &crate::smartrows::Cell,
+    cell: &crate::smartrows::Cell<'_>,
     ctx: RowCtx,
     ry: f64,
 ) {
     let cy = ry + cell.h / 2.0;
-    day_stub(c, gx + stub_w / 2.0, &cell.d, (cy, cell.h));
+    day_stub(c, gx + stub_w / 2.0, cell.d, (cy, cell.h));
     if cell.d.slots.is_empty() {
         chalk_stroke(
             c,
@@ -396,7 +380,7 @@ fn day_row(
             (2.4, rgba(0xF3F0E4, 0.36)),
         );
     } else if cell.d.off() {
-        off_row(c, &cell.d, ctx, cy, pal.mark);
+        off_row(c, cell.d, ctx, cy, pal.mark);
     } else {
         draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }

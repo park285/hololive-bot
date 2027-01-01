@@ -2,7 +2,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hololive_db::postgres::{Pool, Querier, Statement};
 
-use super::Error;
+use super::{error::Error, model::RetentionResult};
 
 const RETENTION_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_BATCH_SIZE: usize = 1000;
@@ -10,30 +10,6 @@ const DELETE_GENERATIONS: Statement =
     Statement::asset(include_str!("queries/delete_retired_generations.sql"));
 const DELETE_LEASES: Statement =
     Statement::asset(include_str!("queries/delete_retired_job_leases.sql"));
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RetentionResult {
-    pub leases_deleted: i64,
-    pub reasons_deleted: i64,
-    pub targets_deleted: i64,
-    pub generations_deleted: i64,
-}
-
-impl RetentionResult {
-    pub const fn is_empty(&self) -> bool {
-        self.leases_deleted == 0
-            && self.reasons_deleted == 0
-            && self.targets_deleted == 0
-            && self.generations_deleted == 0
-    }
-
-    pub const fn add(&mut self, part: &Self) {
-        self.leases_deleted += part.leases_deleted;
-        self.reasons_deleted += part.reasons_deleted;
-        self.targets_deleted += part.targets_deleted;
-        self.generations_deleted += part.generations_deleted;
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetentionRequest {

@@ -7,7 +7,7 @@ use hololive_model::contracts::sourceobservation::{Envelope, Provider};
 use hololive_shared::metrics::{Families, Metric, Observations};
 use time::OffsetDateTime;
 
-use super::{Attempt, LeasePhase};
+use super::failure::{Attempt, LeasePhase};
 
 const ATTEMPTS: Metric<'static> = Metric::counter(
     "youtube_collection_attempts_total",

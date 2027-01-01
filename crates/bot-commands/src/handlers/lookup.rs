@@ -3,7 +3,7 @@ use time::OffsetDateTime;
 
 use super::error::HandlerError;
 use super::ports::MemberLookup;
-use super::reply::{ReplySink, send_error};
+use super::reply::{DispatchContext, ReplySink, send_error};
 use crate::formatter::Formatter;
 use crate::matcher::{Channel, Lookup};
 use crate::messaging::ErrorKey;
@@ -27,6 +27,18 @@ pub struct LookupContext<'a, L, R> {
     pub formatter: &'a Formatter,
     pub room: &'a str,
     pub now: OffsetDateTime,
+}
+
+impl<R: ReplySink> DispatchContext<'_, R> {
+    pub fn lookup<'b, L>(&'b self, service: &'b L) -> LookupContext<'b, L, R> {
+        LookupContext {
+            lookup: service,
+            reply: self.reply,
+            formatter: self.formatter,
+            room: &self.cmd.room,
+            now: self.now,
+        }
+    }
 }
 
 pub async fn block_graduated_member<L: MemberLookup, R: ReplySink>(

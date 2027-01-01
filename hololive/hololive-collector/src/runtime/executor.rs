@@ -18,8 +18,10 @@ use workercontract::{AttemptOutcome, Counters, ExecutorTracker};
 use self::gates::Gates;
 pub use self::gates::Inflight;
 use super::{
-    Acquire, Attempt, FatalSink, Metrics, Registered, Registry, RunError, Tracker, attempt,
-    invalid_tuple, lease_cause,
+    failure::{Attempt, FatalSink, RunError, attempt, invalid_tuple, lease_cause},
+    metrics::{Acquire, Metrics},
+    registry::{Registered, Registry},
+    tracker::Tracker,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

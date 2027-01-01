@@ -2,8 +2,7 @@ use std::ops::Range;
 
 use super::super::image::{Image, PixelRect};
 use super::super::num::{index, trunc};
-use super::kernel::{FilterSpan, append_weights};
-use super::{InvTransform, rounded_wide_to_u8};
+use super::kernel::{FilterSpan, InvTransform, append_weights, rounded_wide_to_u8};
 
 struct AxisPlan {
     kernels: Vec<Option<FilterSpan>>,

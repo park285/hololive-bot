@@ -6,7 +6,7 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::runtime::{Enqueue, Job};
+use crate::runtime::{executor::Job, metrics::Enqueue};
 
 pub(super) struct Queue {
     capacity: usize,

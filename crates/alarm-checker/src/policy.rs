@@ -19,17 +19,14 @@ impl Default for Policy {
 
 impl Policy {
     pub fn new(targets: &[u16]) -> Self {
-        let mut minutes: Vec<u16> = Vec::with_capacity(targets.len() + 1);
-        for &minute in targets {
-            if minute > 0 && !minutes.contains(&minute) {
-                minutes.push(minute);
-            }
-        }
+        let mut minutes = Vec::with_capacity(targets.len() + 1);
+        minutes.extend(targets.iter().copied().filter(|&minute| minute > 0));
         if minutes.is_empty() {
             return Self::default();
         }
         minutes.sort_unstable_by(|left, right| right.cmp(left));
-        if !minutes.contains(&FALLBACK_TARGET) {
+        minutes.dedup();
+        if minutes.last() != Some(&FALLBACK_TARGET) {
             minutes.push(FALLBACK_TARGET);
         }
         Self(minutes)
@@ -59,19 +56,18 @@ impl Policy {
         if previous <= current {
             return self.contains(current).then_some(current);
         }
-        let crossed: Vec<i64> = self
-            .0
-            .iter()
-            .map(|&target| i64::from(target))
-            .filter(|&target| current == target || (current < target && target <= previous))
-            .collect();
-        let recent =
-            |target: i64| target == current || start - Duration::minutes(target) >= window.recent;
-        crossed
-            .iter()
-            .copied()
-            .find(|&target| recent(target))
-            .or_else(|| crossed.last().copied())
+        let mut last = None;
+        for &minute in &self.0 {
+            let target = i64::from(minute);
+            if !(current..=previous).contains(&target) {
+                continue;
+            }
+            if target == current || start - Duration::minutes(target) >= window.recent {
+                return Some(target);
+            }
+            last = Some(target);
+        }
+        last
     }
 }
 

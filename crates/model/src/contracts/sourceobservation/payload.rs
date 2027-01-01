@@ -1,9 +1,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
-
-use hololive_shared::rfc3339::Timestamp;
 use hololive_shared::strictjson;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -20,20 +17,9 @@ use super::livecheck::{
     ChannelLiveCheckV1, LIVE_CHECK_CONTRACT_GENERATION, VIDEO_LIFECYCLE_CONTRACT_GENERATION,
     VIDEO_LIFECYCLE_SCHEMA_VERSION, VideoLiveCheckV1,
 };
-use super::model::{Completeness, ObservationKind};
+use super::model::{Completeness, DecodeInput, ObservationKind};
 use super::profile::{ChannelPhotoV1, ChannelProfileV1};
 use super::schedule::ScheduleSnapshotV1;
-
-pub(super) struct DecodeInput<'a> {
-    pub(super) kind: ObservationKind,
-    pub(super) subject_key: &'a str,
-    pub(super) completeness: Completeness,
-    pub(super) contract_generation: i64,
-    pub(super) scheduled_for: Timestamp,
-    pub(super) observed_at: Timestamp,
-    pub(super) schema_version: i16,
-    pub(super) schedule_observed_at: &'a BTreeMap<String, Timestamp>,
-}
 
 pub(super) struct Canonical {
     pub(super) payload: String,

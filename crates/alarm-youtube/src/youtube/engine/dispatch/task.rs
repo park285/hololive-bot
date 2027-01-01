@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use hololive_alarm_core::kv::Kv;
@@ -7,16 +6,16 @@ use hololive_store::iris::{self, Prepared};
 use hololive_store::kakaoroom::RoomLister;
 
 use super::{
-    Formatted, Meta, RETRY_NOW, Rows, Started, Tally, Unit, dedupe_keys, iris_route, mode_of,
-    same_members, store_route,
+    RETRY_NOW, Rows, Started, Task, Unit, dedupe_keys, iris_route, mode_of, same_members,
+    store_route,
 };
 use crate::requestid::outbox_request_id;
+use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
     AuditReason, REASON_FORMAT, REASON_MESSAGE, REASON_REQUEST, SendFailure, SendState,
 };
 use crate::youtube::engine::format::Message;
-use crate::youtube::engine::{Claimed, Engine};
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::payload::deliverable;
 use crate::youtube::store::{
@@ -28,13 +27,6 @@ mod attempt;
 mod outcome;
 
 use attempt::ProviderAttempt;
-
-pub(super) struct Task<K, L> {
-    pub(super) engine: Engine<K, L>,
-    pub(super) formatted: Arc<Formatted>,
-    pub(super) meta: Meta,
-    pub(super) tally: Tally,
-}
 
 impl<K: Kv, L: RoomLister + 'static> Task<K, L> {
     pub(super) async fn group(&mut self, frozen: Option<FrozenRequest>, claimed: Claimed) {

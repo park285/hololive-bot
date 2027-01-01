@@ -9,10 +9,13 @@ use super::apply::apply_rows;
 use super::claim::{StartedDelivery, StartedOperation};
 use super::failure::failure_transitions;
 use super::{
-    Delivery, SETTLEMENT_DEADLINE, Store, StoreError, column, millis, parsed, sorted_unique,
+    connection::{SETTLEMENT_DEADLINE, Store},
+    error::StoreError,
+    rows::{column, parsed},
+    sql::{millis, sorted_unique},
 };
-use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Failure;
+use crate::youtube::{DeliveryStatus, delivery::Delivery};
 
 const INSERT: Statement = Statement::asset(include_str!("../queries/send_request_insert.sql"));
 const GET: Statement = Statement::asset(include_str!("../queries/send_request_get.sql"));

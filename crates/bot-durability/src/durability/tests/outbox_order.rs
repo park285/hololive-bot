@@ -1,7 +1,9 @@
+use crate::durability::connection::MEDIA_MIGRATION_SQL;
+use crate::durability::connection::MIGRATION_SQL;
 use hololive_shared::kakaobot::ROOM_PREFIX;
 use sqlitedb::rusqlite::{Connection, OptionalExtension, StatementStatus, params};
 
-use crate::durability::{MEDIA_MIGRATION_SQL, MIGRATION_SQL, outbox::selection, sql};
+use crate::durability::{outbox::selection, sql};
 
 const REFERENCE: &str = "
     SELECT candidate.id

@@ -4,7 +4,10 @@ use redis::AsyncConnectionConfig;
 use redis::aio::MultiplexedConnection;
 use tokio::sync::Mutex;
 
-use super::{DIAL_TIMEOUT, Error, RESPONSE_TIMEOUT, command};
+use super::{
+    error::{Error, command},
+    settings::{DIAL_TIMEOUT, RESPONSE_TIMEOUT},
+};
 
 const SHORTEST_WAIT: Duration = Duration::from_millis(1);
 

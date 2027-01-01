@@ -89,7 +89,6 @@ pub fn count(operation: Operation) -> u64 {
 }
 
 pub fn export(families: &mut Families) {
-    super::official::export_metrics(families);
     let failures = FAILURES.lock().unwrap_or_else(PoisonError::into_inner);
     for (operation, count) in failures.iter() {
         families.add_count(

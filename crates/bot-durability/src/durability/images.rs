@@ -3,7 +3,7 @@ use hololive_shared::sha256::sha256;
 use sqlitedb::rusqlite::{OptionalExtension, params};
 
 use super::error::{Error, Invalid, Operation, TxError};
-use super::{Store, sql};
+use super::{connection::Store, sql};
 
 const RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 

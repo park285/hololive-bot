@@ -1,6 +1,6 @@
 use hololive_render::draw::color::hex;
 
-use super::{Pair, Palette, PortraitFrame, SpotTone};
+use super::tokens::{Palette, PortraitFrame, SpotTone, pair};
 
 pub const SHIROKAMI_RISOGRAPH: [Palette; 2] = [
     Palette {
@@ -11,14 +11,8 @@ pub const SHIROKAMI_RISOGRAPH: [Palette; 2] = [
         flush_roster: true,
         hatch_thickness: 1.8,
         month_tile: None,
-        date_tab: Some(Pair {
-            bg: hex(0xDE9E2C),
-            fg: hex(0x162426),
-        }),
-        cell_stamp: Some(Pair {
-            bg: hex(0xEAE2CB),
-            fg: hex(0x162426),
-        }),
+        date_tab: Some(pair(0xDE9E2C, 0x162426)),
+        cell_stamp: Some(pair(0xEAE2CB, 0x162426)),
         active_frame: Some(hex(0x176873)),
         top_rule: None,
         outer_canvas: hex(0xCFDAD6),
@@ -75,14 +69,8 @@ pub const SHIROKAMI_RISOGRAPH: [Palette; 2] = [
         flush_roster: true,
         hatch_thickness: 1.8,
         month_tile: None,
-        date_tab: Some(Pair {
-            bg: hex(0xC83E2B),
-            fg: hex(0xFFFDF9),
-        }),
-        cell_stamp: Some(Pair {
-            bg: hex(0xF4DFC4),
-            fg: hex(0x241B18),
-        }),
+        date_tab: Some(pair(0xC83E2B, 0xFFFDF9)),
+        cell_stamp: Some(pair(0xF4DFC4, 0x241B18)),
         active_frame: Some(hex(0xC83E2B)),
         top_rule: None,
         outer_canvas: hex(0xDDD3C5),
@@ -143,10 +131,7 @@ pub const SAKURA_SORA_PRESS: [Palette; 2] = [
         hatch_thickness: 1.8,
         month_tile: None,
         date_tab: None,
-        cell_stamp: Some(Pair {
-            bg: hex(0xFFE78C),
-            fg: hex(0x13243A),
-        }),
+        cell_stamp: Some(pair(0xFFE78C, 0x13243A)),
         active_frame: Some(hex(0x1569BA)),
         top_rule: None,
         outer_canvas: hex(0xC6DCF0),
@@ -204,10 +189,7 @@ pub const SAKURA_SORA_PRESS: [Palette; 2] = [
         hatch_thickness: 1.8,
         month_tile: None,
         date_tab: None,
-        cell_stamp: Some(Pair {
-            bg: hex(0xFFE999),
-            fg: hex(0x281621),
-        }),
+        cell_stamp: Some(pair(0xFFE999, 0x281621)),
         active_frame: Some(hex(0xC92D5B)),
         top_rule: None,
         outer_canvas: hex(0xE2CAD5),

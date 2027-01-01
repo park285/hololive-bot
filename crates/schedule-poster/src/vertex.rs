@@ -16,24 +16,10 @@ mod tests;
 pub use error::VertexError;
 pub use request::{Content, GenerationConfig, Part, Schema, ThinkingConfig};
 pub use stream::Response;
+pub use stream::Usage;
 
 const API_VERSION: &str = "v1";
 pub const BASE_URL_ENV: &str = "GOOGLE_VERTEX_BASE_URL";
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Usage {
-    pub model: String,
-    pub prompt: i32,
-    pub tool_use_prompt: i32,
-    pub thoughts: i32,
-    pub output: i32,
-}
-
-impl Usage {
-    pub(super) fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-}
 
 pub fn base_url(location: &str, override_url: Option<&str>) -> String {
     override_url

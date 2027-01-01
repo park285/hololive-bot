@@ -12,8 +12,8 @@ use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, LeaseProof, ObservationKind as Kind, Provider,
 };
 
-use super::repository::CONNECT_OPERATION;
-use super::{Error, Prepared, PublishResult, Repository, Terminal};
+use super::repository::{CONNECT_OPERATION, PublishResult, Repository, Terminal};
+use super::{error::Error, prepare::Prepared};
 use crate::repository::{Lane, connect};
 
 const LOAD_CONTRACT_GENERATIONS: Statement =

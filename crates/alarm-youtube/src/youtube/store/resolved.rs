@@ -6,10 +6,13 @@ use hololive_model::youtube::timestamp;
 
 use super::apply::Transition;
 use super::ledger::{LedgerRecord, load_ledger};
-use super::{Blocked, Delivery, Member, StoreError};
-use crate::youtube::fence::{self, Observation};
+use super::{error::StoreError, outcome::Blocked, rows::Member};
 use crate::youtube::resolver::{InvariantReason, Resolution, label, resolve as resolution};
 use crate::youtube::{DeliveryStatus, LedgerStatus};
+use crate::youtube::{
+    delivery::Delivery,
+    fence::{self, Observation},
+};
 
 const LOCK_ROWS: Statement = Statement::asset(include_str!("../queries/transition_lock_rows.sql"));
 

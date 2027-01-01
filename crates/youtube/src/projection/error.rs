@@ -3,7 +3,7 @@ use std::error::Error as StdError;
 use hololive_db::postgres;
 use hololive_model::contracts::sourceobservation::ObservationKind;
 
-use super::{
+use super::limits::{
     MAX_INPUT_CHANNEL_COUNT, MAX_INPUT_LIVE_CHECK_VIDEO_COUNT, MAX_REASON_COUNT, MAX_TARGET_COUNT,
 };
 
@@ -80,7 +80,7 @@ pub enum Error {
     RetentionRequest,
     #[error("retain youtube target projections")]
     Retention {
-        partial: super::RetentionResult,
+        partial: super::model::RetentionResult,
         #[source]
         source: Box<Self>,
     },

@@ -1,7 +1,5 @@
-use icu_normalizer::ComposingNormalizerBorrowed;
-
 use super::Type;
-use super::rules::{Rules, TitleRule, normalize_topic};
+use super::rules::{Rules, TitleRule, normalize_text, normalize_topic};
 
 pub const MIN_DECISION_CONFIDENCE: f64 = 0.3;
 
@@ -274,22 +272,4 @@ fn has_keyword_boundary(value: &str, start: usize, end: usize) -> bool {
         return false;
     }
     true
-}
-
-pub(super) fn normalize_text(value: &str) -> String {
-    let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(value);
-    let mapped: String = normalized
-        .chars()
-        .filter_map(|ch| match ch {
-            '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' => None,
-            '\u{2019}' => Some('\''),
-            other => Some(other),
-        })
-        .collect();
-    mapped
-        .trim()
-        .to_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }

@@ -35,7 +35,12 @@ macro_rules! rows_event {
 
 mod task;
 
-use task::Task;
+struct Task<K, L> {
+    engine: Engine<K, L>,
+    formatted: Arc<Formatted>,
+    meta: Meta,
+    tally: Tally,
+}
 
 const RETRY_NOW: Failure = Failure::Retryable {
     retry_after: std::time::Duration::ZERO,

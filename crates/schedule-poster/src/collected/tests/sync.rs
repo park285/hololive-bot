@@ -10,7 +10,9 @@ use hololive_dbtest::TestDatabase;
 use time::macros::{date, datetime};
 
 use super::{FRIEND_CH, KOYORI_CH, OUTSIDE_CH, THIRD_CH, confirm_friend_poster_row, planned_row};
-use crate::tests::pipeline::{Pipeline, SOPHIA_CHANNEL, model_reply};
+use crate::tests::pipeline::{
+    Pipeline, SOPHIA_CHANNEL, allow_row_inserts, model_reply, refuse_row_inserts,
+};
 use crate::tests::server::{Reply, Seen};
 
 fn vertex_translation_reply(seen: &Seen, response: &str) -> Reply {
@@ -519,27 +521,6 @@ async fn collected_sync_isolates_failing_row_and_backs_off_until_cooldown_expire
     let rows = poster_rows_at(&pipeline, id, on).await.rows;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].title_ko, "복구된 방송");
-}
-
-async fn refuse_row_inserts(db: &TestDatabase) {
-    let admin = db.pool().acquire().await.expect("admin");
-    admin
-        .batch_execute(
-            "CREATE FUNCTION refuse_schedule_rows() RETURNS trigger LANGUAGE plpgsql AS
-             $$ BEGIN RAISE EXCEPTION 'injected save failure'; END $$;
-             CREATE TRIGGER refuse_schedule_rows BEFORE INSERT ON schedule_poster_rows
-             FOR EACH ROW EXECUTE FUNCTION refuse_schedule_rows();",
-        )
-        .await
-        .expect("refuse row inserts");
-}
-
-async fn allow_row_inserts(db: &TestDatabase) {
-    let admin = db.pool().acquire().await.expect("admin");
-    admin
-        .batch_execute("DROP TRIGGER refuse_schedule_rows ON schedule_poster_rows;")
-        .await
-        .expect("allow row inserts");
 }
 
 async fn sync_twice_with_refused_saves(pipeline: &Pipeline) {

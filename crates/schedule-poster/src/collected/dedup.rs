@@ -18,11 +18,9 @@ use super::title::{
     normalize_spaces, truncate_chars,
 };
 
-pub(super) const MAX_GUEST_CAST: usize = 8;
+use super::guests::{MAX_GUEST_CAST, MAX_WITH_ITEMS, SAME_SLOT_WINDOW, push_unique_with_ko};
 const MATCH_WINDOW: Duration = Duration::minutes(30);
-pub(super) const SAME_SLOT_WINDOW: Duration = Duration::minutes(5);
 const SAME_SLOT_TIER: u8 = 3;
-const MAX_WITH_ITEMS: usize = 40;
 const MAX_TAG_ITEMS: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -528,21 +526,6 @@ fn find_matching_pov(
             )
         })
         .map(|(idx, _)| idx)
-}
-
-pub(super) fn push_unique_with_ko(dest: &mut Vec<String>, guest: String) {
-    if dest.len() >= MAX_WITH_ITEMS {
-        return;
-    }
-    let key = normalize_spaces(&guest).to_lowercase();
-    if key.is_empty()
-        || dest
-            .iter()
-            .any(|existing| normalize_spaces(existing).to_lowercase() == key)
-    {
-        return;
-    }
-    dest.push(guest);
 }
 
 fn merge_tags(dest: &mut Vec<String>, extra: &[String]) {

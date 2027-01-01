@@ -6,7 +6,7 @@ use hololive_youtube_canonical::model::LiveStatus;
 use hololive_youtube_reconcile::live::{Decision, LifecycleOrigin, PendingEnd, SessionState};
 
 use super::super::super::error::Error;
-use super::super::stored_clock;
+use super::super::clock::stored_clock;
 
 const INSERT_SESSION: Statement = Statement::asset(include_str!(
     "../../queries/repository_live_session_insert.sql"

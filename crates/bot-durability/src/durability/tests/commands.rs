@@ -53,7 +53,7 @@ async fn an_expired_inbox_token_cannot_start_a_command_even_before_reclaim() {
         .await
         .expect("claim")
         .expect("inbox");
-    clock.set(crate::durability::unix_millis(claim.lease_until));
+    clock.set(crate::durability::convert::unix_millis(claim.lease_until));
     assert_eq!(
         commands
             .claim_webhook(MESSAGE, TOKEN)
@@ -108,7 +108,7 @@ async fn a_new_inbox_owner_closes_the_interrupted_command_and_the_room_continues
         claim(&commands, MESSAGE, TOKEN).await,
         WebhookClaim::Acquired
     );
-    clock.set(crate::durability::unix_millis(lease_until));
+    clock.set(crate::durability::convert::unix_millis(lease_until));
     inbox
         .reclaim_expired(nonzero(5), nonzero(10))
         .await

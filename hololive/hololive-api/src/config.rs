@@ -1,17 +1,6 @@
-use std::time::Duration;
-
-use hololive_admin::config::AdminPlaneConfig;
-use hololive_api_shared::acl;
-use hololive_api_shared::alarmhttp::InternalH3Options;
-use hololive_shared::secret::Secret;
-use hololive_shared::settings::{
-    BotSettings, CacheSettings, IrisSettings, LoggingSettings, OfficialScheduleSettings,
-    PostgresSettings, ServerSettings,
-};
-use hololive_youtube::runtime::config::Config as YouTubePlaneConfig;
-
 pub mod listeners;
 mod load;
+mod model;
 #[cfg(test)]
 mod tests;
 pub mod validate;
@@ -19,7 +8,10 @@ pub mod worker_profile;
 pub mod youtube;
 
 pub use listeners::validate_listener_ports;
+pub use load::DEFAULT_ADMIN_API_PORT;
 pub use load::{load_bot_plane_runtime, load_runtime_config};
+pub use model::{BotPlaneConfig, RuntimeConfig, WebhookConfig};
+pub use validate::MAX_API_PROCESS_POSTGRES_CONNS;
 pub use validate::{
     validate_alarm_provider_url, validate_plane_pool, validate_youtube_plane_database_role,
 };
@@ -32,43 +24,3 @@ pub use youtube::{
     apply_source_observation_worker_profile, load_youtube_plane_config,
     validate_youtube_production_retention,
 };
-
-pub const DEFAULT_ADMIN_API_PORT: i64 = 30006;
-pub const MAX_API_PROCESS_POSTGRES_CONNS: usize = 16;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WebhookConfig {
-    pub max_body_bytes: usize,
-    pub dedup_timeout: Duration,
-}
-
-#[derive(Clone, Debug)]
-pub struct BotPlaneConfig {
-    pub environment: String,
-    pub server: ServerSettings,
-    pub internal_h3: InternalH3Options,
-    pub iris: IrisSettings,
-    pub iris_webhook_token: Secret,
-    pub kakao_bot_token: Secret,
-    pub kakao_bot_image_base_url: String,
-    pub kakao: acl::Settings,
-    pub holodex: hololive_holodex::Settings,
-    pub holodex_org_parallelism: i64,
-    pub official_schedule: OfficialScheduleSettings,
-    pub valkey: CacheSettings,
-    pub postgres: PostgresSettings,
-    pub bot: BotSettings,
-    pub webhook: WebhookConfig,
-    pub api_worker_profile: ApiWorkerProfile,
-    pub alarm_service_url: String,
-    pub broadcast_type_gemini_key_file: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct RuntimeConfig {
-    pub environment: String,
-    pub logging: LoggingSettings,
-    pub bot: BotPlaneConfig,
-    pub admin: AdminPlaneConfig,
-    pub youtube: YouTubePlaneConfig,
-}

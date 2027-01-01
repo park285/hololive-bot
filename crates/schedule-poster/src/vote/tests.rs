@@ -272,6 +272,15 @@ fn most_runs_seeing_no_row_vote_for_no_rows() {
 }
 
 #[test]
+fn equally_long_matches_keep_the_earliest_continuation() {
+    let first = row("2026-11-10", Some("21:00"), Some("JST"), "planned", "ab");
+    let other = row("2026-11-10", Some("22:00"), Some("JST"), "planned", "acba");
+    let rows = voted(&[vec![first], vec![other]]);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "ab");
+}
+
+#[test]
 fn runs_sharing_no_row_fail() {
     let other = row("2026-11-14", None, None, "planned", "マイクラ");
     assert_eq!(

@@ -1,3 +1,4 @@
+use crate::youtube::store::connection::SETTLEMENT_DEADLINE;
 use std::time::{Duration, Instant};
 
 use hololive_db::postgres::{self, Querier, Statement};
@@ -5,7 +6,7 @@ use hololive_db::postgres::{self, Querier, Statement};
 use super::{ApplyOutcome, FailureCause, Fixture, StoreError, admission, started};
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::store::apply::readback_until;
-use crate::youtube::store::{ApplyError, CommitAdjudication, SETTLEMENT_DEADLINE};
+use crate::youtube::store::{ApplyError, CommitAdjudication};
 
 const SETTLEMENT_LIMIT: Duration = Duration::from_secs(8);
 const REJECTED: FailureCause<'static> = FailureCause {
