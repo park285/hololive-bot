@@ -5,8 +5,7 @@ WHERE p.id = $1 AND p.source <> 'collected' AND p.review_status = 'confirmed' AN
   AND /* fragment:post_window */
 
   AND CASE WHEN d.post_id >= $6 AND starts_with(d.body, $7::text) THEN $8::boolean
-           ELSE $4::boolean OR d.status <> 'unjudged' OR d.post_id = ANY($9::bigint[])
-                OR starts_with(d.body, $5::text) END
+           ELSE $4::boolean OR d.status <> 'unjudged' OR starts_with(d.body, $5::text) END
   AND (d.status = 'unjudged'
        OR p.rows_status <> 'pending'
           AND (d.status = 'relevant'

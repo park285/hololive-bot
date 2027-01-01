@@ -7,6 +7,7 @@ use hololive_collector_core::providerhttp::{ProviderHttpClient, TransportConfig}
 use hololive_collector_providers::eventgrade;
 use hololive_collector_providers::holodexcollector::HolodexClient;
 use hololive_collector_providers::officialcollector::OfficialClient;
+use hololive_collector_providers::xtimeline;
 use hololive_collector_youtubejs::{
     DEFAULT_REQUEST_BODY_LIMIT, Helper, RateLimiter, Rpc, RpcMetrics,
 };
@@ -37,6 +38,7 @@ pub struct Infrastructure {
     pub holodex: Arc<HolodexClient>,
     pub official: Arc<OfficialClient>,
     pub event_grade: Option<Arc<eventgrade::Client>>,
+    pub x_timeline: Option<Arc<xtimeline::Client>>,
 }
 
 pub struct DatabaseWait {
@@ -68,14 +70,22 @@ impl Infrastructure {
             holodex,
             official,
             event_grade: None,
+            x_timeline: None,
         };
-        match open_event_grade(&infra.pool, collector, wait.deadline).await {
-            Ok(event_grade) => {
-                infra.event_grade = event_grade;
-                Ok(infra)
-            }
+        match infra.open_side_collectors(collector, wait.deadline).await {
+            Ok(()) => Ok(infra),
             Err(error) => Err(infra.abandon(error, wait.deadline).await),
         }
+    }
+
+    async fn open_side_collectors(
+        &mut self,
+        collector: &Config,
+        deadline: Instant,
+    ) -> Result<(), Failure> {
+        self.event_grade = open_event_grade(&self.pool, collector, deadline).await?;
+        self.x_timeline = open_x_timeline(&self.pool, collector, deadline).await?;
+        Ok(())
     }
 
     pub(crate) async fn abandon(&self, error: Failure, deadline: Instant) -> Failure {
@@ -282,5 +292,27 @@ async fn open_event_grade(
         .context("verify event grade session")?;
     let client = eventgrade::Client::open(Path::new(&collector.limits.event_grade_secret_file))
         .context("open event grade client")?;
+    Ok(Some(Arc::new(client)))
+}
+
+async fn open_x_timeline(
+    pool: &Pool,
+    collector: &Config,
+    deadline: Instant,
+) -> Result<Option<Arc<xtimeline::Client>>, Failure> {
+    let secret = &collector.limits.x_timeline_secret_file;
+    if secret.is_empty() {
+        return Ok(None);
+    }
+    if Instant::now() >= deadline {
+        return Err(Failure::new(
+            "verify X timeline session: startup deadline exceeded",
+        ));
+    }
+    timeout_at(deadline, xtimeline::verify_session(pool))
+        .await
+        .context("verify X timeline session: startup deadline exceeded")?
+        .context("verify X timeline session")?;
+    let client = xtimeline::Client::open(Path::new(secret)).context("open X timeline client")?;
     Ok(Some(Arc::new(client)))
 }

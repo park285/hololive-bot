@@ -1,0 +1,516 @@
+{
+  "data": {
+    "user_result_by_rest_id": {
+      "result": {
+        "__typename": "User",
+        "profile_timeline_v2": {
+          "timeline": {
+            "instructions": [
+              {
+                "__typename": "TimelineClearCache"
+              },
+              {
+                "__typename": "TimelinePinEntry",
+                "entry": {
+                  "entry_id": "tweet-500",
+                  "sort_index": "500",
+                  "content": {
+                    "__typename": "TimelineTimelineItem",
+                    "content": {
+                      "__typename": "TimelineTweet",
+                      "timeline_tweet_display_type": "Tweet",
+                      "tweet_results": {
+                        "rest_id": "500",
+                        "result": {
+                          "__typename": "Tweet",
+                          "rest_id": "500",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "__typename": "User",
+                                "rest_id": "1000000000000000001",
+                                "core": {
+                                  "name": "Member",
+                                  "screen_name": "member",
+                                  "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                }
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "id_str": "500",
+                            "user_id_str": "1000000000000000001",
+                            "created_at": "Thu Jan 01 09:00:00 +0000 2026",
+                            "full_text": "Pinned https://t.co/BBBBBBBBBB",
+                            "entities": {
+                              "urls": []
+                            },
+                            "extended_entities": {
+                              "media": [
+                                {
+                                  "type": "photo",
+                                  "media_url_https": "https://pbs.twimg.com/media/pinned.jpg",
+                                  "url": "https://t.co/BBBBBBBBBB"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "__typename": "TimelineAddEntries",
+                "entries": [
+                  {
+                    "entry_id": "tweet-910",
+                    "sort_index": "910",
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "content": {
+                        "__typename": "TimelineTweet",
+                        "timeline_tweet_display_type": "Tweet",
+                        "tweet_results": {
+                          "rest_id": "910",
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "910",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "__typename": "User",
+                                  "rest_id": "1000000000000000001",
+                                  "core": {
+                                    "name": "Member",
+                                    "screen_name": "member",
+                                    "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "id_str": "910",
+                              "user_id_str": "1000000000000000001",
+                              "created_at": "Thu Dec 31 13:28:02 +0000 2026",
+                              "full_text": "Schedule &lt;week 1&gt; &amp; more https://t.co/AAAAAAAAAA https://t.co/BBBBBBBBBB",
+                              "entities": {
+                                "urls": [
+                                  {
+                                    "url": "https://t.co/AAAAAAAAAA",
+                                    "expanded_url": "https://youtu.be/abcdefghijk",
+                                    "display_url": "youtu.be/abcdefghijk"
+                                  }
+                                ]
+                              },
+                              "extended_entities": {
+                                "media": [
+                                  {
+                                    "type": "photo",
+                                    "media_url_https": "https://pbs.twimg.com/media/one.jpg",
+                                    "url": "https://t.co/BBBBBBBBBB"
+                                  },
+                                  {
+                                    "type": "video",
+                                    "media_url_https": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/clip.jpg"
+                                  },
+                                  {
+                                    "type": "photo",
+                                    "media_url_https": "https://pbs.twimg.com/media/two.png?name=small"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "tweet-905",
+                    "sort_index": "905",
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "content": {
+                        "__typename": "TimelineTweet",
+                        "timeline_tweet_display_type": "Tweet",
+                        "tweet_results": {
+                          "rest_id": "905",
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "905",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "__typename": "User",
+                                  "rest_id": "1000000000000000001",
+                                  "core": {
+                                    "name": "Member",
+                                    "screen_name": "member",
+                                    "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "id_str": "905",
+                              "user_id_str": "1000000000000000001",
+                              "created_at": "Thu Dec 31 12:00:00 +0000 2026",
+                              "full_text": "RT @other: Original",
+                              "entities": {
+                                "urls": []
+                              },
+                              "retweeted_status_results": {
+                                "result": {
+                                  "__typename": "Tweet",
+                                  "rest_id": "700",
+                                  "core": {
+                                    "user_results": {
+                                      "result": {
+                                        "__typename": "User",
+                                        "rest_id": "2000000000000000002",
+                                        "core": {
+                                          "name": "Other",
+                                          "screen_name": "other",
+                                          "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "legacy": {
+                                    "id_str": "700",
+                                    "user_id_str": "2000000000000000002",
+                                    "created_at": "Wed Dec 30 01:00:00 +0000 2026",
+                                    "full_text": "Original",
+                                    "entities": {
+                                      "urls": []
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "profile-conversation-1",
+                    "sort_index": "901",
+                    "content": {
+                      "__typename": "TimelineTimelineModule",
+                      "display_type": "VerticalConversation",
+                      "items": [
+                        {
+                          "entry_id": "profile-conversation-1-tweet-900",
+                          "dispensable": false,
+                          "item": {
+                            "content": {
+                              "__typename": "TimelineTweet",
+                              "timeline_tweet_display_type": "Tweet",
+                              "tweet_results": {
+                                "rest_id": "900",
+                                "result": {
+                                  "__typename": "Tweet",
+                                  "rest_id": "900",
+                                  "core": {
+                                    "user_results": {
+                                      "result": {
+                                        "__typename": "User",
+                                        "rest_id": "1000000000000000001",
+                                        "core": {
+                                          "name": "Member",
+                                          "screen_name": "member",
+                                          "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "legacy": {
+                                    "id_str": "900",
+                                    "user_id_str": "1000000000000000001",
+                                    "created_at": "Thu Dec 31 10:00:00 +0000 2026",
+                                    "full_text": "Thread start",
+                                    "entities": {
+                                      "urls": []
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "entry_id": "profile-conversation-1-tweet-901",
+                          "dispensable": false,
+                          "item": {
+                            "content": {
+                              "__typename": "TimelineTweet",
+                              "timeline_tweet_display_type": "Tweet",
+                              "tweet_results": {
+                                "rest_id": "901",
+                                "result": {
+                                  "__typename": "Tweet",
+                                  "rest_id": "901",
+                                  "core": {
+                                    "user_results": {
+                                      "result": {
+                                        "__typename": "User",
+                                        "rest_id": "1000000000000000001",
+                                        "core": {
+                                          "name": "Member",
+                                          "screen_name": "member",
+                                          "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "legacy": {
+                                    "id_str": "901",
+                                    "user_id_str": "1000000000000000001",
+                                    "created_at": "Thu Dec 31 10:05:00 +0000 2026",
+                                    "full_text": "Thread end",
+                                    "entities": {
+                                      "urls": []
+                                    },
+                                    "in_reply_to_status_id_str": "900",
+                                    "in_reply_to_user_id_str": "1000000000000000001"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "metadata": {
+                        "conversation_metadata": {
+                          "all_tweet_ids": [
+                            "900",
+                            "901"
+                          ],
+                          "enable_deduplication": true
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "tweet-890",
+                    "sort_index": "890",
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "content": {
+                        "__typename": "TimelineTweet",
+                        "timeline_tweet_display_type": "Tweet",
+                        "tweet_results": {
+                          "rest_id": "890",
+                          "result": {
+                            "__typename": "Tweet",
+                            "rest_id": "890",
+                            "core": {
+                              "user_results": {
+                                "result": {
+                                  "__typename": "User",
+                                  "rest_id": "1000000000000000001",
+                                  "core": {
+                                    "name": "Member",
+                                    "screen_name": "member",
+                                    "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                  }
+                                }
+                              }
+                            },
+                            "legacy": {
+                              "id_str": "890",
+                              "user_id_str": "1000000000000000001",
+                              "created_at": "Wed Dec 30 22:00:00 +0000 2026",
+                              "full_text": "Look at this https://t.co/CCCCCCCCCC",
+                              "is_quote_status": true,
+                              "entities": {
+                                "urls": [
+                                  {
+                                    "url": "https://t.co/CCCCCCCCCC",
+                                    "expanded_url": "https://twitter.com/other/status/880"
+                                  }
+                                ]
+                              }
+                            },
+                            "quoted_tweet_results": {
+                              "result": {
+                                "__typename": "Tweet",
+                                "rest_id": "880",
+                                "core": {
+                                  "user_results": {
+                                    "result": {
+                                      "__typename": "User",
+                                      "rest_id": "2000000000000000002",
+                                      "core": {
+                                        "name": "Other",
+                                        "screen_name": "other",
+                                        "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                      }
+                                    }
+                                  }
+                                },
+                                "legacy": {
+                                  "id_str": "880",
+                                  "user_id_str": "2000000000000000002",
+                                  "created_at": "Wed Dec 30 21:00:00 +0000 2026",
+                                  "full_text": "Quoted &#34;line&#34; https://t.co/DDDDDDDDDD",
+                                  "entities": {
+                                    "urls": [
+                                      {
+                                        "url": "https://t.co/DDDDDDDDDD",
+                                        "expanded_url": "https://x.com/i/web/status/880"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "who-to-follow-1",
+                    "sort_index": "889",
+                    "content": {
+                      "__typename": "TimelineTimelineModule",
+                      "display_type": "Vertical",
+                      "items": [
+                        {
+                          "entry_id": "who-to-follow-1-user-3",
+                          "item": {
+                            "content": {
+                              "__typename": "TimelineUser",
+                              "display_type": "User",
+                              "user_results": {
+                                "result": {
+                                  "__typename": "User",
+                                  "rest_id": "3"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "entry_id": "tweet-870",
+                    "sort_index": "870",
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "content": {
+                        "__typename": "TimelineTweet",
+                        "timeline_tweet_display_type": "Tweet",
+                        "tweet_results": {
+                          "rest_id": "870",
+                          "result": {
+                            "__typename": "TweetWithVisibilityResults",
+                            "tweet": {
+                              "__typename": "Tweet",
+                              "rest_id": "870",
+                              "core": {
+                                "user_results": {
+                                  "result": {
+                                    "__typename": "User",
+                                    "rest_id": "1000000000000000001",
+                                    "core": {
+                                      "name": "Member",
+                                      "screen_name": "member",
+                                      "created_at": "Mon Jan 01 00:00:00 +0000 2024"
+                                    }
+                                  }
+                                }
+                              },
+                              "legacy": {
+                                "id_str": "870",
+                                "user_id_str": "1000000000000000001",
+                                "created_at": "Tue Dec 29 08:30:00 +0000 2026",
+                                "full_text": "Long post cut short… https://t.co/EEEEEEEEEE",
+                                "entities": {
+                                  "urls": [
+                                    {
+                                      "url": "https://t.co/EEEEEEEEEE",
+                                      "expanded_url": "https://x.com/i/web/status/870"
+                                    }
+                                  ]
+                                }
+                              },
+                              "note_tweet": {
+                                "is_expandable": true,
+                                "note_tweet_results": {
+                                  "result": {
+                                    "id": "Tm90ZQ==",
+                                    "text": "Long post in full with https://t.co/FFFFFFFFFF inside",
+                                    "entity_set": {
+                                      "urls": [
+                                        {
+                                          "url": "https://t.co/FFFFFFFFFF",
+                                          "expanded_url": "https://example.com/full"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "tweet-860",
+                    "sort_index": "860",
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "content": {
+                        "__typename": "TimelineTweet",
+                        "timeline_tweet_display_type": "Tweet",
+                        "tweet_results": {
+                          "result": {
+                            "__typename": "TweetTombstone",
+                            "tombstone": {
+                              "text": {
+                                "text": "This Post is unavailable."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "entry_id": "cursor-top-1",
+                    "sort_index": "911",
+                    "content": {
+                      "__typename": "TimelineTimelineCursor",
+                      "cursor_type": "Top",
+                      "value": "top-cursor"
+                    }
+                  },
+                  {
+                    "entry_id": "cursor-bottom-1",
+                    "sort_index": "859",
+                    "content": {
+                      "__typename": "TimelineTimelineCursor",
+                      "cursor_type": "Bottom",
+                      "value": "bottom-cursor",
+                      "cursor_info": {
+                        "autoload_on_min_distance_below_timeline_viewport": 5
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

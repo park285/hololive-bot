@@ -20,6 +20,7 @@ mod sql;
 #[cfg(test)]
 mod tests;
 mod types;
+pub mod xtimeline;
 
 pub use apply::{
     ATTACHED_PHOTO_HEAD, JST, MAX_CHANGE_ITEMS, MAX_CHANGE_TEXT_CHARS, MAX_POST_CHARS,

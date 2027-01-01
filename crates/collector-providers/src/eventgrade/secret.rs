@@ -1,17 +1,13 @@
-use std::fs::File;
-use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use hololive_shared::strictjson;
-use rustix::fs::{Mode, OFlags};
 use serde::Deserialize;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::client::ClientError;
+use crate::privatefile::{self, PrivateFileError};
 
 pub const MAX_SECRET_LEN: usize = 16 << 10;
-pub const MAX_SECRET_BYTES: u64 = MAX_SECRET_LEN as u64;
 const APP_VERSION_BYTES: usize = 128;
 const API_SECRET_BYTES: usize = 512;
 const CREDENTIAL_BYTES: usize = 2048;
@@ -59,26 +55,18 @@ pub fn read(path: &Path) -> Result<GameConfig, ClientError> {
 }
 
 fn read_private(path: &Path) -> Result<Zeroizing<Vec<u8>>, ClientError> {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = File::from(
-        rustix::fs::open(path, flags, Mode::empty())
-            .inspect_err(|error| tracing::warn!(error = %error, "event grade secret open failed"))
-            .map_err(|_| ClientError::SecretUnavailable)?,
-    );
-    let metadata = file
-        .metadata()
-        .inspect_err(|error| tracing::warn!(error = %error, "event grade secret metadata failed"))
-        .map_err(|_| ClientError::SecretNotPrivate)?;
-    let mode = metadata.permissions().mode() & 0o777;
-    if !metadata.is_file() || !matches!(mode, 0o400 | 0o440) || metadata.len() > MAX_SECRET_BYTES {
-        return Err(ClientError::SecretNotPrivate);
-    }
-    let mut raw = Zeroizing::new(Vec::with_capacity(MAX_SECRET_LEN + 1));
-    let read = file.take(MAX_SECRET_BYTES + 1).read_to_end(&mut raw);
-    if read.is_err() || raw.len() > MAX_SECRET_LEN {
-        return Err(ClientError::SecretDocument);
-    }
-    Ok(raw)
+    privatefile::read(path, MAX_SECRET_LEN).map_err(|error| match error {
+        PrivateFileError::Open(error) => {
+            tracing::warn!(error = %error, "event grade secret open failed");
+            ClientError::SecretUnavailable
+        }
+        PrivateFileError::Metadata(error) => {
+            tracing::warn!(error = %error, "event grade secret metadata failed");
+            ClientError::SecretNotPrivate
+        }
+        PrivateFileError::NotPrivate => ClientError::SecretNotPrivate,
+        PrivateFileError::Unreadable => ClientError::SecretDocument,
+    })
 }
 
 impl GameConfig {

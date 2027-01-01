@@ -274,6 +274,103 @@ collector는 방·사용자·요청을 읽지 않으며, 판정과 알림은 ala
 클라이언트는 Play Integrity 요구를 우회하지 않고 해당 지역 수집 실패로 남깁니다.
 활성화 전에 수집·결과 재전송 권한과 인증 값 취득 경로를 공급자에게 확인해야 합니다.
 
+## X 타임라인 수집
+
+collector는 `hololive-api`가 요청한 X 계정의 게시물을 로그인된 X 계정으로 읽어 `x_timeline_posts`에 저장합니다.
+어느 slot이든 켤 수 있고, collector 하나는 X 계정 하나만 씁니다.
+계정을 둔 collector끼리는 외부 IP가 달라야 합니다. 같은 IP에서 두 계정이 같은 대상을 읽으면 X가 서로 연관된 계정으로 볼 수 있기 때문입니다.
+2027년 1월 1일 기준 collector b·c·d는 같은 외부 IP로 나가고 a(Osaka)만 다른 IP로 나가므로, 계정은 c와 a에 하나씩 둡니다.
+`COLLECTOR_X_TIMELINE_SECRET_FILE`(절대 경로)이 있을 때만 동작하며 worker profile 설정은 쓰지 않습니다.
+기동 시 DB 함수 `x_timeline_claim`을 대상 0건으로 호출해 DB 로그인(collector slot 역할)과 epoch-5 migration 004 적용 여부를 확인한 뒤 쿠키 파일을 읽습니다.
+확인이나 파일 검증, TLS 초기화에 실패하면 collector가 시작하지 않습니다.
+
+클라이언트(`crates/collector-providers/src/xtimeline`)는 X 웹이 쓰는 내부 GraphQL `ProfileTimeline`(`https://api.x.com`) 하나만 호출합니다.
+공식 API가 아니므로 X가 질의 ID나 응답 형식을 바꾸면 수집이 실패합니다.
+요청에는 쿠키 두 개(`auth_token`, `ct0`)와 X 웹의 공개 bearer를 싣고, redirect는 따르지 않으며, 응답은 2MiB까지만 읽고, 요청 하나에 20초를 씁니다.
+실패한 요청을 같은 계정으로 바로 다시 보내지 않습니다. 다음 시도는 그 대상의 다음 수집 시각이고, 예외는 아래 [collector 간 분담](#collector-간-분담과-요청-상한)의 인계 하나입니다.
+
+요청 헤더는 Windows의 Chrome 한 대가 x.com에서 보내는 값으로 고정합니다.
+`User-Agent`와 `sec-ch-ua`는 Windows Chrome 159(2027년 1월 1일 기준 Windows 안정 버전)가 보내는 값을 상수로 둡니다.
+함께 보내는 값은 `accept`, `accept-language`(한국어 우선), `origin`·`referer`(x.com), `sec-ch-ua-mobile`·`sec-ch-ua-platform`, `sec-fetch-*`, `x-twitter-active-user`, `x-twitter-client-language`입니다.
+Chrome 안정 버전이 여러 단계 올라가면 그 버전의 Chrome이 보내는 두 값을 함께 옮겨 적습니다. `sec-ch-ua`는 버전마다 순서와 가짜 브랜드가 달라서 숫자만 바꾸면 안 됩니다.
+위 헤더만 브라우저와 같습니다. `accept-encoding`은 `gzip`만 보내고, TLS와 HTTP/1.1 연결 특성은 Chrome과 다르고, `ProfileTimeline`은 브라우저가 아니라 X 앱이 쓰는 질의이며, 쿠키는 두 개만 보냅니다.
+
+수집 대상은 `hololive-api`의 일정 포스터가 `x_timeline_targets`에 등록합니다.
+일정 포스터 수집 주기(`poll_seconds`)마다 대상 계정별로 `wanted_from`을 8일 전으로, `wanted_until`을 주기의 두 배 뒤로 갱신합니다.
+`wanted_until`이 지난 대상은 읽지 않으므로, 일정 포스터를 끄면 수집도 멈춥니다.
+일정 포스터는 X 게시물을 이 표에서만 읽습니다. 수집이 30분 넘게 멈추면 일정 포스터의 후보 수집과 변경 감지가 불완전 수집으로 바뀝니다([X 타임라인 읽기](schedule-poster.md#x-타임라인-읽기)).
+
+`x_timeline_claim`으로 기한이 된 대상을 하나씩 가져옵니다(한 번 깨어날 때 최대 20개).
+가져오는 순간 그 대상의 다음 시도 시각이 10분 뒤로 밀립니다. collector가 중간에 종료되거나 결과 기록에 실패해도 같은 대상을 10분 안에 다시 읽지 않습니다.
+수집 시작 시각은 가져올 때 받은 DB 시각으로 기록합니다. collector 서버의 시계가 DB와 달라도 기록이 거부되지 않습니다.
+대상마다 최신 글부터 20개씩 읽고, 지난번에 읽은 가장 새 항목에 닿거나 `wanted_from`보다 오래된 글에 닿거나 목록이 끝나면 멈춥니다.
+목록이 끝났다는 응답은 한 번만으로는 믿지 않습니다. 연달은 두 번의 수집이 같은 글에서 끝났을 때만 `wanted_from`까지 덮은 것으로 기록하고, 그 전에는 실제로 읽은 가장 오래된 글까지만 덮은 것으로 기록합니다. X가 목록을 잠깐 짧게 준 것을 전부 읽은 것으로 기록하지 않기 위해서입니다. 글이 8일 치보다 적은 새 계정은 그래서 두 번째 수집부터 완전 수집이 됩니다. 이 확인은 프로세스 메모리에 있어 collector가 다시 뜨면 처음부터 다시 셉니다. 계정을 둔 collector가 둘이면 각자 따로 세므로 확인까지 수집이 한두 번 더 걸립니다.
+한 번에 최대 20쪽까지 읽습니다. 20쪽으로 `wanted_from`에 닿지 못하면 WARN 로그를 남기고 읽은 범위까지만 기록합니다. 그 뒤로는 지난번 항목에 닿으면 멈추고 더 깊이 읽지 않습니다. 같은 20쪽을 매번 다시 읽어도 범위가 늘지 않기 때문입니다. 기록된 범위가 그때보다 짧아지면(지난번 항목에 닿지 못한 수집, 다른 collector의 짧은 수집) 다시 깊이 읽습니다. 2027년 1월 1일에 확인한 대상 계정 4개의 8일 범위는 4~10쪽이었습니다.
+`x_timeline_publish`는 글과 수집 범위(`covered_from`부터 `collected_at`까지)를 한 트랜잭션으로 기록합니다. 30일 지난 글은 저장하지 않고, 기록할 때마다 모든 계정의 30일 지난 글을 지웁니다. 수집이 끝난 계정의 글도 그래서 30일 뒤에는 남지 않습니다.
+이미 저장한 글은 내용이 달라졌을 때만 갱신합니다.
+X에서 지운 글은 알아내지 못하므로 30일이 지날 때까지 남고, 일정 포스터도 그 글을 읽습니다.
+수집 범위는 대상 계정이 쓴 글과 리포스트로만 계산합니다. 다른 계정의 글이 목록에 섞여 와도 범위를 넓히지 않습니다.
+전에 글이 있던 계정의 첫 쪽이 비어 오면 "다 읽었다"로 기록하지 않고 `timeline_emptied` 실패로 남깁니다.
+
+### 요청 간격
+
+요청 시각이 일정한 주기로 반복되지 않도록 모든 간격을 범위 안에서 매번 무작위로 고릅니다.
+
+| 간격 | 범위 |
+| --- | --- |
+| 기한이 된 대상을 확인하러 깨어나는 간격 | 40~80초 |
+| 한 대상의 다음 수집까지 | 7~11분 |
+| 같은 대상의 쪽과 쪽 사이 | 2~6초 |
+| 한 대상을 마치고 다음 대상을 읽기 전 | 6~25초 |
+| 보류가 끝난 뒤 다시 시작하기까지 더하는 시간 | 5~90초 |
+
+collector가 시작하면 첫 간격만큼 기다린 뒤에 처음 읽습니다.
+한 대상의 수집 간격은 깨어나는 간격이 더해져 평균 약 10분입니다.
+수집이 한 번 실패하면 다음 성공까지 보통 길어야 약 26분입니다. 같은 주기에 깊이 읽는 대상이 많으면 더 걸릴 수 있습니다. 일정 포스터의 최신 기준 30분은 이 값에 맞춘 것이므로 수집 간격의 상한을 올리려면 그 기준도 함께 바꿉니다.
+
+### collector 간 분담과 요청 상한
+
+collector 하나는 쿠키 파일의 X 계정 하나로만 읽습니다.
+계정을 둔 collector가 여럿이면 `x_timeline_claim`의 임대(10분)로 대상을 나눕니다. 기한이 된 대상을 먼저 가져간 collector가 읽고, 그동안 다른 collector는 같은 대상을 가져가지 못합니다. 어느 collector가 어느 대상을 읽는지는 고정하지 않습니다.
+계정 하나는 1시간 구간마다 120번까지만 요청합니다. 다 쓰면 읽은 데까지 발행하고 그 구간이 끝날 때까지 쉽니다. 구간은 고정이라 경계를 사이에 두면 짧은 시간에 최대 240번이 될 수 있고, collector가 다시 뜨면 처음부터 셉니다. 대상이 20개를 넘으면 계정 하나로는 30분 기준을 지키기 어렵습니다. 대상 5개를 계정 하나로 읽을 때의 평소 요청 수는 1시간에 약 30번입니다.
+계정이 세션 거부나 요청 한도로 보류되면 그 collector는 보류가 끝날 때까지 대상을 가져오지 않습니다. 이때 실패한 대상은 1분 뒤 다시 기한이 되어 계정을 둔 다른 collector가 가져갑니다(인계). 다른 collector가 없으면 보류가 끝난 뒤 같은 collector가 읽습니다.
+
+저장하는 글은 대상 계정이 직접 쓴 글입니다. 자기 글에 단 답글은 `reply`로 표시해 함께 저장하고, 리포스트는 저장하지 않습니다.
+고정 글은 저장하지만 수집 범위 계산에는 쓰지 않습니다.
+본문은 t.co 주소를 원래 주소로 바꾸고, 남은 t.co 주소를 지우고, HTML entity 다섯 가지를 되돌립니다. 긴 글은 전체 본문을 씁니다. jsonb가 담지 못하는 NUL 문자는 본문·이름·사진 주소에서 공백으로 바꿉니다.
+사진 주소는 `pbs.twimg.com`의 `?name=orig` 형식입니다. 행 형식은 `hololive_model::contracts::xtimeline::Post`(schema version 1)입니다.
+
+실패하면 `x_timeline_fail`이 사유(`last_error`)를 남기고 연속 실패 횟수(`failures`)를 올립니다.
+
+| 사유 | 뜻 | 다음 시도 |
+| --- | --- | --- |
+| `session_rejected` | HTTP 401·403 또는 X 오류 코드 32·64·89·215·326·353 | 그 계정을 30분 쉽니다. 거부가 이어질 때마다 두 배로 늘려 최대 6시간까지 쉬고, 쪽을 하나라도 받으면 30분으로 돌아갑니다 |
+| `rate_limited` | HTTP 429 또는 X 오류 코드 88 | 그 계정을 `x-rate-limit-reset`까지 쉽니다(1분 이상 1시간 이하, 값이 없으면 15분) |
+| `upstream_http_<코드>`, `transport`, `timeout`, `response_limit` | X 응답 또는 전송 문제 | 그 대상만 다음 수집 간격 뒤 |
+| `decode_json`, `decode_post`, `timeline_missing` | 응답 형식이 다르거나 계정을 읽을 수 없음 | 그 대상만 다음 수집 간격 뒤 |
+| `timeline_emptied` | 전에 글이 있던 계정의 첫 쪽이 비어 있음 | 그 대상만 다음 수집 간격 뒤 |
+| `publish` | DB 기록 실패 | 그 대상만 다음 수집 간격 뒤 |
+
+성공한 응답의 남은 요청 한도(`x-rate-limit-remaining`)가 50 미만이면 읽은 데까지 발행하고 한도가 초기화될 때까지 그 계정을 쉽니다.
+계정이 쉬기 시작하면 사유를 WARN 로그 `X timeline account is on hold`로 남깁니다. `request_budget`은 X의 남은 한도가 적거나 위 1시간 상한을 다 쓴 경우입니다.
+`session_rejected`가 이어지면 쿠키가 만료됐거나 계정이 잠긴 것이므로 쿠키 파일을 교체해야 합니다.
+요청 수와 응답 코드는 `hololive_http_client_requests_total{client="x_timeline"}`로 볼 수 있습니다.
+
+쿠키 파일은 JSON(`{"auth_token":"…","ct0":"…"}`, 다른 키는 허용하지 않음)이고 읽기 전용 일반 파일(0400 또는 0440)이어야 합니다.
+중앙 배포는 `compose.env`의 `HOLOLIVE_X_TIMELINE_ENABLED=1`일 때 `optional/x-timeline` drop-in으로 `/etc/stack-secrets/hololive-bot/x-timeline/cookies.json`을 collector c에 mount합니다.
+Osaka의 collector a는 호스트에서 바로 실행되어 mount가 없습니다. 그 호스트의 `/etc/stack-secrets/hololive-bot/collector.env`에 `COLLECTOR_X_TIMELINE_SECRET_FILE=/etc/stack-secrets/hololive-bot/x-timeline/cookies.json`을 두고, 파일은 서비스 계정(`hololive`, 그룹 `opc`)이 읽을 수 있게 둡니다. 이 줄을 지우고 collector a를 재시작하면 꺼집니다.
+값은 환경 변수·로그·이미지·명령 인자에 넣지 않습니다.
+collector는 시작할 때만 파일을 읽습니다. 쿠키를 바꿀 때는 새 읽기 전용 파일로 원자 교체하고 그 collector를 재시작합니다.
+[X Spaces](x-spaces.md)는 쿠키를 파일로 두지 않지만 이 기능은 파일로 받습니다.
+두 기능은 서로 다른 X 계정을 씁니다. 한 계정이 잠겨도 다른 기능이 멈추지 않게 하기 위해서입니다.
+외부 IP는 호스트의 경로 설정에 달려 있습니다. 경로를 바꾸면 계정을 둔 collector끼리 IP가 겹치지 않는지 다시 확인합니다.
+Osaka의 외부 IP는 VPN 출구입니다. 그 계정의 쿠키는 같은 출구에서 로그인해 만드는 편이 안전합니다.
+
+**운영 제한:** [X 이용약관](https://x.com/en/tos)은 사전 서면 동의 없는 crawling·scraping을 금지합니다.
+계정이 잠기거나 정지될 수 있으며, 그때 그 계정의 수집은 `session_rejected`로 멈춥니다.
+요청 간격을 줄이거나, 쪽 수 상한과 계정당 요청 상한을 올리거나, 실패한 요청을 같은 계정으로 다시 보내도록 바꾸지 않습니다.
+하루 내내 같은 빈도로 읽는다는 점은 그대로입니다. 일정 변경 글을 밤에도 놓치지 않기 위해서입니다.
+
 ## Provides
 
 | Contract | Type | Path/Event/Queue | Consumers |

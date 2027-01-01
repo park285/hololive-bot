@@ -23,14 +23,14 @@ const MAX_ACTIONABLE_POSTER_POSTS: i64 = 200;
 const MAX_OTHER_POSTER_POSTS: i64 = 50;
 
 #[derive(Clone, Copy)]
-pub enum XPosts<'a> {
+pub enum XPosts {
     All,
-    JudgedOr(&'a [i64]),
+    Judged,
 }
 
 #[derive(Clone, Copy)]
-pub struct PostSources<'a> {
-    pub x: XPosts<'a>,
+pub struct PostSources {
+    pub x: XPosts,
     pub include_weekly: bool,
 }
 
@@ -547,13 +547,10 @@ impl Store {
         &self,
         schedule: &PublishedSchedule,
         limit: i64,
-        sources: PostSources<'_>,
+        sources: PostSources,
     ) -> Result<Vec<Post>, Error> {
         let extracted_at = schedule.extracted_at;
-        let (all_x, x_ids) = match sources.x {
-            XPosts::All => (true, &[][..]),
-            XPosts::JudgedOr(ids) => (false, ids),
-        };
+        let all_x = matches!(sources.x, XPosts::All);
         let rows = self
             .lease()
             .await?
@@ -568,7 +565,6 @@ impl Store {
                     &super::WEEKLY_POST_MIN,
                     &super::WEEKLY_POST_HEAD,
                     &sources.include_weekly,
-                    &x_ids,
                 ],
             )
             .await

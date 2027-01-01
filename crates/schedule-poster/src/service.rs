@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use hololive_api_shared::gemini::{self, adc::TokenSource};
 use hololive_api_shared::scheduleposter::{
-    Candidate, CommunityScan, Image, ReviewRequestReason, Store, ThumbnailCandidate,
+    CommunityScan, Image, ReviewRequestReason, Store, ThumbnailCandidate,
 };
 use hololive_shared::failure::{Failure, render};
 use hololive_shared::lifecycle::Supervisor;
@@ -18,13 +18,11 @@ use super::changes::ChangesLoop;
 use super::collected::CollectedBackoff;
 use super::config::{Config, Target};
 use super::judge::Judge;
-use super::metrics::{CollectionResult, Metrics, TimelineTask};
+use super::metrics::Metrics;
 use super::models::Models;
 use super::retry::{Policy, TRANSLATION};
 use super::rows::RowsLoop;
-use super::source::{
-    IMAGE_HOST, SourceError, Sources, Status, StatusPage, THUMBNAIL_HOST, https_host,
-};
+use super::source::{SourceError, Sources, THUMBNAIL_HOST};
 use super::vertex::{Vertex, base_url};
 
 mod candidates;
@@ -32,9 +30,6 @@ mod candidates;
 mod tests;
 pub mod timeline;
 
-pub use candidates::CandidateHistory;
-
-pub const MAX_TIMELINE_PAGES: usize = 20;
 pub const LOOKBACK: Duration = Duration::from_hours(8 * 24);
 pub const RETENTION: Duration = Duration::from_hours(60 * 24);
 pub const PURGE_BATCH: i64 = 100;
@@ -44,45 +39,12 @@ const COLLECTED_INTERVAL: Duration = Duration::from_mins(1);
 const INITIAL_COLLECT_WAIT: Duration = Duration::from_secs(30);
 const INITIAL_TRANSLATE: Duration = Duration::from_secs(15);
 const INITIAL_COLLECTED: Duration = Duration::from_secs(20);
-const RECOLLECT_AFTER: Duration = Duration::from_secs(90);
-const MAX_RECOLLECTIONS: u32 = 5;
 const HAND_OVER_AFTER: Duration = Duration::from_hours(6);
+const X_DEMAND_POLLS: u32 = 2;
 pub const POSTER_TEXT_EXPR: &str = "週間|今週|来週|スケジュール|schedule|weekly";
 
 pub static POSTER_TEXT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!("(?i){POSTER_TEXT_EXPR}")).expect("poster text compiles"));
-
-pub enum PageEnd {
-    Completed,
-    MaxPages,
-    CursorLoop,
-    SourceError(Arc<SourceError>),
-}
-
-impl PageEnd {
-    pub(super) const fn result(&self) -> CollectionResult {
-        match self {
-            Self::Completed => CollectionResult::Completed,
-            Self::MaxPages => CollectionResult::MaxPages,
-            Self::CursorLoop => CollectionResult::CursorLoop,
-            Self::SourceError(_) => CollectionResult::SourceError,
-        }
-    }
-
-    pub(super) fn transient(&self) -> bool {
-        matches!(self, Self::SourceError(error) if error.transient())
-    }
-
-    fn into_error(self) -> Option<Arc<SourceError>> {
-        match self {
-            Self::Completed => None,
-            Self::MaxPages | Self::CursorLoop => {
-                Some(Arc::new(SourceError::Incomplete(self.result().into_str())))
-            }
-            Self::SourceError(error) => Some(error),
-        }
-    }
-}
 
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 pub type Members = watch::Receiver<Option<Arc<Roster>>>;
@@ -114,7 +76,6 @@ pub struct Shared {
     pub config: Config,
     pub store: Store,
     pub sources: Sources,
-    pub(crate) flights: timeline::Flights,
     pub models: Models,
     pub judge: Option<Judge>,
     pub members: Members,
@@ -221,7 +182,6 @@ impl Service {
                 config,
                 store,
                 sources,
-                flights: timeline::Flights::default(),
                 models,
                 judge,
                 members,
@@ -319,21 +279,16 @@ async fn collect_loop(
     shutdown: CancellationToken,
 ) {
     let mut wake = Instant::now() + INITIAL_COLLECT_WAIT;
-    let mut history = CandidateHistory::default();
     loop {
         tokio::select! {
             biased;
             () = shutdown.clone().cancelled_owned() => return,
-            request = tokio::time::timeout_at(wake, requests.recv()) => {
-                if request.is_ok() {
-                    history = CandidateHistory::default();
-                }
-            }
+            _ = tokio::time::timeout_at(wake, requests.recv()) => {}
         }
         let outcome = tokio::select! {
             biased;
             () = shutdown.clone().cancelled_owned() => return,
-            outcome = Box::pin(shared.collect(&mut history)) => outcome,
+            outcome = Box::pin(shared.collect()) => outcome,
         };
         report("collect", outcome);
         wake = Instant::now() + shared.config.poll_interval();
@@ -389,42 +344,14 @@ async fn collected_loop(shared: Arc<Shared>, shutdown: CancellationToken) {
     }
 }
 
-async fn next_round(ticker: &mut Interval, rounds: &mut u32, waiting: bool) -> TimelineTask {
-    tokio::select! {
-        biased;
-        _ = ticker.tick() => {
-            *rounds = 0;
-            TimelineTask::Changes
-        }
-        () = tokio::time::sleep(RECOLLECT_AFTER), if waiting && *rounds < MAX_RECOLLECTIONS => {
-            *rounds += 1;
-            TimelineTask::Recollect
-        }
-    }
-}
-
 async fn changes_loop(shared: Arc<Shared>, mut state: ChangesLoop, shutdown: CancellationToken) {
     let interval = shared.config.change_poll_interval();
     let Some(mut ticker) = start_ticker(shutdown.clone(), INITIAL_COLLECT_WAIT, interval).await
     else {
         return;
     };
-    let mut rounds = 0;
-    while let Some(task) = shutdown
-        .run_until_cancelled(next_round(
-            &mut ticker,
-            &mut rounds,
-            state.awaits_recollection(),
-        ))
-        .await
-    {
-        let detect = Box::pin(async {
-            if task == TimelineTask::Recollect {
-                shared.recollect_changes(&mut state).await
-            } else {
-                shared.detect_changes(&mut state).await
-            }
-        });
+    while shutdown.run_until_cancelled(ticker.tick()).await.is_some() {
+        let detect = Box::pin(shared.detect_changes(&mut state));
         let Some(outcome) = shutdown.run_until_cancelled(detect).await else {
             return;
         };
@@ -441,10 +368,11 @@ pub fn purge_cutoff(now: OffsetDateTime) -> time::Date {
 }
 
 impl Shared {
-    pub(super) async fn collect(&self, history: &mut CandidateHistory) -> Result<(), Failure> {
+    pub(super) async fn collect(&self) -> Result<(), Failure> {
         let now = self.now();
         let auto_review = self.judge.is_some();
-        let mut errors = history.collect(self, now, auto_review).await;
+        let mut errors = self.collect_candidates(now, auto_review).await;
+        errors.extend(self.want_x_timelines(now).await.err());
         let community: Vec<String> = self
             .config
             .targets
@@ -464,6 +392,25 @@ impl Shared {
         }
         errors.extend(self.expire_and_purge(now).await);
         Failure::join(errors).map_or(Ok(()), Err)
+    }
+
+    async fn want_x_timelines(&self, now: OffsetDateTime) -> Result<(), Failure> {
+        let accounts: Vec<String> = self
+            .config
+            .targets
+            .iter()
+            .filter(|target| !target.x_user_id.is_empty())
+            .map(|target| target.x_user_id.clone())
+            .collect();
+        if accounts.is_empty() {
+            return Ok(());
+        }
+        let until = now + self.config.poll_interval() * X_DEMAND_POLLS;
+        self.store
+            .want_x_timelines(&accounts, ago(now, LOOKBACK), until)
+            .await
+            .map(drop)
+            .map_err(|e| Failure::wrap("register X timeline demand", e))
     }
 
     async fn expire_and_purge(&self, now: OffsetDateTime) -> Vec<Failure> {
@@ -577,55 +524,4 @@ impl Shared {
         }
         Failure::join(errors).map_or(Ok(()), Err)
     }
-}
-
-fn take_page(
-    page: &StatusPage,
-    target: &Target,
-    cutoff: OffsetDateTime,
-    candidates: &mut Vec<Candidate>,
-) -> bool {
-    let mut own = false;
-    let mut recent = false;
-    for item in &page.results {
-        if item.author.id != target.x_user_id || item.reposted() {
-            continue;
-        }
-        own = true;
-        let posted_at = super::dates::unix(item.created_timestamp);
-        if posted_at >= cutoff {
-            recent = true;
-            if item.original()
-                && let Some(candidate) = candidate_from(item, target, posted_at)
-            {
-                candidates.push(candidate);
-            }
-        }
-    }
-    own && !recent
-}
-
-fn candidate_from(item: &Status, target: &Target, posted_at: OffsetDateTime) -> Option<Candidate> {
-    if !POSTER_TEXT.is_match(&item.text) {
-        return None;
-    }
-    let photo = item.first_photo()?;
-    if https_host(&photo).as_deref() != Some(IMAGE_HOST) {
-        tracing::warn!(
-            post_id = item.id,
-            image_url = photo,
-            "Schedule poster photo skipped: unexpected image URL"
-        );
-        return None;
-    }
-    let id = item.id.parse::<i64>().ok().filter(|id| *id > 0)?;
-    Some(Candidate {
-        id,
-        channel_id: target.channel_id.clone(),
-        x_user_id: target.x_user_id.clone(),
-        post_url: format!("https://x.com/i/status/{}", item.id),
-        image_url: photo,
-        text_excerpt: item.text.chars().take(EXCERPT_RUNES).collect(),
-        posted_at,
-    })
 }

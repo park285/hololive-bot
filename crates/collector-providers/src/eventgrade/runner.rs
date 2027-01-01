@@ -2,7 +2,7 @@ use std::fmt;
 use std::future::Future;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hololive_db::postgres::{self, Json, Pool, Querier, Row, Statement, ToSql};
+use hololive_db::postgres::{self, Json, Pool, Row, Statement, ToSql};
 use hololive_model::contracts::eventgrade::{
     BOARD_KIND_SCORE, CatalogObservation, CutoffObservation,
 };
@@ -17,12 +17,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::ClientError;
 use super::wire::{BorderQuery, BorderResponse, CatalogResponse, PROTOCOL_VERSION};
+use crate::pgquery::{query, query_one, query_opt};
 
 pub const COLLECTOR_ROLE: &str = "hololive_collector_c";
 const CYCLE: Duration = Duration::from_mins(1);
 const LEASE_TTL_MS: i32 = 60_000;
 const CUTOFFS_PER_CYCLE: i32 = 3;
-const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const REGIONS: [&str; 3] = ["jp", "us", "as"];
 
 const CLAIM_CATALOG: Statement = Statement::asset(include_str!("queries/claim_catalog.sql"));
@@ -398,35 +398,6 @@ fn now_millis() -> SystemTime {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     UNIX_EPOCH + Duration::from_millis(u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
-}
-
-async fn bounded(pool: &Pool) -> Result<postgres::Lease, postgres::Error> {
-    pool.acquire_until(std::time::Instant::now() + QUERY_TIMEOUT)
-        .await
-}
-
-async fn query_one(
-    pool: &Pool,
-    statement: &Statement,
-    params: &[&(dyn ToSql + Sync)],
-) -> Result<Row, postgres::Error> {
-    bounded(pool).await?.query_one(statement, params).await
-}
-
-async fn query_opt(
-    pool: &Pool,
-    statement: &Statement,
-    params: &[&(dyn ToSql + Sync)],
-) -> Result<Option<Row>, postgres::Error> {
-    bounded(pool).await?.query_opt(statement, params).await
-}
-
-async fn query(
-    pool: &Pool,
-    statement: &Statement,
-    params: &[&(dyn ToSql + Sync)],
-) -> Result<Vec<Row>, postgres::Error> {
-    bounded(pool).await?.query(statement, params).await
 }
 
 #[cfg(test)]

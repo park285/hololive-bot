@@ -165,17 +165,20 @@ impl Shared {
     fn stream_entries(
         &self,
         post: &Post,
-        videos: &[String],
-        streams: &HashMap<String, OfficialStream>,
+        streams: &[&OfficialStream],
         target: &Target,
         cast: &StreamCast<'_>,
+        until: OffsetDateTime,
     ) -> Vec<(String, String)> {
         let mut entries: Vec<(String, String)> = Vec::new();
-        for stream in videos.iter().filter_map(|id| streams.get(id)) {
+        for stream in streams {
             if stream.starts_at <= post.posted_at || !cast.joins(stream, &target.channel_id) {
                 continue;
             }
             for channel_id in self.stream_audience(stream, target, cast) {
+                if channel_id == target.channel_id && stream.starts_at >= until {
+                    continue;
+                }
                 let text = cast.stream_entry(stream, &channel_id);
                 add_entry(&mut entries, channel_id, text);
             }
@@ -205,7 +208,7 @@ impl Shared {
         schedule: &PublishedSchedule,
     ) -> Result<Vec<Post>, ChangeError> {
         let now = self.now();
-        let until = jst_midnight(add_days(schedule.week.end(), 1));
+        let until = week_until(schedule);
         let videos = self
             .store
             .official_guest_videos(now, until)
@@ -245,6 +248,7 @@ impl Shared {
     pub(super) async fn attach_streams(
         &self,
         target: &Target,
+        schedule: &PublishedSchedule,
         collected: &mut Collected,
     ) -> Result<HashMap<i64, Vec<GuestMention>>, ChangeError> {
         let mut mentions: HashMap<i64, Vec<GuestMention>> = HashMap::new();
@@ -261,17 +265,20 @@ impl Shared {
         } else {
             collected.author.as_str()
         };
+        let until = week_until(schedule);
         for post in &mut collected.posts {
-            let videos = collected
-                .videos
-                .get(&post.id)
-                .map_or(&[][..], Vec::as_slice);
-            for (channel_id, text) in self.stream_entries(post, videos, &streams, target, &cast) {
+            let videos = collected.videos.get(&post.id).into_iter().flatten();
+            let linked: Vec<_> = videos.filter_map(|id| streams.get(id)).collect();
+            for (channel_id, text) in self.stream_entries(post, &linked, target, &cast, until) {
                 route_entry(&mut mentions, post, channel_id, &text, target, author);
             }
         }
         Ok(mentions)
     }
+}
+
+fn week_until(schedule: &PublishedSchedule) -> OffsetDateTime {
+    jst_midnight(add_days(schedule.week.end(), 1))
 }
 
 fn official_post(stream: &OfficialStream, entry: &str, now: OffsetDateTime) -> Option<Post> {

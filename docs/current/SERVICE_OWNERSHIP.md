@@ -32,6 +32,7 @@ PostgreSQL은 여러 프로세스가 함께 쓰는 상태를 소유합니다. �
 | 알림 구독 | `alarms`, `alarm_room_display_names`, `alarm_upcoming_candidates` | worker |
 | 알림 발송 원장 | `alarm_dispatch_*` | worker. 운영자 재처리와 정산은 API, 격리 종결 기록은 승인된 `scripts/maintenance` SQL |
 | 이벤트 등급 | `event_grade_*` | 관측과 수집 임차는 collector c가 DB 함수로, 판정과 요청은 worker |
+| X 타임라인 | `x_timeline_*` | 게시물과 수집 상태는 collector가 DB 함수로, 수집 대상 등록은 API(일정 포스터) |
 | X Spaces | `x_space_session`, `x_space_starts` | 후보 저장은 API, 검증·승격과 시작 기록은 worker |
 | 일정 포스터 | `schedule_poster*` | API |
 | 수집 작업과 관측 발행 | `youtube_collection_job_leases`, `source_collection_checkpoints`, `source_observations`, `source_observation_payloads`, `source_observation_provenances` | collector. 보존 기한이 지난 관측 정리는 API |

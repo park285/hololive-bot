@@ -56,6 +56,7 @@ pub struct EnvLimits {
     pub max_target_roster_rows: usize,
     pub request_interval: Duration,
     pub event_grade_secret_file: String,
+    pub x_timeline_secret_file: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +71,7 @@ impl Config {
         validate_instance(&self.instance_id).context("validate instance ID")?;
         self.validate_event_grade()
             .context("validate event grade")?;
+        self.validate_x_timeline().context("validate X timeline")?;
         self.policy
             .validate()
             .context("validate worker profile policy")?;
@@ -94,6 +96,19 @@ impl Config {
         if !Path::new(secret).is_absolute() {
             return Err(Failure::new(
                 "COLLECTOR_EVENT_GRADE_SECRET_FILE must be an absolute path",
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_x_timeline(&self) -> Result<(), Failure> {
+        let secret = &self.limits.x_timeline_secret_file;
+        if secret.is_empty() {
+            return Ok(());
+        }
+        if !Path::new(secret).is_absolute() {
+            return Err(Failure::new(
+                "COLLECTOR_X_TIMELINE_SECRET_FILE must be an absolute path",
             ));
         }
         Ok(())
@@ -250,6 +265,7 @@ impl EnvLimits {
         let node = strict.string("YOUTUBEJS_NODE", "");
         let script = strict.string("YOUTUBEJS_SCRIPT", "");
         let secret = strict.string("COLLECTOR_EVENT_GRADE_SECRET_FILE", "");
+        let x_timeline = strict.string("COLLECTOR_X_TIMELINE_SECRET_FILE", "");
         strict
             .finish("load collector paths")
             .context("load collector config")?;
@@ -272,6 +288,7 @@ impl EnvLimits {
             max_target_roster_rows: count("COLLECTOR_MAX_TARGET_ROSTER_ROWS", 10_000)?,
             request_interval: seconds("COLLECTOR_REQUEST_INTERVAL_SECONDS", 1)?,
             event_grade_secret_file: secret.trim().to_owned(),
+            x_timeline_secret_file: x_timeline.trim().to_owned(),
         })
     }
 

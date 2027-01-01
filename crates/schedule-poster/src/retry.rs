@@ -23,13 +23,6 @@ pub const TRANSLATION: Policy = Policy {
     jitter: Duration::from_secs(2),
 };
 
-pub const X_TIMELINE: Policy = Policy {
-    max_attempts: 3,
-    base: Duration::from_millis(2500),
-    max: Duration::from_millis(6500),
-    jitter: Duration::from_millis(1500),
-};
-
 impl Policy {
     pub(super) fn delay(&self, attempt: u32) -> Duration {
         let mut delay = self.base;
