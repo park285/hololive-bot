@@ -61,6 +61,8 @@ bootstrap 실패 시 보호 요청을 보내지 않으며 구형 인증으로 �
 
 ## 개발 및 검증 (Development & Test)
 
+`iris-shared-llm` 0.1.0은 게시 전까지 `crates/iris-shared-llm`에 포함합니다. 별도의 `shared-rs` 체크아웃 없이 빌드할 수 있습니다. 사본은 직접 편집하지 않고 `shared-rs`의 `make llm-snapshot`으로 갱신합니다.
+
 ### 사전 요구 사양 (Prerequisites)
 
 * Rust 툴체인(`rust-toolchain.toml`이 고정, rustfmt·clippy 포함)

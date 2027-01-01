@@ -1,8 +1,8 @@
 use std::assert_matches;
 use std::time::Duration;
 
-use gemini::ApiError;
 use hololive_api_shared::scheduleposter::{Image, ImageType};
+use llm::gemini::ApiError;
 use tokio::time::Instant;
 
 use super::*;

@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use ::gemini::endpoint::API_KEY_HEADER;
+use llm::gemini::endpoint::API_KEY_HEADER;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde::de::DeserializeOwned;
 

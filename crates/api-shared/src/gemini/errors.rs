@@ -1,6 +1,6 @@
 use std::io;
 
-use ::gemini::decisions::BadRequest;
+use llm::gemini::decisions::BadRequest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("gemini request failed{}", cause.map_or_default(|kind| format!(": {kind}")))]

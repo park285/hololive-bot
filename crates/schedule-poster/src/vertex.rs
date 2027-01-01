@@ -2,8 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gemini::endpoint::vertex_base_url;
 use hololive_api_shared::gemini::adc::{AdcError, TokenSource};
+use llm::gemini::endpoint::vertex_base_url;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use tokio::time::Instant;
 
