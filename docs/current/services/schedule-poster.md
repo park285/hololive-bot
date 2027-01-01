@@ -320,7 +320,7 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
 | 수집 범위의 시작(`covered_from`)이 읽으려는 범위의 시작보다 늦음 | `x timeline window not covered` | 저장된 글을 그대로 씀 |
 | DB 조회 실패 또는 저장된 글의 형식 버전이 다름 | `load collected X timeline` 뒤의 원인 | 없음 |
 
-30분은 collector의 수집이 한 번 실패했을 때 다음 성공까지 보통 걸리는 시간의 상한(약 26분)에 여유를 더한 값입니다([요청 간격](collector.md#요청-간격)).
+30분은 collector의 수집이 한 번 실패했을 때 다음 성공까지 보통 걸리는 시간의 상한(약 14분)에 여유를 둔 값입니다([요청 간격](collector.md#요청-간격)).
 위 상태는 모두 불완전 수집입니다. 후보 수집은 읽은 글을 저장하고 오류로 보고하며, 변경 감지는 [수집](schedule-poster-changes.md#2-수집)의 불완전 수집 기준을 따릅니다.
 
 `hololive_schedule_poster_x_pages_total{channel_id,route,result}`는 대상 채널별로 타임라인을 읽은 횟수입니다. `route`는 읽은 목적이며 `media`는 후보 수집, `statuses`는 변경 감지입니다. `result`는 온전하게 읽었으면 `succeeded`, 위 표의 상태면 `failed`입니다.

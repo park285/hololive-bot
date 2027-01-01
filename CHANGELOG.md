@@ -6,6 +6,11 @@
 
 ## 미출시
 
+## r1.2.112 - 2027-01-01
+
+- 이번 배포는 X 타임라인을 읽는 수집기 c·a와 같은 슬롯의 PO 발급기만 1.2.100으로 교체합니다. 중앙 API와 알림 워커, b·d 슬롯, DB 스키마와 게시된 메시지 문구는 바뀌지 않습니다.
+- collector가 대상 X 계정을 다시 읽는 간격을 7~11분에서 3~5분으로 줄입니다. 대상 5개를 계정 하나로 읽을 때 평소 요청 수는 1시간에 약 30번에서 약 70번으로 늘며, 계정당 1시간 120번 상한은 그대로입니다. 기준은 [요청 간격](docs/current/services/collector.md#요청-간격)에 있습니다.
+
 ## r1.2.111 - 2027-01-01
 
 - 중앙 API만 1.2.99로 교체합니다. 알림 워커와 수집기, PO 발급기, DB 스키마와 게시된 메시지 문구는 바뀌지 않습니다.
@@ -24,13 +29,3 @@
 - 일정 포스터에서 FxTwitter 장애 대응 코드를 지웠습니다. 페이지 재조회, 계정 간 감속, 진행 중 조회 합류와 성공 페이지 재사용, 첫 페이지 비교, 변경 글의 `media` 보완과 90초 간격 재조회가 대상입니다. Fallback delta: 재시도 2개(페이지 재조회, 간격 재조회)와 대체 경로 1개(`media` 보완) 제거, 추가 없음.
 - `hololive_schedule_poster_x_attempts_total`과 `hololive_schedule_poster_x_events_total` 지표를 없앴습니다. `x_pages_total`과 `x_page_episodes_total`은 이름을 유지하되 저장된 타임라인을 읽은 횟수로 뜻이 바뀌고 `result="cancelled"` 값이 없어집니다. `x_scans_total`과 `collection_total`의 `result`는 `completed`와 `source_error`만 남고, `x_scans_total`의 `task`는 `collect`와 `changes`만 남습니다.
 - epoch-5 마이그레이션 004가 `x_timeline_targets`·`x_timeline_posts` 표와 collector slot 로그인 전용 함수 3개(`x_timeline_claim`·`x_timeline_publish`·`x_timeline_fail`)를 추가합니다.
-
-## r1.2.109 - 2026-12-31
-
-- 이번 배포는 중앙 API 1.2.97, 알림 워커 1.0.43, 수집기 a~d와 PO 발급기(1.2.97)를 교체하고 epoch-5 마이그레이션 003을 적용합니다. 게시된 메시지 문구는 바뀌지 않습니다.
-- collector c가 Event Grade 자료를 Node 보조 프로세스 없이 직접 받아 옵니다. 수집 주기, 발행 내용, 인증 파일 형식은 같고, collector 이미지에서 `/app/eventgrade`가 빠집니다.
-  - 시간 초과나 전송 오류가 난 연결은 다시 쓰지 않고 다음 호출에서 새로 연결합니다.
-- 쓰지 않는 표 8종과 `notification_template_row_version()` 함수를 epoch-5 마이그레이션 003으로 지웁니다. 목록은 [서비스 소유권](docs/current/SERVICE_OWNERSHIP.md)에 있습니다.
-- `hololive-api`와 `alarm-worker`는 모르는 인자를 받으면 사용법을 출력하고 종료 코드 2로 끝납니다. 전에는 인자를 무시하고 서비스를 시작했습니다.
-- kapu의 collector d와 PO 발급기 d도 시작 점검(`HealthStartupCmd`, `Notify=healthy`)을 써서, 준비 상태가 확인된 뒤에 시작을 마친 것으로 봅니다.
-- 제품 파일의 시험 전용 보조 함수·재수출을 시험 모듈로 옮기고, 쓰이지 않는 마이그레이션 시험 파일 1개를 지웠습니다. 동작은 같습니다.
