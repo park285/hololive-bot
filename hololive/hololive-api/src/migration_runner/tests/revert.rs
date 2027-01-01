@@ -8,6 +8,8 @@ const REVERT_COLLABS: &str =
     include_str!("../../../scripts/migrations/revert/002_epoch5_collab_decisions.sql");
 const REVERT_RETIRED: &str =
     include_str!("../../../scripts/migrations/revert/003_epoch5_drop_retired_tables.sql");
+const REVERT_X_TIMELINE: &str =
+    include_str!("../../../scripts/migrations/revert/004_epoch5_x_timeline.sql");
 const BASELINE_LEDGER: &str = "SELECT (SELECT array_agg(filename) FROM public.schema_migrations) = ARRAY['001_schema_epoch5_baseline.sql']
     AND (SELECT array_agg(filename) FROM public.schema_migration_checksums) = ARRAY['001_schema_epoch5_baseline.sql']";
 
@@ -24,6 +26,18 @@ async fn reverting_the_suffix_restores_the_baseline_and_replays_it() {
     let files = all_files();
     migrate(&db, &files, Mode::Migrate).await.expect("head");
     assert!(!table_exists(&db, "notification_templates").await);
+    assert!(table_exists(&db, "x_timeline_posts").await);
+
+    exec(&db, REVERT_X_TIMELINE).await;
+    assert_eq!(
+        migrate(&db, &files[..3], Mode::Check)
+            .await
+            .expect("003 contract")
+            .applied,
+        0
+    );
+    assert!(!table_exists(&db, "x_timeline_targets").await);
+    assert!(!table_exists(&db, "x_timeline_posts").await);
 
     exec(&db, REVERT_RETIRED).await;
     assert_eq!(
@@ -66,28 +80,31 @@ async fn revert_refuses_while_later_receipts_or_attendance_evidence_remain() {
         .await
         .expect("head");
 
-    let error = refused(&db, REVERT_COLLABS).await;
-    assert!(
-        error.contains("revert 003_epoch5_drop_retired_tables.sql first"),
-        "{error}"
-    );
+    for earlier in [REVERT_COLLABS, REVERT_RETIRED] {
+        let error = refused(&db, earlier).await;
+        assert!(
+            error.contains("revert 004_epoch5_x_timeline.sql first"),
+            "{error}"
+        );
+    }
 
     exec(
         &db,
-        "INSERT INTO public.schema_migrations (filename) VALUES ('004_epoch5_later.sql')",
+        "INSERT INTO public.schema_migrations (filename) VALUES ('005_epoch5_later.sql')",
     )
     .await;
-    let error = refused(&db, REVERT_RETIRED).await;
+    let error = refused(&db, REVERT_X_TIMELINE).await;
     assert!(
-        error.contains("revert 004_epoch5_later.sql first"),
+        error.contains("revert 005_epoch5_later.sql first"),
         "{error}"
     );
     exec(
         &db,
-        "DELETE FROM public.schema_migrations WHERE filename = '004_epoch5_later.sql'",
+        "DELETE FROM public.schema_migrations WHERE filename = '005_epoch5_later.sql'",
     )
     .await;
 
+    exec(&db, REVERT_X_TIMELINE).await;
     exec(&db, REVERT_RETIRED).await;
     exec(
         &db,

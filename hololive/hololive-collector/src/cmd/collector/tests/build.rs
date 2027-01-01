@@ -134,6 +134,21 @@ async fn wrong_grade_role_bounds_term_resistant_helper_cleanup() {
 }
 
 #[tokio::test]
+async fn x_timeline_without_its_claim_function_fails_the_build_and_cleans_up() {
+    let db = TestDatabase::blank().await;
+    let mut fixture = Fixture::new(&db, "ready");
+    fixture.config.collector.limits.x_timeline_secret_file =
+        "/run/hololive-bot/x-timeline/cookies.json".to_owned();
+    let error = fixture.build(BUDGET).await.err().expect("claim check");
+    let message = render(&error);
+    assert!(
+        message.contains("verify X timeline session: X timeline collection is unavailable"),
+        "{message}"
+    );
+    fixture.assert_clean();
+}
+
+#[tokio::test]
 async fn stalled_database_uses_the_build_deadline_without_starting_a_helper() {
     let db = TestDatabase::blank().await;
     let mut fixture = Fixture::new(&db, "ready");

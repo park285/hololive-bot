@@ -1,12 +1,14 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hololive_api_shared::gemini::{self, Endpoint};
+use hololive_api_shared::scheduleposter::xtimeline::{self, Author, Post, Quote};
 use hololive_api_shared::scheduleposter::{Candidate, Row, RowStatus, Store, Week};
 use hololive_db::postgres::{Querier, Statement};
 use hololive_dbtest::TestDatabase;
+use hololive_shared::rfc3339::Timestamp;
 use hololive_store::member::Roster;
+use serde_json::Value;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
@@ -16,7 +18,7 @@ use super::super::metrics::Metrics;
 use super::super::models::Models;
 use super::super::retry::Policy;
 use super::super::service::Shared;
-use super::super::source::{Route, Sources};
+use super::super::source::Sources;
 use super::fixture;
 use super::harness;
 use super::server::{Reply, Seen, Server, serve};
@@ -42,41 +44,44 @@ pub fn jpeg(name: &str) -> Vec<u8> {
     [b"\xff\xd8\xff\xe0".as_slice(), name.as_bytes()].concat()
 }
 
-pub async fn interrupted_timeline(
-    route: Route,
-    first: &serde_json::Value,
-    second: &serde_json::Value,
-) -> (Pipeline, Arc<AtomicBool>) {
-    let ready = Arc::new(AtomicBool::new(false));
-    let available = Arc::clone(&ready);
-    let (judged, list, separator) = match route {
-        Route::Statuses => (true, "statuses?with_replies=1", '&'),
-        Route::Media => (false, "media", '?'),
-    };
-    let start = format!("/api.fxtwitter.com/2/profile/id:{SOPHIA_USER}/{list}");
-    let next = format!("{start}{separator}cursor=next%2Bpage");
-    let first =
-        serde_json::json!({"results": [first], "cursor": {"bottom": "next+page"}}).to_string();
-    let second = serde_json::json!({"results": [second], "cursor": {"bottom": ""}}).to_string();
-    let serve = move |seen: &Seen| {
-        if seen.uri == start {
-            Reply::json(200, first.as_str())
-        } else if seen.uri == next {
-            if available.load(Ordering::Relaxed) {
-                Reply::json(200, second.as_str())
-            } else {
-                Reply::json(500, r#"{"code":500,"results":[]}"#)
-            }
-        } else if seen.path() == "/v1beta/decisions" {
-            Reply::json(
-                200,
-                r#"{"answers":{"schedule_info":{"noul":0.1},"kind":{"choice":"other"}}}"#,
-            )
-        } else {
-            Reply::json(404, "")
-        }
-    };
-    (Pipeline::new(judged, serve).await, ready)
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+fn author(value: &Value) -> Author {
+    Author {
+        id: text(&value["id"]),
+        name: text(&value["name"]),
+    }
+}
+
+fn at(unix: &Value) -> Option<Timestamp> {
+    let unix = unix.as_i64().filter(|unix| *unix > 0)?;
+    Timestamp::new(OffsetDateTime::from_unix_timestamp(unix).ok()?)
+}
+
+pub fn x_posts(user: &str, statuses: &Value) -> Vec<Post> {
+    statuses
+        .as_array()
+        .expect("status list")
+        .iter()
+        .filter(|status| status["author"]["id"] == user && status["reposted_by"].is_null())
+        .map(|status| Post {
+            id: text(&status["id"]),
+            author: author(&status["author"]),
+            posted_at: at(&status["created_timestamp"]).expect("posted"),
+            text: text(&status["text"]),
+            reply: !status["replying_to"].is_null(),
+            photos: status["media"]["photos"]
+                .as_array()
+                .map_or_default(|photos| photos.iter().map(|photo| text(&photo["url"])).collect()),
+            quote: at(&status["quote"]["created_timestamp"]).map(|posted_at| Quote {
+                author: author(&status["quote"]["author"]),
+                posted_at,
+                text: text(&status["quote"]["text"]),
+            }),
+        })
+        .collect()
 }
 
 pub struct Pipeline {
@@ -100,10 +105,28 @@ fn decisions(base_url: &str) -> gemini::Client {
 }
 
 impl Pipeline {
-    pub fn next_poll(&self) {
-        self.shared
-            .flights
-            .expire_idle_pages(Duration::from_mins(5));
+    pub async fn timeline(&self, statuses: &Value) {
+        self.timeline_at(SOPHIA_USER, self.shared.now(), statuses)
+            .await;
+    }
+
+    pub async fn stale_timeline(&self, user: &str, statuses: &Value) {
+        let collected_at = self.shared.now() - time::Duration::minutes(31);
+        self.timeline_at(user, collected_at, statuses).await;
+    }
+
+    pub async fn empty_timelines(&self) {
+        let empty = Value::Array(Vec::new());
+        for target in &self.shared.config.targets {
+            self.timeline_at(&target.x_user_id, self.shared.now(), &empty)
+                .await;
+        }
+    }
+
+    pub async fn timeline_at(&self, user: &str, collected_at: OffsetDateTime, statuses: &Value) {
+        let covered_from = collected_at - time::Duration::days(30);
+        let posts = x_posts(user, statuses);
+        xtimeline::fixture::collect(self.db.pool(), user, collected_at, covered_from, &posts).await;
     }
 
     pub async fn new(
@@ -122,7 +145,6 @@ impl Pipeline {
         let shared = Shared {
             store,
             sources: Sources::rewritten(&server.url),
-            flights: crate::service::timeline::Flights::default(),
             models,
             judge,
             members,

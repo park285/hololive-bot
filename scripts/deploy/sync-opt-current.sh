@@ -317,6 +317,7 @@ OPTIONAL_FEATURES=(
   "schedule-poster-review|HOLOLIVE_SCHEDULE_POSTER_REVIEW_ENABLED|42-schedule-poster-review.conf|hololive-api"
   "broadcast-type-decision|HOLOLIVE_BROADCAST_TYPE_DECISION_ENABLED|43-broadcast-type-decision.conf|hololive-api"
   "event-grade|HOLOLIVE_EVENT_GRADE_ENABLED|44-event-grade.conf|$central_collector"
+  "x-timeline|HOLOLIVE_X_TIMELINE_ENABLED|45-x-timeline.conf|$central_collector"
 )
 declare -A feature_enabled=()
 feature_summary=""

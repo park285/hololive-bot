@@ -1239,6 +1239,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "iris-shared-httputil",
+ "reqwest",
  "rustix",
  "rustls",
  "serde",

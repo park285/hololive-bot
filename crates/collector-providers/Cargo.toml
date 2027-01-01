@@ -20,12 +20,13 @@ http.workspace = true
 httputil.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "http2"] }
 hyper-util.workspace = true
+reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 rustls.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["macros", "parsing"] }
 tokio = { workspace = true, features = ["macros", "net"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true

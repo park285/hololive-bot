@@ -3,10 +3,9 @@ use std::time::Duration;
 use hololive_db::postgres::{Querier, Statement};
 
 use super::super::ChangesLoop;
-use crate::tests::pipeline::{Pipeline, model_reply};
+use crate::tests::pipeline::{Pipeline, SOPHIA_USER, model_reply};
 use crate::tests::server::{Reply, Seen};
 
-const EMPTY_PAGE: &str = r#"{"results":[],"cursor":{"bottom":""}}"#;
 const RELEVANT: &str = r#"{"answers":{"schedule_info":{"noul":0.9},"kind":{"choice":"announce"}},"usage":{"total_input_tokens":12}}"#;
 const ADDED: &str = r#"{"items":[{"row":null,"date":"2026-11-13","start":"21:00","tz":"JST","status":"planned","text":"らでんの部屋","evidence":"Title: らでんの部屋","new_detail":"らでんの部屋","replaces":""}]}"#;
 const TRANSLATED: &str = r#"{"rows":[{"index":1,"title_ko":"라덴의 방","with_ko":["라덴"],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#;
@@ -15,9 +14,7 @@ const ENTRY: &str = "Post by the hololive official schedule about a stream this 
 
 pub(super) fn routed(seen: &Seen) -> Reply {
     let path = seen.path();
-    if path.starts_with("/api.fxtwitter.com/") {
-        Reply::json(200, EMPTY_PAGE)
-    } else if path == "/v1beta/decisions" {
+    if path == "/v1beta/decisions" {
         Reply::json(200, RELEVANT)
     } else if path.contains(":streamGenerateContent") {
         model_reply(if seen.text().contains("Current schedule rows:") {
@@ -38,8 +35,14 @@ async fn run(fx: &Pipeline, sql: &'static str) {
         .expect("fixture statement");
 }
 
-async fn listed() -> Pipeline {
+async fn pipeline() -> Pipeline {
     let fx = Pipeline::new(true, routed).await;
+    fx.empty_timelines().await;
+    fx
+}
+
+async fn listed() -> Pipeline {
+    let fx = pipeline().await;
     install_sources(&fx).await;
     fx
 }
@@ -149,7 +152,7 @@ async fn a_new_detail_at_the_same_time_is_announced_once() {
 
 #[tokio::test]
 async fn a_collab_found_only_through_its_holodex_time_still_reaches_the_guest() {
-    let fx = Pipeline::new(true, routed).await;
+    let fx = pipeline().await;
     fx.publish_rows().await;
     run(
         &fx,
@@ -315,7 +318,7 @@ async fn a_moved_official_collab_arrives_as_a_new_post() {
 }
 
 async fn mentioned(rows: &'static str) -> Pipeline {
-    let fx = Pipeline::new(true, routed).await;
+    let fx = pipeline().await;
     fx.publish_rows().await;
     run(&fx, rows).await;
     hololive_dbtest::confirm_collabs(&fx.db).await;
@@ -364,4 +367,77 @@ async fn holodex_mentions_join_official_guests_once_and_by_member_name() {
         posts[0].ends_with("With: 儒烏風亭らでん, さくらみこ, 獅白ぼたん"),
         "{posts:?}"
     );
+}
+
+async fn announce(fx: &Pipeline, text: &str) {
+    fx.timeline(&serde_json::json!([{
+        "id": "301",
+        "text": text,
+        "created_timestamp": 1_794_279_600,
+        "author": {"id": SOPHIA_USER, "name": "Sophia"},
+    }]))
+    .await;
+}
+
+#[tokio::test]
+async fn an_announced_collab_follows_its_late_confirmation_and_its_new_start() {
+    const BODY: &str = "SELECT body FROM schedule_poster_posts WHERE post_id = 301";
+    let fx = listed().await;
+    run(
+        &fx,
+        "DELETE FROM youtube_collab_decisions WHERE video_id = 'vSophiaHost'",
+    )
+    .await;
+    let text = "コラボします https://youtu.be/vSophiaHost";
+    announce(&fx, text).await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(fx.texts(BODY).await, [text]);
+
+    hololive_dbtest::confirm_collabs(&fx.db).await;
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    let confirmed = fx.texts(BODY).await;
+    assert!(
+        confirmed[0].contains("Start: 2026-11-14 21:00 JST"),
+        "{confirmed:?}"
+    );
+
+    run(
+        &fx,
+        "UPDATE youtube_live_sessions SET scheduled_start_time = '2026-11-14T13:00:00Z' WHERE video_id = 'vSophiaHost'",
+    )
+    .await;
+    for _ in 0..2 {
+        fx.shared.detect_changes(&mut state).await.expect("moved");
+    }
+    let moved = fx.texts(BODY).await;
+    assert!(
+        moved[0].contains("Start: 2026-11-14 22:00 JST") && !moved[0].contains("21:00"),
+        "{moved:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_post_linking_a_collab_after_the_poster_week_is_judged_once() {
+    let fx = listed().await;
+    announce(
+        &fx,
+        "来週のコラボ https://www.youtube.com/watch?v=vNextWeek01",
+    )
+    .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    let judged = fx.server.requests("/v1beta/decisions").len();
+    let stored = fx.texts(POSTS).await;
+
+    for _ in 0..2 {
+        fx.shared.detect_changes(&mut state).await.expect("repeat");
+    }
+
+    assert!(
+        stored.iter().any(|post| post.contains("vNextWeek01")),
+        "{stored:?}"
+    );
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), judged);
+    assert_eq!(fx.texts(POSTS).await, stored);
 }

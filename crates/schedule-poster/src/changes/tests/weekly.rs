@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{
@@ -89,14 +88,17 @@ async fn record(fx: &Pipeline, id: i64, rows: &[Row]) {
 }
 
 async fn pair(source: &[Row], recipient: &[Row]) -> Pipeline {
-    setup(source, recipient, |seen| {
-        if seen.path().starts_with("/api.fxtwitter.com/") {
-            Reply::json(200, r#"{"results":[],"cursor":{"bottom":""}}"#)
-        } else {
-            Reply::json(404, "")
-        }
-    })
-    .await
+    collected(source, recipient, |_| Reply::json(404, "")).await
+}
+
+async fn collected(
+    source: &[Row],
+    recipient: &[Row],
+    handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+) -> Pipeline {
+    let fx = setup(source, recipient, handler).await;
+    fx.empty_timelines().await;
+    fx
 }
 
 async fn setup(
@@ -436,7 +438,7 @@ fn unjudged(id: i64, posted_at: OffsetDateTime, body: &str) -> Post {
 }
 
 async fn corrected_pair() -> (Pipeline, i64) {
-    let mut fx = setup(&[bunny()], &[talk()], correction).await;
+    let mut fx = collected(&[bunny()], &[talk()], correction).await;
     detect(&fx).await;
     fx.shared.clock = Arc::new(|| now() + time::Duration::minutes(5));
     let post = unjudged(
@@ -504,44 +506,6 @@ fn moved_talk(seen: &Seen) -> Reply {
     super::detect::routed(seen, (200, super::detect::RELEVANT))
 }
 
-#[tokio::test]
-async fn a_recollected_change_keeps_the_confirmed_collab() {
-    let calls = AtomicUsize::new(0);
-    let tomorrow = Row {
-        day: date("2026-12-15"),
-        ..talk()
-    };
-    let fx = setup(&[bunny()], &[tomorrow], move |seen| {
-        if seen.path().ends_with(&format!("id:{SOPHIA_USER}/statuses")) {
-            if calls.fetch_add(1, Ordering::Relaxed) < 3 {
-                return Reply::json(500, "");
-            }
-            let post = serde_json::json!({
-                "id": "500", "text": "明日の科学トークは20時からに変更します",
-                "created_timestamp": (now() - time::Duration::minutes(30)).unix_timestamp(),
-                "author": {"id": SOPHIA_USER}
-            });
-            return Reply::json(200, serde_json::json!({"results": [post]}).to_string());
-        }
-        if seen.path().starts_with("/api.fxtwitter.com/") {
-            return Reply::json(200, r#"{"results":[]}"#);
-        }
-        moved_talk(seen)
-    })
-    .await;
-    let mut state = ChangesLoop::default();
-    fx.shared.detect_changes(&mut state).await.expect("cycle");
-    assert_eq!(recipient_slots(&fx).await.len(), 2);
-    assert!(state.awaits_recollection());
-    fx.shared
-        .recollect_changes(&mut state)
-        .await
-        .expect("recollect");
-    let slots = recipient_slots(&fx).await;
-    assert_eq!(slots[0].row.start, "20:00");
-    assert_eq!(slots.len(), 2, "{slots:?}");
-}
-
 fn text_post(id: &str, author: &str, minutes: i64, text: &str) -> serde_json::Value {
     serde_json::json!({
         "id": id, "text": text, "author": {"id": author},
@@ -549,49 +513,57 @@ fn text_post(id: &str, author: &str, minutes: i64, text: &str) -> serde_json::Va
     })
 }
 
-async fn collab_beside_a_held_post(cut_off: &'static str) {
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let phase = Arc::clone(&interrupted);
-    let tomorrow = Row {
+fn moved(id: &str) -> serde_json::Value {
+    text_post(
+        id,
+        SOPHIA_USER,
+        30,
+        "明日の科学トークは20時からに変更します",
+    )
+}
+
+fn tomorrow() -> Row {
+    Row {
         day: date("2026-12-15"),
         ..talk()
-    };
-    let fx = setup(&[bunny()], &[tomorrow], move |seen| {
-        if !seen.path().starts_with("/api.fxtwitter.com/") {
-            return moved_talk(seen);
-        }
-        let mut change = text_post(
-            "500",
-            SOPHIA_USER,
-            30,
-            "明日の科学トークは20時からに変更します",
-        );
-        change["media"] = serde_json::json!({
-            "photos": [{"type": "photo", "url": "https://pbs.twimg.com/media/a.jpg"}]
-        });
-        let sophia = seen.path().contains(&format!("id:{SOPHIA_USER}/"));
-        let page = if !phase.load(Ordering::Relaxed) {
-            serde_json::json!({"results": []})
-        } else if seen.uri.ends_with("cursor=older") {
-            return Reply::json(503, "");
-        } else if seen.path().ends_with("/statuses")
-            && seen.path().contains(&format!("id:{cut_off}/"))
-        {
-            let held = text_post("501", cut_off, 10, "雑談");
-            serde_json::json!({"results": [held], "cursor": {"bottom": "older"}})
-        } else if sophia {
-            serde_json::json!({"results": [change]})
-        } else {
-            serde_json::json!({"results": []})
-        };
-        Reply::json(200, page.to_string())
-    })
-    .await;
+    }
+}
+
+#[tokio::test]
+async fn a_change_collected_after_a_missing_timeline_keeps_the_confirmed_collab() {
+    let fx = setup(&[bunny()], &[tomorrow()], moved_talk).await;
+    fx.timeline_at("123456789", now(), &serde_json::json!([]))
+        .await;
+    let mut state = ChangesLoop::default();
+    fx.shared.detect_changes(&mut state).await.expect("cycle");
+    assert_eq!(recipient_slots(&fx).await.len(), 2);
+    assert!(!state.incomplete.is_empty());
+    fx.timeline(&serde_json::json!([moved("500")])).await;
+    fx.shared
+        .detect_changes(&mut state)
+        .await
+        .expect("collected");
+    assert!(state.incomplete.is_empty());
+    let slots = recipient_slots(&fx).await;
+    assert_eq!(slots[0].row.start, "20:00");
+    assert_eq!(slots.len(), 2, "{slots:?}");
+}
+
+async fn collab_beside_a_held_post(cut_off: &'static str) {
+    let fx = collected(&[bunny()], &[tomorrow()], moved_talk).await;
     let mut state = ChangesLoop::default();
     fx.shared.detect_changes(&mut state).await.expect("linked");
-    interrupted.store(true, Ordering::Relaxed);
-    fx.next_poll();
+    let held = text_post("501", cut_off, 10, "雑談");
+    fx.timeline(&serde_json::json!([moved("500")])).await;
+    if cut_off == SOPHIA_USER {
+        fx.shared.detect_changes(&mut state).await.expect("moved");
+        fx.stale_timeline(cut_off, &serde_json::json!([held, moved("500")]))
+            .await;
+    } else {
+        fx.stale_timeline(cut_off, &serde_json::json!([held])).await;
+    }
     fx.shared.detect_changes(&mut state).await.expect("cut off");
+    assert!(!state.incomplete.is_empty());
     assert_eq!(
         fx.texts("SELECT status FROM schedule_poster_posts WHERE post_id = 501")
             .await,
@@ -868,7 +840,7 @@ async fn cancel_bunny(fx: &Pipeline) {
 #[tokio::test]
 async fn a_same_cycle_cancellation_prevents_a_link_in_either_target_order() {
     for reverse in [false, true] {
-        let mut fx = setup(&[bunny()], &[talk()], cancel_on_source).await;
+        let mut fx = collected(&[bunny()], &[talk()], cancel_on_source).await;
         if reverse {
             fx.shared.config.targets.reverse();
         }
@@ -951,6 +923,7 @@ async fn late_arriving_link_is_still_required_to_be_in_the_future() {
         .await
         .expect("stage");
     fx.shared.clock = Arc::new(move || start + time::Duration::minutes(30));
+    fx.empty_timelines().await;
     detect(&fx).await;
     let rows = recipient_slots(&fx).await;
     assert_eq!(rows.len(), 1);
@@ -990,6 +963,7 @@ async fn an_earlier_end_of_the_source_week_preserves_a_past_broadcast() {
     detect(&fx).await;
     assert_eq!(recipient_slots(&fx).await.len(), 2);
     fx.shared.clock = Arc::new(|| now() + time::Duration::days(2));
+    fx.empty_timelines().await;
     detect(&fx).await;
     let after = recipient_slots(&fx).await;
     assert_eq!(after.len(), 2);
@@ -1064,7 +1038,7 @@ async fn regular_posts_and_weekly_links_share_one_budget_per_recipient() {
         day: date("2026-12-18"),
         ..bunny()
     };
-    let fx = setup(&[earlier, bunny()], &[talk()], background_posts).await;
+    let fx = collected(&[earlier, bunny()], &[talk()], background_posts).await;
     queue_background_posts(&fx, RECIPIENT, 19).await;
     detect(&fx).await;
     assert_eq!(fx.server.requests("/v1beta/decisions").len(), 19);
@@ -1078,7 +1052,7 @@ async fn regular_posts_and_weekly_links_share_one_budget_per_recipient() {
 
 #[tokio::test]
 async fn a_full_batch_with_no_more_posts_can_supply_a_link_to_another_recipient() {
-    let fx = setup(&[bunny()], &[talk()], background_posts).await;
+    let fx = collected(&[bunny()], &[talk()], background_posts).await;
     queue_background_posts(&fx, SOURCE, 20).await;
     detect(&fx).await;
     assert_eq!(fx.server.requests("/v1beta/decisions").len(), 20);
@@ -1088,7 +1062,7 @@ async fn a_full_batch_with_no_more_posts_can_supply_a_link_to_another_recipient(
 
 #[tokio::test]
 async fn a_cancellation_behind_a_full_batch_is_resolved_before_cross_posting() {
-    let fx = setup(&[bunny()], &[talk()], background_posts).await;
+    let fx = collected(&[bunny()], &[talk()], background_posts).await;
     queue_background_posts(&fx, SOURCE, 20).await;
     cancel_bunny(&fx).await;
     detect(&fx).await;

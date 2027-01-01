@@ -21,6 +21,7 @@ type RuntimeMutation = fn(&mut RuntimeConfig);
 
 const INSTANCE_C: &str = "collector-c";
 const SECRET: &str = "/run/hololive-bot/event-grade/secret.json";
+const X_COOKIES: &str = "/run/hololive-bot/x-timeline/cookies.json";
 
 fn base_vars() -> Vec<(String, String)> {
     [
@@ -400,6 +401,24 @@ fn event_grade_collection_is_reserved_for_collector_c() {
             ok,
             "{instance} {enabled} {secret:?}"
         );
+    }
+}
+
+#[test]
+fn any_collector_may_collect_x_timelines_from_an_absolute_secret_path() {
+    let cases = [
+        (INSTANCE_C, X_COOKIES, true),
+        (INSTANCE_C, "", true),
+        ("collector-a", X_COOKIES, true),
+        ("collector-d", X_COOKIES, true),
+        ("collector-a", "cookies.json", false),
+        (INSTANCE_C, "cookies.json", false),
+    ];
+    for (instance, secret, ok) in cases {
+        let mut config = fixture_config();
+        config.instance_id = instance.to_owned();
+        config.limits.x_timeline_secret_file = secret.to_owned();
+        assert_eq!(config.validate().is_ok(), ok, "{instance} {secret:?}");
     }
 }
 

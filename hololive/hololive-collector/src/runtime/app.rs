@@ -9,6 +9,7 @@ use hololive_collector_lease::publish::{Publisher, PublisherConfig};
 use hololive_collector_providers::eventgrade;
 use hololive_collector_providers::holodexcollector::HolodexRunner;
 use hololive_collector_providers::officialcollector::OfficialRunner;
+use hololive_collector_providers::xtimeline;
 use hololive_collector_youtubejs::youtubejscollector::{
     ChannelLiveCheckRunner, ChannelLiveRunner, ChannelMetadataRunner, CommunityRunner,
     ContentRunner, VideoLiveCheckRunner,
@@ -408,6 +409,7 @@ impl Started {
                 .report(Failure::wrap("start lease scheduler", error)),
         }
         self.event_grade(collection);
+        self.x_timeline(collection);
         self.watch_fatal(collection);
     }
 
@@ -449,6 +451,16 @@ impl Started {
             if let Err(error) = runner.run(&token).await {
                 reporter.report(Failure::wrap("event grade runner", error));
             }
+        });
+    }
+
+    fn x_timeline(&self, collection: &Arc<Collection>) {
+        let Some(account) = collection.infra.x_timeline.clone() else {
+            return;
+        };
+        let (pool, token) = (collection.infra.pool.clone(), self.token.clone());
+        self.tasks.spawn(async move {
+            xtimeline::Runner::new(pool, account).run(&token).await;
         });
     }
 

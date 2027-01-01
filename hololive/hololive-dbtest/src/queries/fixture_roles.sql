@@ -3,7 +3,7 @@
 		BEGIN
 			PERFORM pg_advisory_xact_lock(hashtext('hololive-dbtest:fixture-roles'));
 			FOREACH name IN ARRAY ARRAY['hololive_runtime', 'hololive_alarm_worker', 'hololive_scraper',
-				'hololive_collector_c', 'hololive_collector_d', 'hololive_collector_unbound'] LOOP
+				'hololive_collector_a', 'hololive_collector_b', 'hololive_collector_c', 'hololive_collector_d', 'hololive_collector_unbound'] LOOP
 				IF to_regrole(name) IS NULL THEN
 					EXECUTE format('CREATE ROLE %I NOLOGIN', name);
 				END IF;

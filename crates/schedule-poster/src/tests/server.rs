@@ -59,7 +59,6 @@ impl Reply {
 
 #[derive(Clone, Debug)]
 pub struct Seen {
-    pub method: String,
     pub uri: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -104,7 +103,6 @@ impl Server {
 }
 
 async fn record(request: Request<Incoming>) -> Seen {
-    let method = request.method().to_string();
     let uri = request.uri().to_string();
     let headers = request
         .headers()
@@ -121,12 +119,7 @@ async fn record(request: Request<Incoming>) -> Seen {
         .collect()
         .await
         .map_or_else(|_| Vec::new(), |body| body.to_bytes().to_vec());
-    Seen {
-        method,
-        uri,
-        headers,
-        body,
-    }
+    Seen { uri, headers, body }
 }
 
 async fn handle(

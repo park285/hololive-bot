@@ -293,26 +293,20 @@ async fn official_and_judged_posts_remain_selectable_behind_held_unjudged_x_post
         .await
         .expect("regular batch");
     assert!(!regular.iter().any(|post| post.id == 999));
-    let selected = async |listed: &[i64]| {
-        let sources = PostSources {
-            x: XPosts::JudgedOr(listed),
-            include_weekly: false,
-        };
-        let posts = fx
-            .store
-            .pending_posts_filtered(&schedule, 20, sources)
-            .await
-            .expect("held batch");
-        posts
-            .iter()
-            .map(|post| (post.id, post.status))
-            .collect::<Vec<_>>()
+    let sources = PostSources {
+        x: XPosts::Judged,
+        include_weekly: false,
     };
-    let judged = (201, PostStatus::Relevant);
-    let official = (999, PostStatus::Unjudged);
-    assert_eq!(selected(&[]).await, [judged, official]);
+    let held: Vec<_> = fx
+        .store
+        .pending_posts_filtered(&schedule, 20, sources)
+        .await
+        .expect("held batch")
+        .iter()
+        .map(|post| (post.id, post.status))
+        .collect();
     assert_eq!(
-        selected(&[305]).await,
-        [judged, (305, PostStatus::Unjudged), official]
+        held,
+        [(201, PostStatus::Relevant), (999, PostStatus::Unjudged)]
     );
 }

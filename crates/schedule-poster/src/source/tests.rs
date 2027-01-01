@@ -2,10 +2,10 @@ use hololive_api_shared::scheduleposter::ImageType;
 use std::assert_matches;
 
 use super::{
-    Client, DIAL_TIMEOUT, MAX_REDIRECTS, Options, Policy, REQUEST_TIMEOUT, Redirects, Route,
-    SourceError, Sources, decode_status_page, https_host, path_escape, query_escape,
+    Client, DIAL_TIMEOUT, MAX_REDIRECTS, Options, Policy, REQUEST_TIMEOUT, Redirects, SourceError,
+    Sources, https_host, quoted,
 };
-use crate::tests::harness::go_testdata;
+use crate::tests::pipeline::x_posts;
 use crate::tests::server::{Reply, serve};
 
 type HostCase = (&'static str, Option<&'static str>);
@@ -36,36 +36,12 @@ fn https_host_extracts_authority_without_userinfo() {
     }
 }
 
-type EscapeCase = (&'static str, &'static str, &'static str);
-
-const ESCAPES: [EscapeCase; 6] = [
-    (
-        "2054825907916054528",
-        "2054825907916054528",
-        "2054825907916054528",
-    ),
-    ("a,b;c/d?e", "a%2Cb%3Bc%2Fd%3Fe", "a%2Cb%3Bc%2Fd%3Fe"),
-    ("$&+:=@-_.~", "$&+:=@-_.~", "%24%26%2B%3A%3D%40-_.~"),
-    ("sp ace", "sp%20ace", "sp+ace"),
-    ("한글", "%ED%95%9C%EA%B8%80", "%ED%95%9C%EA%B8%80"),
-    ("%x", "%25x", "%25x"),
-];
-
-#[test]
-fn escapes_encode_url_path_and_query_components() {
-    let cases = ESCAPES;
-    for (raw, path, query) in cases {
-        assert_eq!(path_escape(raw), path, "{raw}");
-        assert_eq!(query_escape(raw), query, "{raw}");
-    }
-}
-
 #[test]
 fn requests_and_redirects_stay_on_the_allowed_https_hosts() {
     let sources = Sources::new().expect("sources");
     for (raw, want) in [
         ("https://pbs.twimg.com/media/a.jpg", true),
-        ("https://api.fxtwitter.com/2/profile", true),
+        ("https://api.fxtwitter.com/2/profile", false),
         ("https://yt3.ggpht.com/a", true),
         ("https://i.ytimg.com/vi/a/maxresdefault.jpg", true),
         ("https://pbs.twimg.com:8443/a", false),
@@ -78,93 +54,23 @@ fn requests_and_redirects_stay_on_the_allowed_https_hosts() {
 }
 
 #[test]
-fn status_pages_decode_fixtures() {
-    let page =
-        decode_status_page(&std::fs::read(go_testdata("statuses_page1.json")).expect("page"))
-            .expect("decode");
-    assert!(!page.results.is_empty());
-    assert_eq!(page.cursor.bottom, "page2");
-    assert!(
-        decode_status_page(b"null")
-            .expect("null page")
-            .results
-            .is_empty()
-    );
-    assert_matches!(decode_status_page(b"{"), Err(SourceError::Decode(_)));
-}
-
-#[tokio::test]
-async fn statuses_go_through_the_escaped_endpoint() {
-    let server = serve(|seen| {
-        if seen.path().starts_with("/api.fxtwitter.com/") {
-            Reply::json(200, r#"{"results":[],"cursor":{"bottom":""}}"#)
-        } else {
-            Reply::json(404, "")
-        }
-    })
-    .await;
-    let sources = Sources::rewritten(&server.url);
-    sources
-        .timeline(Route::Statuses, "2054825907916054528", "a b,c")
-        .await
-        .expect("statuses");
-    let seen = server.seen();
-    assert_eq!(seen[0].method, "GET");
+fn a_quote_counts_only_with_text_from_another_account() {
+    let author = serde_json::json!({"id": "1001", "name": "Member"});
+    let quoting = |quote: serde_json::Value| {
+        let status = serde_json::json!([{
+            "id": "9", "text": "look", "created_timestamp": 1_794_366_000, "author": author, "quote": quote,
+        }]);
+        x_posts("1001", &status).remove(0)
+    };
+    let quote = |author_id: &str, text: &str| serde_json::json!({"text": text, "created_timestamp": 1_794_360_000, "author": {"id": author_id, "name": "Guest"}});
+    let other = quoting(quote("2002", "tomorrow at 20:00"));
     assert_eq!(
-        seen[0].uri,
-        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1&cursor=a+b%2Cc"
+        quoted(&other).map(|quote| quote.text.as_str()),
+        Some("tomorrow at 20:00")
     );
-    assert_eq!(
-        seen[0].header("user-agent"),
-        Some(hololive_shared::useragent::KAKAOTALK_ANDROID)
-    );
-    sources
-        .timeline(Route::Statuses, "2054825907916054528", "")
-        .await
-        .expect("first page");
-    assert_eq!(
-        server.seen()[1].uri,
-        "/api.fxtwitter.com/2/profile/id:2054825907916054528/statuses?with_replies=1"
-    );
-    for cursor in ["a b,c", ""] {
-        sources
-            .timeline(Route::Media, "2054825907916054528", cursor)
-            .await
-            .expect("media");
-    }
-    let seen = server.seen();
-    let media: Vec<_> = seen[2..].iter().map(|seen| seen.uri.as_str()).collect();
-    assert_eq!(
-        media,
-        [
-            "/api.fxtwitter.com/2/profile/id:2054825907916054528/media?cursor=a+b%2Cc",
-            "/api.fxtwitter.com/2/profile/id:2054825907916054528/media",
-        ]
-    );
-}
-
-#[test]
-fn only_a_500_without_retry_after_allows_another_timeline_request() {
-    for (status, retry_after, retryable) in [
-        (500, None, true),
-        (500, Some("90"), false),
-        (500, Some("invalid"), false),
-        (404, None, false),
-        (429, None, false),
-        (503, None, false),
-    ] {
-        let mut builder = http::Response::builder().status(status);
-        if let Some(delay) = retry_after {
-            builder = builder.header("Retry-After", delay);
-        }
-        let response = builder.body("").expect("test response").into();
-        let error = SourceError::status(&response);
-        assert_eq!(error.transient(), retryable, "{status}, {retry_after:?}");
-        std::assert_matches!(
-            error,
-            SourceError::Status(code) | SourceError::RetryAfter(code) if code == status
-        );
-    }
+    assert_eq!(quoted(&quoting(quote("1001", "my earlier post"))), None);
+    assert_eq!(quoted(&quoting(quote("2002", " \n"))), None);
+    assert_eq!(quoted(&quoting(serde_json::Value::Null)), None);
 }
 
 #[tokio::test]

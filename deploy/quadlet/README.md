@@ -14,6 +14,7 @@ Quadlet으로 운영합니다. iris-seoul collector b는 같은 방식의 별도
 | `optional/schedule-poster-review/` | `HOLOLIVE_SCHEDULE_POSTER_REVIEW_ENABLED=1`일 때만 설치하는 hololive-api drop-in(`42-schedule-poster-review.conf`, 후보 자동 검토용 Gemini API 키) |
 | `optional/broadcast-type-decision/` | `HOLOLIVE_BROADCAST_TYPE_DECISION_ENABLED=1`일 때만 설치하는 hololive-api drop-in(`43-broadcast-type-decision.conf`, 미분류 방송 유형 판정용 Gemini API 키) |
 | `optional/event-grade/` | `HOLOLIVE_EVENT_GRADE_ENABLED=1`일 때만 설치하는 collector c drop-in(`44-event-grade.conf`, 이벤트 등급 수집용 게임 인증 파일) |
+| `optional/x-timeline/` | `HOLOLIVE_X_TIMELINE_ENABLED=1`일 때만 설치하는 collector c drop-in(`45-x-timeline.conf`, X 타임라인 수집용 쿠키 파일) |
 
 `optional/`은 설치 트리 밖에 둡니다. Quadlet은 같은 검색 루트 아래 형제 디렉터리의
 `<unit>.container.d/` drop-in도 적용하므로, 선택 drop-in을 `hololive-bot/` 옆에 두면 항상 적용됩니다.
@@ -56,7 +57,7 @@ sudo ./scripts/deploy/sync-opt-current.sh
   다른 drop-in이 있으면 교체하지 않습니다.
   서비스의 재기동·단계 승인은 수행하지 않고, 앱·DB·기존 데이터·실행 트리·백업을 변경하지 않습니다.
   현재 단계와 `/data` 영속 방식은 [중앙 Valkey](../compose/README.md#중앙-valkey)를 확인하십시오.
-- `HOLOLIVE_X_SPACES_ENABLED`·`HOLOLIVE_SCHEDULE_POSTER_ENABLED`·`HOLOLIVE_SCHEDULE_POSTER_REVIEW_ENABLED`·`HOLOLIVE_BROADCAST_TYPE_DECISION_ENABLED`·`HOLOLIVE_EVENT_GRADE_ENABLED`는 `0` 또는 `1`이며, 그 값에 따라 각 선택 기능 drop-in을 설치하거나 지웁니다.
+- `HOLOLIVE_X_SPACES_ENABLED`·`HOLOLIVE_SCHEDULE_POSTER_ENABLED`·`HOLOLIVE_SCHEDULE_POSTER_REVIEW_ENABLED`·`HOLOLIVE_BROADCAST_TYPE_DECISION_ENABLED`·`HOLOLIVE_EVENT_GRADE_ENABLED`·`HOLOLIVE_X_TIMELINE_ENABLED`는 `0` 또는 `1`이며, 그 값에 따라 각 선택 기능 drop-in을 설치하거나 지웁니다.
 - `compose.env`의 PostgreSQL pool 값이 연결 예산(`scripts/deploy/lib/postgres-capacity.sh`)을 넘으면 거부합니다.
 - 설치 전에 설치 뒤와 같은 구성(staged unit, 켜진 선택 기능 drop-in, 설치 도구가 건드리지 않는 기존 drop-in)이
   `quadlet -dryrun`을 통과해야 합니다. 실패하면 `/opt`·prestart·unit을 바꾸지 않습니다.
