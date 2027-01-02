@@ -32,8 +32,8 @@ Kakao/Iris 봇 ingress, 알람 처리, collector AP fleet, 관리자 API, 공유
 └── deploy/compose/                 # shared runtime contracts (README only)
 ```
 
-루트 [`Cargo.toml`](../../Cargo.toml)은 Rust 크레이트 36개를 한 작업공간으로 묶습니다.
-`hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 27개를 둡니다.
+루트 [`Cargo.toml`](../../Cargo.toml)은 Rust 크레이트 35개를 한 작업공간으로 묶습니다.
+`hololive/`에는 실행 파일과 공통 기반, 테스트 도구를 포함한 9개 패키지를 두고 `crates/`에는 수집·알림·렌더링 등 기능별 라이브러리 26개를 둡니다.
 디렉터리 이름에서 `hololive-`를 생략해도 Cargo 명령에서는 기존 패키지 이름을 씁니다.
 `collector`는 Rust 바이너리이며, `hololive-api`는 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있고, `alarm-worker`도 Rust 바이너리·빌드 스크립트·Dockerfile 전환이 브랜치에 준비되어 있습니다.
 웹 구현·자격 증명·SSR·네이티브 배포는 `../iris-console`이 소유합니다.

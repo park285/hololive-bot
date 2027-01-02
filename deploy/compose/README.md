@@ -161,7 +161,7 @@ unit의 `ExecStartPre`가 `/opt/iris-stack/valkey-ha/stage.py check hololive`로
 
 - **기존 호스트의 단계 전환:** `stage.py`는 기록이 있으면 선택을 거부합니다.
   `valkey-cache`를 멈추고 `/var/lib/iris-valkey-standalone/hololive.env`를 같은 디렉터리의 다른 이름으로 옮긴 뒤 새 단계를 선택하고 시작합니다.
-  그룹마다 허용 단계는 `stage.py`의 `STAGES` 하나이므로, `ephemeral`로 되돌리려면 그 값과 경보 규칙(`ValkeyUnexpectedAOFEnabled`·`ValkeyAOFDisabled`)을 먼저 함께 바꿉니다.
+  그룹마다 허용 단계는 `stage.py`의 `STAGES` 하나이므로, `ephemeral`로 되돌리려면 그 값과 경보 규칙 `ValkeyAOFDisabled`를 먼저 함께 바꿉니다.
 - **AOF를 읽지 못해 기동하지 못할 때:** 끝이 잘린 AOF는 `aof-load-truncated yes`로 버리고 기동하지만, 중간 손상·manifest 손상·더 새 Valkey가 쓴 AOF는 기동을 거부하고 unit이 5초마다 재시작합니다.
   이 동안 alarm 중복 방지 claim이 실패해 알림이 멈춥니다.
   수집 주기 5분과 15분 지속 조건 때문에 `ValkeyNodeObservationIncomplete`는 약 15~20분 뒤에 알리므로, 그 전에 의심되면 `journalctl -u valkey-cache`에서 `Bad file format reading the append only file`를 찾습니다.
