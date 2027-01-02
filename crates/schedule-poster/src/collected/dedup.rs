@@ -18,7 +18,8 @@ use super::title::{
     normalize_spaces, truncate_chars,
 };
 
-use super::guests::{MAX_GUEST_CAST, MAX_WITH_ITEMS, SAME_SLOT_WINDOW, push_unique_with_ko};
+use super::guests::{MAX_GUEST_CAST, MAX_WITH_ITEMS, push_unique_with_ko};
+use crate::collab::{SAME_SLOT_WINDOW, shares_other_member, topics_differ};
 const MATCH_WINDOW: Duration = Duration::minutes(30);
 const SAME_SLOT_TIER: u8 = 3;
 const MAX_TAG_ITEMS: usize = 3;
@@ -492,7 +493,10 @@ fn is_same_collab_pov(
     target_channel: &str,
 ) -> bool {
     let delta = (primary.starts_at - other.starts_at).abs();
-    if delta > MATCH_WINDOW || is_disjoint_run(primary, other) || topics_differ(primary, other) {
+    if delta > MATCH_WINDOW
+        || is_disjoint_run(primary, other)
+        || topics_differ(&primary.topic_id, &other.topic_id)
+    {
         return false;
     }
     delta <= SAME_SLOT_WINDOW
@@ -501,12 +505,6 @@ fn is_same_collab_pov(
             &other.participant_channels,
             target_channel,
         )
-}
-
-fn topics_differ(left: &PreparedEntry, right: &PreparedEntry) -> bool {
-    !left.topic_id.is_empty()
-        && !right.topic_id.is_empty()
-        && !left.topic_id.eq_ignore_ascii_case(&right.topic_id)
 }
 
 fn find_matching_pov(
@@ -689,16 +687,6 @@ fn push_guest_name<'a>(
             seen.external_names.push(normalized);
         }
     }
-}
-
-fn shares_other_member(
-    entry_channels: &[String],
-    rev_channels: &[String],
-    target_channel: &str,
-) -> bool {
-    entry_channels
-        .iter()
-        .any(|ch| ch != target_channel && rev_channels.contains(ch))
 }
 
 fn reverse_match_tier(

@@ -59,7 +59,18 @@ fn reply(seen: &Seen) -> Reply {
         request["questions"].as_object().expect("questions").len(),
         4
     );
-    assert_eq!(input["candidates"][2]["id"], KANADE);
+    let candidates = input["candidates"].as_array().expect("candidates");
+    let ids: Vec<&str> = candidates
+        .iter()
+        .map(|c| c["id"].as_str().expect("id"))
+        .collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted);
+    let kanade_index = ids
+        .iter()
+        .position(|&id| id == KANADE)
+        .expect("kanade candidate");
     let kanade = match input["description"].as_str().expect("description") {
         DESCRIPTION => "absent",
         "全員参加" | "曖昧" => "participating",
@@ -67,11 +78,13 @@ fn reply(seen: &Seen) -> Reply {
         unexpected => panic!("unexpected description {unexpected}"),
     };
     let mut answers = json!({});
-    for (i, decision) in ["participating", "participating", kanade, "participating"]
-        .into_iter()
-        .enumerate()
-    {
-        let confidence = if i == 2 && input["description"] == "曖昧" {
+    for i in 0..ids.len() {
+        let decision = if i == kanade_index {
+            kanade
+        } else {
+            "participating"
+        };
+        let confidence = if i == kanade_index && input["description"] == "曖昧" {
             0.5
         } else {
             0.98

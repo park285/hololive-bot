@@ -23,15 +23,13 @@ use super::super::text::rune_count;
 use super::super::vote::zone_key;
 use super::super::zone::JST_KEY;
 use super::items::{Judged, judge_items};
+use super::linked_videos;
 use super::progress::PosterReading;
 use super::prompt::{
     PosterMatch, PosterWindow, build_poster_match_prompt, format_extracted_poster_rows, match_rows,
     poster_judge_body,
 };
-use super::{
-    Case, ChangeError, ChangesLoop, Coverage, PAUSE_COLLECT, QUOTE_HEAD, Scope, Stopped, Work,
-};
-use super::{GuestMention, linked_videos};
+use super::{Case, ChangeError, Coverage, PAUSE_COLLECT, QUOTE_HEAD, Scope, Stopped, Work};
 
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
@@ -40,8 +38,6 @@ const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
 pub(super) struct Collected {
     pub posts: Vec<Post>,
     pub videos: HashMap<i64, Vec<String>>,
-    pub mentions: HashMap<i64, Vec<GuestMention>>,
-    pub author: String,
     seen: HashSet<i64>,
 }
 
@@ -152,9 +148,6 @@ impl Collected {
             self.seen.insert(id);
             self.posts.push(new_post(id, posted_at, body));
             self.videos.insert(id, linked_videos(&texts));
-            if self.author.is_empty() {
-                self.author = display_name(&item.author.name);
-            }
         }
     }
 }
@@ -176,7 +169,7 @@ impl Shared {
                 Coverage::Partial
             }
         };
-        collected.mentions = self.attach_streams(target, schedule, collected).await?;
+        self.attach_streams(target, schedule, collected).await?;
         Ok(coverage)
     }
 
@@ -205,7 +198,6 @@ impl Shared {
 
     pub(super) async fn store_posts(
         &self,
-        state: &mut ChangesLoop,
         scope: Scope<'_>,
         schedule: &PublishedSchedule,
     ) -> Result<Coverage, Stopped> {
@@ -219,9 +211,6 @@ impl Shared {
         };
         let complete = matches!(fetched, Ok(Coverage::Complete));
         let result = CollectionResult::of(complete);
-        collected
-            .posts
-            .extend(state.mentions_for(&target.channel_id));
         let stored = self
             .persist_change_posts(schedule, &collected.posts)
             .await?;
@@ -231,7 +220,14 @@ impl Shared {
         }
         if has_timeline {
             self.metrics.collection(result);
-            remember_collection(state, target, schedule, collected, complete);
+            if !complete {
+                tracing::warn!(
+                    channel_id = target.channel_id,
+                    poster_id = schedule.poster_id,
+                    reason = CollectionResult::SourceError.into_str(),
+                    "Schedule poster posts collection incomplete"
+                );
+            }
         }
         log_stored(target, schedule, stored);
         let official = self.store_official_posts(target, schedule).await;
@@ -248,27 +244,6 @@ fn log_stored(target: &Target, schedule: &PublishedSchedule, stored: i64) {
             poster_id = schedule.poster_id,
             inserted = stored,
             "Schedule poster posts collected"
-        );
-    }
-}
-
-fn remember_collection(
-    state: &mut ChangesLoop,
-    target: &Target,
-    schedule: &PublishedSchedule,
-    collected: Collected,
-    complete: bool,
-) {
-    state.stage_mentions(&target.channel_id, collected.mentions);
-    for change in &schedule.changes {
-        state.promote_mentions(&target.channel_id, change.post_id);
-    }
-    if !complete {
-        tracing::warn!(
-            channel_id = target.channel_id,
-            poster_id = schedule.poster_id,
-            reason = CollectionResult::SourceError.into_str(),
-            "Schedule poster posts collection incomplete"
         );
     }
 }

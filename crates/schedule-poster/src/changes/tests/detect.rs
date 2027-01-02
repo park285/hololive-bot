@@ -543,7 +543,7 @@ async fn deferred_official_post() -> Pipeline {
     let resumed = Arc::new(AtomicBool::new(false));
     let after = Arc::clone(&resumed);
     let mut fx = Pipeline::new(true, move |seen| {
-        if seen.path() == "/v1beta/decisions" && !after.load(Ordering::Relaxed) {
+        if seen.path().contains(":streamGenerateContent") && !after.load(Ordering::Relaxed) {
             return Reply::json(500, r#"{"error":{"code":500,"status":"INTERNAL"}}"#);
         }
         if seen.text().contains("らでんの部屋") && !seen.text().contains("明日の配信") {
@@ -558,7 +558,7 @@ async fn deferred_official_post() -> Pipeline {
         .detect_changes(&mut ChangesLoop::default())
         .await
         .expect("initial official post is deferred");
-    assert_eq!(fx.texts(STATUS).await, ["unjudged:"]);
+    assert_eq!(fx.texts(STATUS).await, ["relevant:"]);
     resumed.store(true, Ordering::Relaxed);
     fx.shared.clock = Arc::new(|| now() + time::Duration::minutes(30));
     fx
@@ -575,14 +575,17 @@ async fn assert_change_scope(fx: &Pipeline, decisions: usize, complete: bool) {
         .texts("SELECT count(*)::text FROM schedule_poster_notices WHERE kind = 'changed'")
         .await;
     let calls = fx.server.requests("/v1beta/decisions").len() - decisions;
-    let (x, kinds, expected) = if complete {
-        ("matched", vec!["added", "time_changed"], 2)
+    let (x, kinds, expected_notices, expected_decisions) = if complete {
+        ("matched", vec!["added", "time_changed"], 2, 1)
     } else {
-        ("unjudged", vec!["added"], 1)
+        ("unjudged", vec!["added"], 1, 0)
     };
     assert_eq!(statuses, ["matched", x]);
     assert_eq!(changes, kinds);
-    assert_eq!((notices, calls), (vec![expected.to_string()], expected));
+    assert_eq!(
+        (notices, calls),
+        (vec![expected_notices.to_string()], expected_decisions)
+    );
 }
 
 fn assert_collection_result(fx: &Pipeline, state: &ChangesLoop, result: CollectionResult) {

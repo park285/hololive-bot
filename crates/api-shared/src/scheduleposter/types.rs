@@ -538,6 +538,7 @@ pub struct OfficialStream {
     pub starts_at: OffsetDateTime,
     pub guests: Vec<String>,
     pub channel_id: String,
+    pub topic_id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

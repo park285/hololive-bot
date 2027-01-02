@@ -188,6 +188,24 @@ fn repeated_content_uses_the_current_slot_and_keeps_real_reversions() {
 }
 
 #[test]
+fn reordered_with_and_tags_resolve_to_same() {
+    let rows = numbered([row("2026-11-10", "잡담")]);
+    let mut prior = change(3, ChangeKind::ContentChanged, 1);
+    prior.title_ko = "합방".to_owned();
+    prior.with_ko = vec!["라덴".to_owned(), "미코".to_owned()];
+    prior.tags_ko = vec!["게임".to_owned(), "합방".to_owned()];
+    let mut reordered = prior.clone();
+    reordered.post_id = 4;
+    reordered.with_ko = vec!["미코".to_owned(), "라덴".to_owned()];
+    reordered.tags_ko = vec!["합방".to_owned(), "게임".to_owned()];
+    let mut result = retitle(4, "합방");
+    result.changes = vec![reordered];
+    result.resolve_content_changes(&rows, std::slice::from_ref(&prior));
+    validate_changes(&result.changes).expect("valid same");
+    assert_eq!(result.changes[0].kind, ChangeKind::Same);
+}
+
+#[test]
 fn a_mixed_post_only_marks_the_slots_it_changes() {
     let rows = numbered([row("2026-11-10", "잡담")]);
     let mut added = change(3, ChangeKind::Added, 0);

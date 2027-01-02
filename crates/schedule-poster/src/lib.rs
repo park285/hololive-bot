@@ -1,6 +1,7 @@
 mod attendance;
 mod changes;
 mod check;
+mod collab;
 mod collected;
 mod config;
 mod dates;

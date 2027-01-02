@@ -27,7 +27,7 @@ pub(super) fn routed(seen: &Seen) -> Reply {
     }
 }
 
-async fn run(fx: &Pipeline, sql: &'static str) {
+pub(super) async fn run(fx: &Pipeline, sql: &'static str) {
     let lease = fx.db.pool().acquire().await.expect("lease");
     lease
         .execute(&Statement::asset(sql), &[])
@@ -35,7 +35,7 @@ async fn run(fx: &Pipeline, sql: &'static str) {
         .expect("fixture statement");
 }
 
-async fn pipeline() -> Pipeline {
+pub(super) async fn pipeline() -> Pipeline {
     let fx = Pipeline::new(true, routed).await;
     fx.empty_timelines().await;
     fx
@@ -85,7 +85,15 @@ async fn an_official_collab_reaches_a_guest_who_posted_nothing() {
     );
     fx.shared.detect_changes(&mut state).await.expect("cycle");
     assert_eq!(fx.texts(POSTS).await.len(), 1);
-    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 1);
+    assert_eq!(
+        fx.texts(
+            "SELECT array_to_string(with_ko, ',') || '|' || place_ko FROM schedule_poster_changes"
+        )
+        .await,
+        ["라덴|라덴 채널"]
+    );
     let mut urls = Vec::new();
     while let Some(notice) = fx
         .shared
@@ -120,7 +128,8 @@ async fn an_official_collab_already_on_the_poster_does_not_announce_a_change() {
         fx.texts("SELECT kind FROM schedule_poster_notices").await,
         ["published"]
     );
-    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 1);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 0);
     assert_eq!(
         fx.texts("SELECT kind || '|' || slot || '|' || day || '|' || start_time || '|' || status FROM schedule_poster_changes WHERE title_ko IS NULL AND source_text <> ''").await,
         ["same|1|2026-11-13|21:00|planned"]
@@ -147,7 +156,8 @@ async fn a_new_detail_at_the_same_time_is_announced_once() {
         fx.texts("SELECT kind || '|' || title_ko FROM schedule_poster_changes WHERE start_time IS NULL AND day IS NULL AND status IS NULL").await,
         ["content_changed|라덴의 방"]
     );
-    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 2);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 1);
 }
 
 #[tokio::test]
@@ -219,7 +229,7 @@ async fn a_lost_confirmation_withdraws_the_guest_and_can_be_restored() {
         fx.texts("SELECT kind FROM schedule_poster_changes").await,
         Vec::<String>::new()
     );
-    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+    assert_eq!(fx.server.requests("/v1beta/decisions").len(), 0);
     run(&fx, "UPDATE youtube_collab_decisions SET participating = '{宙科そぴあ}', absent = '{}' WHERE video_id = 'vRadenRoom1'").await;
     fx.shared.detect_changes(&mut state).await.expect("rejoin");
     assert_eq!(

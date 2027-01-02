@@ -2,8 +2,6 @@ use super::title::normalize_spaces;
 
 pub(super) const MAX_GUEST_CAST: usize = 8;
 
-pub(super) const SAME_SLOT_WINDOW: time::Duration = time::Duration::minutes(5);
-
 pub(super) const MAX_WITH_ITEMS: usize = 40;
 
 pub(super) fn push_unique_with_ko(dest: &mut Vec<String>, guest: String) {

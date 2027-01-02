@@ -454,7 +454,9 @@ async fn replace_changes(tx: &impl Querier, record: &MatchRecord<'_>) -> Result<
     )
     .await
     .map_err(db("requeue later posts"))?;
-    if record.result.status == PostStatus::Matched {
+    if record.result.status == PostStatus::Matched
+        && record.result.should_notify(record.schedule, record.post)
+    {
         insert_notice(tx, NoticeKind::Changed, poster_id, Some(post_id)).await?;
     }
     Ok(())
