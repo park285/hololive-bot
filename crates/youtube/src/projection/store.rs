@@ -315,7 +315,7 @@ pub async fn load_reasons(tx: &impl Querier, generation: i64) -> Result<Vec<Targ
         .collect()
 }
 
-pub(super) fn parse_kind(value: &str) -> Result<ObservationKind, Error> {
+fn parse_kind(value: &str) -> Result<ObservationKind, Error> {
     KINDS
         .into_iter()
         .find(|kind| kind.as_str() == value)

@@ -504,7 +504,7 @@ pub(super) fn poster(row: &Row) -> Result<Poster, Error> {
     })
 }
 
-pub(super) const fn mutation_outcome(
+const fn mutation_outcome(
     current: Option<i64>,
     updated: Option<i64>,
     expected_revision: i64,

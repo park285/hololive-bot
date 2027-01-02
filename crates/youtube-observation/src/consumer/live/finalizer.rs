@@ -3,9 +3,11 @@ use std::time::{Duration, Instant, SystemTime};
 use hololive_db::postgres::{Querier, Statement};
 use hololive_youtube_reconcile::live::finalize_due;
 
+use super::super::super::Repository;
 use super::super::super::error::Error;
 use super::super::super::finalize::{lock_live_runtime, refresh_live_runtime};
-use super::super::super::{Repository, begin, column, finish};
+use super::super::super::repository::{begin, finish};
+use super::super::super::rows::column;
 use super::{persist_decision, runtime_video_ids, state};
 
 const NEXT_DUE: Statement = Statement::asset(include_str!(

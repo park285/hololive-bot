@@ -9,7 +9,7 @@ use super::types::ChangeTarget;
 
 pub(super) const STORE_DEADLINE: Duration = Duration::from_secs(10);
 
-pub(super) type OnChanged = Arc<dyn Fn(ChangeTarget) + Send + Sync>;
+type OnChanged = Arc<dyn Fn(ChangeTarget) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Store {
@@ -72,7 +72,9 @@ pub(super) async fn finish<T>(tx: Tx<'_>, result: Result<T, Error>) -> Result<T,
             Ok(value)
         }
         Err(error) => {
-            tx.rollback().await.ok();
+            if let Err(rollback) = tx.rollback().await {
+                tracing::error!(error = %rollback, "schedule poster transaction rollback failed");
+            }
             Err(error)
         }
     }

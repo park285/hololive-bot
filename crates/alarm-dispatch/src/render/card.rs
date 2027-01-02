@@ -8,7 +8,7 @@ use kakaotalk_bot::model::limits::{
 use kakaotalk_bot::model::{BasicCard, Button, LimitError, Link, ListCard, ListItem, Thumbnail};
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 
-pub(super) const WATCH_URL: &str = "https://youtube.com/watch?v=";
+const WATCH_URL: &str = "https://youtube.com/watch?v=";
 
 const THUMBNAIL_URL: &str = "https://i.ytimg.com/vi/";
 const CARD_THUMBNAIL: &str = "hqdefault.jpg";

@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::context::Ctx;
+use super::limits::REQUEST_LIMIT;
 use super::reply::{Reply, invalid_request, invalid_state, worker_failed, worker_timeout};
 use super::request::{ActivateRequest, ChallengeRequest, MintRequest, SessionRequest};
 use super::retirement::Cause;
 use super::worker::{ExchangeError, Worker};
-use super::{Broker, ExitReason, PROTOCOL_VERSION, REQUEST_LIMIT, State};
+use super::{Broker, ExitReason, PROTOCOL_VERSION, State};
 
 const PENDING_LEASE: Duration = Duration::from_secs(30);
 const MAX_VALID_FOR_MS: i64 = 43_200_000;

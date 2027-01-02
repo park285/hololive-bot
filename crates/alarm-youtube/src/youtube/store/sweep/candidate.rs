@@ -7,7 +7,7 @@ use super::super::{
     rows::{Member, column},
 };
 
-pub(super) const CHECKED_AT: usize = 18;
+const CHECKED_AT: usize = 18;
 
 pub(super) struct Checked {
     pub(super) rows: Vec<Member>,

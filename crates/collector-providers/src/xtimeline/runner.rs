@@ -41,6 +41,7 @@ const TARGETS_PER_CYCLE: usize = 20;
 const MAX_PAGES: u32 = 20;
 const BUDGET_FLOOR: u32 = 50;
 const EMPTIED: &str = "timeline_emptied";
+const REQUEST_BUDGET: &str = "request_budget";
 const LONGEST_SCAN: Duration = REQUEST_TIMEOUT
     .saturating_add(PACING.page_gap.max)
     .saturating_mul(MAX_PAGES)
@@ -296,7 +297,7 @@ impl<T: Timeline> Runner<T> {
         }
     }
 
-    pub async fn cycle(&mut self, shutdown: &CancellationToken) {
+    async fn cycle(&mut self, shutdown: &CancellationToken) {
         for index in 0..TARGETS_PER_CYCLE {
             if !self.account.ready(Instant::now()) {
                 return;
@@ -370,7 +371,7 @@ impl<T: Timeline> Runner<T> {
         let covered_from = scan.covered_from(target, started, end_confirmed);
         let newest_entry = scan.newest_entry.map(|id| id.to_string());
         if let Some(hold) = scan.hold {
-            self.hold(hold, "request_budget");
+            self.hold(hold, REQUEST_BUDGET);
         }
         let due_in = millis(self.pacing.refresh.pick());
         let params: [&(dyn ToSql + Sync); 6] = [
@@ -423,12 +424,15 @@ impl<T: Timeline> Runner<T> {
                 .map_err(|error| RunError::Collect(target.user_id.clone(), error))?;
             account.rejections = 0;
             if page == 0 && fetched.page.entries == 0 && target.newest_entry.is_some() {
+                if let Some(hold) = budget_hold(fetched.budget, SystemTime::now()) {
+                    self.hold(hold, REQUEST_BUDGET);
+                }
                 return Err(RunError::Emptied(target.user_id.clone()));
             }
             cursor = scan.absorb(target, page_limited, fetched.page, fetched.budget);
             let now = Instant::now();
             if account.allowance(now) == 0 {
-                scan.hold = Some(account.renewal(now));
+                scan.hold = scan.hold.max(Some(account.renewal(now)));
                 cursor = None;
             }
             if cursor.is_none() {
@@ -452,7 +456,15 @@ impl<T: Timeline> Runner<T> {
                 Some(session_hold(account.rejections))
             }
             ClientError::RateLimited { reset } => Some(wait_for(*reset, SystemTime::now())),
-            _ => None,
+            ClientError::Secret(_)
+            | ClientError::Tls(_)
+            | ClientError::Build(_)
+            | ClientError::Request
+            | ClientError::Timeout
+            | ClientError::Transport(_)
+            | ClientError::Status(_)
+            | ClientError::TooLarge
+            | ClientError::Decode(_) => None,
         }
     }
 
@@ -460,7 +472,11 @@ impl<T: Timeline> Runner<T> {
         let (label, hold) = match error {
             RunError::Collect(_, cause) => (cause.label(), self.error_hold(cause)),
             RunError::Emptied(_) => (EMPTIED.to_owned(), None),
-            _ => ("publish".to_owned(), None),
+            RunError::Session(_)
+            | RunError::Claim(_)
+            | RunError::Publish(..)
+            | RunError::Fail(..)
+            | RunError::Cancelled => ("publish".to_owned(), None),
         };
         tracing::warn!(
             x_user_id = %target.user_id,

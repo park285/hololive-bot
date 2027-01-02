@@ -8,7 +8,7 @@ use super::error::{Error, READY_TIMEOUT};
 use super::queue::Queue;
 use super::settings::{Config, DIAL_TIMEOUT, RESPONSE_TIMEOUT};
 
-pub const MAX_CA_FILE_BYTES: u64 = 1 << 20;
+const MAX_CA_FILE_BYTES: u64 = 1 << 20;
 
 #[derive(Clone)]
 pub struct Valkey {

@@ -10,6 +10,7 @@ use super::{
     store_route,
 };
 use crate::requestid::outbox_request_id;
+use crate::youtube::delivery::Delivery;
 use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode};
 use crate::youtube::engine::classify::{
@@ -19,8 +20,8 @@ use crate::youtube::engine::format::Message;
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::payload::deliverable;
 use crate::youtube::store::{
-    ApplyError, ApplyOutcome, ApplyResult, Delivery, FailureCause, FrozenRequest, MAX_GENERATION,
-    Outbox, RequestDraft,
+    ApplyError, ApplyOutcome, ApplyResult, FailureCause, FrozenRequest, MAX_GENERATION, Outbox,
+    RequestDraft,
 };
 
 mod attempt;

@@ -10,9 +10,10 @@ use tokio::sync::SemaphorePermit;
 use tokio::time::Instant;
 
 use super::context::Ctx;
+use super::limits::REQUEST_LIMIT;
 use super::reply::{Reply, invalid_request, worker_failed, worker_timeout};
 use super::request::{Body, Route};
-use super::{Broker, ExitReason, PROTOCOL_VERSION, REQUEST_LIMIT, State};
+use super::{Broker, ExitReason, PROTOCOL_VERSION, State};
 
 const DISCARD_LIMIT: usize = 256 << 10;
 

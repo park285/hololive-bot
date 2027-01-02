@@ -7,7 +7,7 @@ mod dark;
 mod light;
 pub mod tokens;
 use tokens::pair;
-pub use tokens::{Palette, PortraitFrame, SpotTone};
+use tokens::{Palette, PortraitFrame, SpotTone};
 
 pub fn spot_color(hue: f64, chromatic: bool, fallback: Rgba, tone: SpotTone) -> Rgba {
     if !chromatic {

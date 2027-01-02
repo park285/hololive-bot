@@ -5,8 +5,10 @@ use hololive_alarm_core::kv::{Hashes, Kv};
 use hololive_alarm_core::ledger::{Candidate, CandidateOutcome, Notification};
 use time::OffsetDateTime;
 
+use super::Error;
+use super::error::ledger_error;
 use super::scan::{Shared, Streams};
-use super::{Error, is_past, ledger_error};
+use super::stream::is_past;
 
 #[cfg(test)]
 mod tests;

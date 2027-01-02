@@ -9,10 +9,10 @@ use hololive_youtube_reconcile::photo::{
 use super::super::super::application::reconciled;
 use super::super::super::error::Error;
 use super::super::super::observation::Observation;
-use super::super::super::rows::column;
 use super::super::super::types::Reconciled;
 use super::super::{payload::decode, policy::ChannelPolicy};
 use super::{conflict, lock};
+use crate::rows::column;
 
 const LOAD_STATE: Statement = Statement::asset(include_str!("../../queries/load_photo_state.sql"));
 const PERSIST_VARIANT: Statement =

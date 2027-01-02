@@ -20,6 +20,7 @@ http.workspace = true
 httputil.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "http2"] }
 hyper-util.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 rustls.workspace = true

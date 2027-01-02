@@ -4,7 +4,7 @@ use hololive_db::postgres::{Lease, Pool};
 
 use super::error::Error;
 
-pub(super) const STORE_DEADLINE: Duration = Duration::from_secs(10);
+const STORE_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct Store {
