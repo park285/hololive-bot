@@ -1,0 +1,1 @@
+pub const MIN_DECISION_CONFIDENCE: f64 = 0.3;

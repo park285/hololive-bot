@@ -18,6 +18,7 @@ use super::{
     connection::{Store, begin, finish, read_only},
     error::{Error, db},
 };
+use crate::broadcasttype::MIN_DECISION_CONFIDENCE;
 
 pub const COLLECTED_POST_URL: &str = "수집 일정";
 
@@ -267,10 +268,14 @@ async fn load_streams_batch(
     tx: &impl Querier,
     channels: &[&str],
     window: (OffsetDateTime, OffsetDateTime),
+    min_decision_confidence: f64,
 ) -> Result<CollectedStreamsBatch, Error> {
     const ACTION: &str = "load collected schedule streams";
     let guest_rows = tx
-        .query(&COLLECTED_GUEST_STREAMS, &[&window.0, &window.1])
+        .query(
+            &COLLECTED_GUEST_STREAMS,
+            &[&window.0, &window.1, &min_decision_confidence],
+        )
         .await
         .map_err(db(ACTION))?;
     let guest_streams = guest_rows
@@ -282,7 +287,7 @@ async fn load_streams_batch(
         let rows = tx
             .query(
                 &COLLECTED_MEMBER_STREAMS,
-                &[&channel_id, &window.0, &window.1],
+                &[&channel_id, &window.0, &window.1, &min_decision_confidence],
             )
             .await
             .map_err(db(ACTION))?;
@@ -396,12 +401,33 @@ impl Store {
         channels: &[&str],
         window: (OffsetDateTime, OffsetDateTime),
     ) -> Result<CollectedStreamsBatch, Error> {
+        self.load_collected_streams(channels, window, MIN_DECISION_CONFIDENCE)
+            .await
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn collected_streams_for_channels_with_min_confidence(
+        &self,
+        channels: &[&str],
+        window: (OffsetDateTime, OffsetDateTime),
+        min_decision_confidence: f64,
+    ) -> Result<CollectedStreamsBatch, Error> {
+        self.load_collected_streams(channels, window, min_decision_confidence)
+            .await
+    }
+
+    async fn load_collected_streams(
+        &self,
+        channels: &[&str],
+        window: (OffsetDateTime, OffsetDateTime),
+        min_decision_confidence: f64,
+    ) -> Result<CollectedStreamsBatch, Error> {
         if channels.is_empty() {
             return Ok(CollectedStreamsBatch::default());
         }
         let mut lease = self.lease().await?;
         let tx = begin(&mut lease, read_only()).await?;
-        let result = load_streams_batch(&tx, channels, window).await;
+        let result = load_streams_batch(&tx, channels, window, min_decision_confidence).await;
         finish(tx, result).await
     }
 

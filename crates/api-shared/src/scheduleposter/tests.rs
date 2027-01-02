@@ -1,3 +1,4 @@
+mod collected;
 mod fixture;
 mod notices;
 mod posts;
