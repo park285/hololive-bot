@@ -49,7 +49,7 @@ healthprobe = { package = "iris-shared-healthprobe", version = "0.3.7" }
 httputil = { package = "iris-shared-httputil", version = "0.2.3" }
 jsonv = { package = "iris-shared-jsonv", version = "0.2.2" }
 kakaoformat = { package = "iris-shared-kakaoformat", version = "0.2.3" }
-logging = { package = "iris-shared-logging", version = "0.3.1" }
+logging = { package = "iris-shared-logging", version = "0.4.0" }
 sqlitedb = { package = "iris-shared-sqlitedb", version = "0.3.4" }
 templates = { package = "iris-shared-templates", version = "0.1.1", features = ["minijinja"] }
 templates-sqlite = { package = "iris-shared-templates-sqlite", version = "0.1.2", features = ["minijinja"] }
@@ -98,8 +98,8 @@ icu_casemap = "2.4.0"
 icu_normalizer = "2.4.0"
 icu_properties = "2.4.0"
 image-webp = "0.2.5"
-jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
-libjpeg-turbo-rs = "0.10.2"
+jiff = { version = "1.2.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
+libjpeg-turbo-rs = "0.10.3"
 kakaotalk-bot = { version = "0.1.3", default-features = false, features = ["client", "rustls"] }
 kakaotalk-bot-runtime = { version = "0.1.3", default-features = false, features = ["client", "gateway", "rustls"] }
 hyper = { version = "1.13.1", default-features = false }
@@ -108,7 +108,7 @@ listenfd = "1.0.2"
 minijinja = { version = "3.1.0", features = ["serde", "fuel"] }
 stringprep = "0.1.5"
 tempfile = "3.27.0"
-thiserror = "2.0.27"
+thiserror = "2.0.30"
 deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
 deadpool-postgres = { version = "0.15.0", default-features = false, features = ["rt_tokio_1"] }
 percent-encoding = "2.3.2"
@@ -132,7 +132,7 @@ tokio-rustls = { version = "0.26.6", default-features = false }
 tokio-postgres-rustls = { version = "0.14.0", default-features = false, features = ["aws-lc-rs"] }
 tracing = "0.1.45"
 url = "2.5.9"
-uuid = { version = "1.30.0", features = ["v4"] }
+uuid = { version = "1.30.1", features = ["v4"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 zune-jpeg = "0.5.19"
 
