@@ -10,7 +10,7 @@ mod sql;
 mod tests;
 
 pub use error::Error;
-use error::{contended, db};
+use error::db;
 pub use model::MAX_REPLAY_SIZE;
 pub use model::{
     Action, ActionPage, Audit, Delivery, DeliveryId, Detail, FailureBreakdown, FailureCount,

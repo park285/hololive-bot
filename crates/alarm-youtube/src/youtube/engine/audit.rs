@@ -9,7 +9,8 @@ use hololive_shared::privacylog::identifier_token;
 
 use super::Claimed;
 use crate::youtube::OutboxStatus;
-use crate::youtube::store::{Delivery, TerminalResult, Tracking};
+use crate::youtube::delivery::Delivery;
+use crate::youtube::store::{TerminalResult, Tracking};
 
 pub const DELIVERY_PATH: &str = "youtube_outbox_dispatcher";
 const TELEMETRY_SOURCE: &str = "outbox_final_result";

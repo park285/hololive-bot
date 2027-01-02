@@ -9,10 +9,11 @@ use hololive_shared::secret::Secret;
 use crate::testvalkey;
 
 use super::deadline::remaining_millis;
+use super::time::unix_millis;
 use super::window::ttl_seconds;
 use super::{
     Channel, Config, DualSlidingWindow, DualWindowDecision, DualWindowRequest, Error, Signal,
-    Signaler, SlidingWindow, Valkey, unix_millis,
+    Signaler, SlidingWindow, Valkey,
 };
 
 fn unique(name: &str) -> String {

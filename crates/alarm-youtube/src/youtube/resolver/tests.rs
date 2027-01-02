@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::{InvariantReason, Outcome, label, resolve};
 use crate::youtube::DeliveryStatus::{self, Failed, Pending, Quarantined, Sending, Sent};
 use crate::youtube::LedgerStatus;
-use crate::youtube::store::Delivery;
+use crate::youtube::delivery::Delivery;
 
 fn at(seconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_800_000_000 + seconds)

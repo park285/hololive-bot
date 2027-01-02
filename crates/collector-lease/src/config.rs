@@ -66,6 +66,6 @@ impl Config {
     }
 }
 
-pub fn invalid_runtime_timeout(timeout: Duration) -> bool {
+fn invalid_runtime_timeout(timeout: Duration) -> bool {
     timeout < Duration::from_millis(100) || timeout > Duration::from_mins(1)
 }

@@ -15,7 +15,8 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 use workercontract::{Counters, ExecutorTracker};
 
-use crate::youtube::store::{self, Delivery, Outbox, QueueSnapshot, Store, StoreError};
+use crate::youtube::delivery::Delivery;
+use crate::youtube::store::{self, Outbox, QueueSnapshot, Store, StoreError};
 
 mod audit;
 mod classify;

@@ -14,10 +14,10 @@ use super::audit::{self, Mode};
 use super::classify::SendState;
 use super::format::{Batch, Message};
 use super::{Claimed, Engine};
+use crate::youtube::delivery::Delivery;
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::store::{
-    Delivery, FrozenRequest, Outbox, Prepared as PreparedClaims, Route, StartedOperation,
-    StoreError,
+    FrozenRequest, Outbox, Prepared as PreparedClaims, Route, StartedOperation, StoreError,
 };
 
 macro_rules! rows_event {

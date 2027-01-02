@@ -7,11 +7,13 @@ use hololive_shared::hex::hex;
 use workercontract::QueueValues;
 
 use super::error::{Error, Invalid};
+use super::failure::millis;
 use super::failure::{ATTEMPTS_EXHAUSTED, REPLAY_EPOCH_EXPIRED};
-use super::millis;
 use super::observation::vocabulary;
+use super::repository::{begin, finish};
+use super::rows::column;
 use super::types::{Claim, ClaimOptions, ClaimWork, ClaimedBatch, MAX_ATTEMPTS};
-use super::{CLAIM_OBSERVATIONS, READY_SNAPSHOT, Repository, begin, column, finish};
+use super::{CLAIM_OBSERVATIONS, READY_SNAPSHOT, Repository};
 
 const CLAIM_DEAD_LETTER: Statement =
     Statement::asset(include_str!("queries/repository_claim_dead_letter.sql"));

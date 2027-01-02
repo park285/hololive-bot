@@ -19,9 +19,9 @@ impl ReleaseReason {
     }
 }
 
-pub const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 
-pub const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 pub fn release_jitter(proof: &LeaseProof, minimum: Duration, maximum: Duration) -> Duration {
     if maximum <= minimum {

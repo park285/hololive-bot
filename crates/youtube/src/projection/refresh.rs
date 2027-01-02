@@ -88,7 +88,9 @@ impl Refresher {
                 Ok(refreshed)
             }
             Err(error) => {
-                tx.rollback().await.ok();
+                if let Err(rollback) = tx.rollback().await {
+                    tracing::error!(error = %rollback, "target projection rollback failed");
+                }
                 Err(error)
             }
         }

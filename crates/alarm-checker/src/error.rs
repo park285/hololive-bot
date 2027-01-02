@@ -46,7 +46,7 @@ pub enum Error {
     Joined(Vec<Self>),
 }
 
-pub fn join_checker_errors(errors: &[Error]) -> String {
+fn join_checker_errors(errors: &[Error]) -> String {
     let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
     texts.join("\n")
 }

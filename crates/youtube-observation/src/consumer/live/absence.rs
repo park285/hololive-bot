@@ -9,8 +9,8 @@ use hololive_youtube_reconcile::live::{
 use serde_json::value::RawValue;
 
 use super::super::super::error::Error;
-use super::super::super::rows::column;
 use super::state::load_ignored;
+use crate::rows::column;
 
 const ABSENCE_SLOTS: Statement = Statement::asset(include_str!(
     "../../queries/repository_live_absence_slots.sql"

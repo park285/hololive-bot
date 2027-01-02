@@ -6,7 +6,7 @@ use hololive_db::postgres::{Lease, Pool};
 use super::super::lifecycle::RetryPolicy;
 use super::error::StoreError;
 
-pub(super) const STORE_DEADLINE: Duration = Duration::from_secs(30);
+const STORE_DEADLINE: Duration = Duration::from_secs(30);
 
 pub(super) const SETTLEMENT_DEADLINE: Duration = Duration::from_secs(5);
 

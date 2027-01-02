@@ -308,10 +308,7 @@ impl Default for WebhookObservations {
 
 impl WebhookMetrics {
     pub(super) fn recorder(&self) -> WebhookMetricsHandle {
-        WebhookMetricsHandle(Arc::new(Self {
-            observations: Arc::clone(&self.observations),
-            signature_source: OnceLock::new(),
-        }))
+        WebhookMetricsHandle(Arc::clone(&self.observations))
     }
 
     pub fn bind_signature_source(&self, source: SignatureSource) {
@@ -350,48 +347,35 @@ impl WebhookMetrics {
     }
 }
 
-pub struct WebhookMetricsHandle(pub Arc<WebhookMetrics>);
+pub struct WebhookMetricsHandle(Arc<WebhookObservations>);
 
 impl Metrics for WebhookMetricsHandle {
     fn observe_request(&self) {
-        self.0.observations.requests.fetch_add(1, Ordering::Relaxed);
+        self.0.requests.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_unauthorized(&self) {
-        self.0
-            .observations
-            .unauthorized
-            .fetch_add(1, Ordering::Relaxed);
+        self.0.unauthorized.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_bad_request(&self) {
-        self.0
-            .observations
-            .bad_requests
-            .fetch_add(1, Ordering::Relaxed);
+        self.0.bad_requests.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_duplicate(&self) {
-        self.0
-            .observations
-            .duplicates
-            .fetch_add(1, Ordering::Relaxed);
+        self.0.duplicates.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_enqueue_failure(&self) {
-        self.0
-            .observations
-            .enqueue_failures
-            .fetch_add(1, Ordering::Relaxed);
+        self.0.enqueue_failures.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_accepted(&self) {
-        self.0.observations.accepted.fetch_add(1, Ordering::Relaxed);
+        self.0.accepted.fetch_add(1, Ordering::Relaxed);
     }
 
     fn observe_decode_latency(&self, elapsed: Duration) {
         self.0
-            .observations
             .decode_latency
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -400,7 +384,6 @@ impl Metrics for WebhookMetricsHandle {
 
     fn observe_handler_duration(&self, elapsed: Duration) {
         self.0
-            .observations
             .handler_duration
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

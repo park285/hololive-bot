@@ -3,8 +3,10 @@ use std::time::Duration;
 
 use hololive_shared::coordination::{Cache, CoordinationFuture};
 
+use super::error::command;
+use super::script::CachedScript;
 use super::window::ttl_seconds;
-use super::{CachedScript, Error, Valkey, command};
+use super::{Error, Valkey};
 
 static MERGE_HASH: CachedScript = CachedScript::new(include_str!("scripts/merge_hash.lua"));
 

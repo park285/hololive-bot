@@ -7,8 +7,8 @@ use hololive_youtube_reconcile::live::{EndReason, LifecycleOrigin, SessionState}
 
 use super::super::super::application::Decision;
 use super::super::super::error::Error;
-use super::super::super::rows::column;
 use super::{Check, wire};
+use crate::rows::column;
 
 pub const TIME_FINALIZATION_NEW_WINDOW: Duration = Duration::from_hours(48);
 pub const TIME_FINALIZATION_FIRST_ATTEMPT_DELAY: Duration = Duration::from_mins(3);

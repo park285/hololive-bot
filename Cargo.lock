@@ -1239,6 +1239,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "iris-shared-httputil",
+ "regex",
  "reqwest",
  "rustix",
  "rustls",
@@ -1645,6 +1646,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]

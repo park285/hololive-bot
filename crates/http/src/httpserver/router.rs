@@ -19,7 +19,7 @@ use super::route::{
 };
 use super::{access, client, reply};
 
-pub(super) const RUNTIME_SKIP_PATHS: [&str; 5] = [
+const RUNTIME_SKIP_PATHS: [&str; 5] = [
     "/health",
     "/ready",
     "/internal/ready",
@@ -45,13 +45,13 @@ pub struct RuntimeRoutes {
     pub trust: Trust,
 }
 
-pub(super) enum Gate {
+enum Gate {
     Key(Secret),
     Open,
     Closed,
 }
 
-pub(super) enum Surface {
+enum Surface {
     Runtime {
         health: Arc<Health>,
         ready: Option<Responder>,

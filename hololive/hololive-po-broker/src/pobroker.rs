@@ -19,4 +19,3 @@ pub use worker::StartupError;
 
 pub use broker::{Broker, ExitReason, RetireError, State};
 pub use limits::PROTOCOL_VERSION;
-use limits::REQUEST_LIMIT;

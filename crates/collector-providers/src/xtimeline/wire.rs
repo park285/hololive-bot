@@ -1,5 +1,8 @@
+use std::sync::LazyLock;
+
 use hololive_model::contracts::xtimeline::{Author, Post, Quote};
 use hololive_shared::rfc3339::Timestamp;
+use regex::Regex;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use thiserror::Error;
@@ -9,8 +12,6 @@ use time::{OffsetDateTime, UtcOffset};
 #[cfg(test)]
 mod tests;
 
-const SHORT_LINK_CHARS: usize = 10;
-const SHORT_LINKS: [&str; 2] = ["https://t.co/", "http://t.co/"];
 const PERMALINKS: [&str; 2] = [
     "https://x.com/i/web/status/",
     "https://twitter.com/i/web/status/",
@@ -22,6 +23,9 @@ const ENTITIES: [(&str, &str); 5] = [
     ("&gt;", ">"),
     ("&amp;", "&"),
 ];
+
+static SHORT_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r" ?https?://t\.co/[0-9A-Za-z_]{10}").expect("t.co link pattern"));
 
 #[derive(Debug, Error)]
 pub enum DecodeError {
@@ -406,6 +410,14 @@ impl Tweet {
             .collect()
     }
 
+    fn quote(&self) -> Result<Quote, DecodeError> {
+        Ok(Quote {
+            author: self.author().ok_or(DecodeError::Post("author"))?,
+            posted_at: self.seen()?.at,
+            text: self.text(),
+        })
+    }
+
     fn original(mut self, seen: &Seen, author: Author) -> Result<Option<Post>, DecodeError> {
         let legacy = self.legacy.as_ref().ok_or(DecodeError::Post("body"))?;
         if legacy.retweeted_status_results.is_some() {
@@ -421,11 +433,12 @@ impl Tweet {
             .and_then(|results| results.result)
             .and_then(Self::resolve)
             .and_then(|quoted| {
-                Some(Quote {
-                    author: quoted.author()?,
-                    posted_at: quoted.seen().ok()?.at,
-                    text: quoted.text(),
-                })
+                quoted
+                    .quote()
+                    .inspect_err(|error| {
+                        tracing::warn!(post_id = seen.id, %error, "X quoted post is unreadable");
+                    })
+                    .ok()
             });
         Ok(Some(Post {
             id: seen.id.to_string(),
@@ -461,7 +474,7 @@ fn display_text(raw: &str, links: &[Link]) -> String {
         let shown = if permalink(expanded) { "" } else { expanded };
         text = text.replacen(short, shown, 1);
     }
-    unescape(&without_short_links(&text))
+    unescape(&SHORT_LINK.replace_all(&text, ""))
 }
 
 fn permalink(url: &str) -> bool {
@@ -474,35 +487,6 @@ fn permalink(url: &str) -> bool {
 
 const fn word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-fn short_link(text: &str) -> Option<(usize, usize)> {
-    let mut from = 0;
-    while let Some(found) = text[from..].find("http") {
-        let start = from + found;
-        let rest = &text[start..];
-        if let Some(prefix) = SHORT_LINKS.iter().find(|prefix| rest.starts_with(**prefix)) {
-            let code = &rest.as_bytes()[prefix.len()..];
-            if code.len() >= SHORT_LINK_CHARS && code[..SHORT_LINK_CHARS].iter().copied().all(word)
-            {
-                return Some((start, start + prefix.len() + SHORT_LINK_CHARS));
-            }
-        }
-        from = start + "http".len();
-    }
-    None
-}
-
-fn without_short_links(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((start, end)) = short_link(rest) {
-        let kept = &rest[..start];
-        out.push_str(kept.strip_suffix(' ').unwrap_or(kept));
-        rest = &rest[end..];
-    }
-    out.push_str(rest);
-    out
 }
 
 fn unescape(text: &str) -> String {
