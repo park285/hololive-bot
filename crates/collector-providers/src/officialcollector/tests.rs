@@ -1,6 +1,8 @@
 use hololive_collector_core::collection::{JobKind, JobRunner};
 use hololive_collector_core::testkit::{Fixed, http_client, run_input};
-use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureClass, Provider};
+use hololive_model::contracts::sourceobservation::{
+    CollectionErrorCode, FailureClass, MAX_SCHEDULE_COLLABO_TALENT_NAMES, Provider,
+};
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
 
 use super::mapper::parse_schedule_snapshot;
@@ -174,4 +176,29 @@ fn borrowed_official_rows_keep_object_shape_and_null_defaults() {
         (parsed.snapshot.items.len(), parsed.rows, parsed.dropped),
         (1, 2, 1)
     );
+}
+
+#[test]
+fn a_row_with_guests_beyond_the_contract_limit_is_kept() {
+    let guests: Vec<String> = (0..=MAX_SCHEDULE_COLLABO_TALENT_NAMES)
+        .map(|index| format!("Guest {index}"))
+        .collect();
+    let talents: Vec<_> = guests
+        .iter()
+        .map(|name| serde_json::json!({ "name": name }))
+        .collect();
+    let body = serde_json::json!({"dateGroupList": [{"videoList": [{
+        "datetime": "2026/08/14 20:00:00",
+        "url": "https://www.youtube.com/watch?v=big",
+        "title": "Event",
+        "name": "Host",
+        "collaboTalents": talents
+    }]}]});
+    let document = super::JsonDocument::parse(body.to_string().into()).expect("document");
+    let parsed = parse_schedule_snapshot(&document).expect("snapshot");
+    assert_eq!(
+        parsed.snapshot.items[0].collabo_talent_names,
+        guests[..MAX_SCHEDULE_COLLABO_TALENT_NAMES]
+    );
+    assert_eq!(parsed.dropped, 0);
 }

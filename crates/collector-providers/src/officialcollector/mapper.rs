@@ -200,8 +200,8 @@ fn collabo_names(talents: Vec<Talent>, hosts: [&str; 2]) -> Option<Vec<String>> 
             continue;
         }
         names.push(name.to_owned());
-        if names.len() > MAX_SCHEDULE_COLLABO_TALENT_NAMES {
-            return None;
+        if names.len() == MAX_SCHEDULE_COLLABO_TALENT_NAMES {
+            break;
         }
     }
     Some(names)
