@@ -11,7 +11,7 @@ use hololive_model::contracts::sourceobservation::{
 };
 use hololive_shared::rfc3339::Timestamp;
 
-use super::MAX_RESULTS_PER_PAGE;
+use super::paging::MAX_RESULTS_PER_PAGE;
 use crate::{
     ChannelLiveCheckResult, ChannelPhotoVariant, ChannelProfileItem, CommunityPost,
     CommunityThumbnail, ContentItem, LiveSessionItem, Pagination, VideoLiveCheckResult,

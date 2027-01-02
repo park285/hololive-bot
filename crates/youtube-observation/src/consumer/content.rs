@@ -12,15 +12,15 @@ use super::super::application::{Application, reconciled};
 use super::super::error::Error;
 use super::super::observation::Observation;
 use super::super::types::Reconciled;
-use super::decode;
+use super::payload::decode;
 
 pub mod persist;
 pub mod premiere;
 pub mod state;
+pub mod title;
 
 const LOCK_SUBJECT: Statement =
     Statement::asset(include_str!("../queries/lock_content_subject.sql"));
-const MAX_VIDEO_TITLE_BYTES: usize = 500;
 
 pub(super) async fn reconcile(
     querier: &impl Querier,
@@ -53,10 +53,6 @@ fn merged(mut applications: Vec<Application>, mut premieres: Vec<Application>) -
     applications.truncate(MAX_APPLICATIONS - premieres.len());
     applications.append(&mut premieres);
     applications
-}
-
-pub fn bounded_title(title: &str) -> String {
-    title[..title.floor_char_boundary(MAX_VIDEO_TITLE_BYTES)].to_owned()
 }
 
 fn evidence(observation: &Observation) -> Result<Evidence, Error> {

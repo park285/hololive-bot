@@ -1,6 +1,6 @@
 use super::super::geom::{Pt, Shape};
 use super::super::num::{index, narrow};
-use super::PixelRect;
+use crate::draw::image::PixelRect;
 
 #[cfg(test)]
 mod tests;

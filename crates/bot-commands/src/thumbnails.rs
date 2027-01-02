@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::cache::flight::{FlightError, FlightOptions, SingleFlight};
-use bytes::Bytes;
 use hololive_api_shared::netguard::{self, Options, Policy, Redirects};
 use hololive_shared::panicguard;
 use hololive_shared::useragent::KAKAOTALK_ANDROID;
@@ -21,7 +20,7 @@ use cache::ThumbnailCache;
 pub const MAX_BYTES: usize = 12 << 20;
 pub const CACHE_LIMIT: usize = 64;
 pub const CACHE_MAX_BYTES: usize = 16 << 20;
-pub const CACHE_ENTRY_MAX_BYTES: usize = 4 << 20;
+pub use self::cache::{CACHE_ENTRY_MAX_BYTES, Thumbnail};
 pub const CACHE_TTL: Duration = Duration::from_hours(1);
 pub const FLIGHT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_REDIRECTS: usize = 3;
@@ -33,12 +32,6 @@ const FALLBACK_NAMES: [&str; 4] = [
     "hqdefault.jpg",
     "mqdefault.jpg",
 ];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Thumbnail {
-    pub data: Bytes,
-    pub content_type: &'static str,
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ThumbnailError {

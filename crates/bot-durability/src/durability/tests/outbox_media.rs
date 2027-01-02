@@ -1,3 +1,5 @@
+use crate::durability::connection::MIGRATION_NAME;
+use crate::durability::connection::MIGRATION_SQL;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -9,8 +11,8 @@ use sqlitedb::rusqlite::params;
 use super::fixture::{self, LEASE, MESSAGE, TOKEN, entry};
 use super::outbox::settlement;
 use crate::durability::{
-    IrisAvailability, MIGRATION_NAME, MIGRATION_SQL, ManualReviewOutcome, OperatorDecision,
-    ReplyAcceptance, ReplyClaimStep, ReplyInsertOutcome, ReplyOutboxEntry, Store, SubmitStatus,
+    IrisAvailability, ManualReviewOutcome, OperatorDecision, ReplyAcceptance, ReplyClaimStep,
+    ReplyInsertOutcome, ReplyOutboxEntry, Store, SubmitStatus,
 };
 
 const ALBUM: &str = r#"{"kind":"images","thread_id":"7"}"#;
@@ -355,7 +357,7 @@ async fn upgrade_releases_previously_stranded_blobs_but_keeps_live_ones() {
             Migration::from_static(MIGRATION_NAME, MIGRATION_SQL),
             Migration::from_static(
                 "0002_reply_media.sql",
-                crate::durability::MEDIA_MIGRATION_SQL,
+                crate::durability::connection::MEDIA_MIGRATION_SQL,
             ),
         ],
     )

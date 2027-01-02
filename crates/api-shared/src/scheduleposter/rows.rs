@@ -6,23 +6,26 @@ use time::format_description::well_known::Rfc3339;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::apply::{
-    MAX_ROW_LIST_ITEMS, MAX_ROW_TEXT_CHARS, MAX_ROW_TZ_CHARS, storable, valid_clock,
+    MAX_ROW_LIST_ITEMS, MAX_ROW_TEXT_CHARS, MAX_ROW_TZ_CHARS, apply_changes, storable, valid_clock,
 };
-use super::notices::insert_notice;
-use super::pg::Columns;
+use super::pg::{Columns, insert_notice};
 use super::posts::{published_changes, published_changes_batch};
 use super::review::delete_rows;
 use super::sql::{
     EXPIRE_COLLECTED_FOR_WEEK, INSERT_ROWS, LOCK_CHANNEL_NAME, NOTICE_ROWS,
     OTHER_PUBLISHED_SCHEDULES, PENDING_ROWS, POSTER_ROWS, POSTER_SCHEDULE, PUBLISHED_POSTER,
     PUBLISHED_ROWS, PUBLISHED_SCHEDULES, RECORD_ROWS, RECORD_ROWS_FAILURE, WEEK_TERMS,
-    WEEKLY_SOURCES,
+    WEEKLY_SOURCES, list_limit,
 };
+use super::types::iso_date;
 use super::types::{
     CardRequest, Change, ChangeTarget, NoticeKind, PendingRows, PosterSchedule, PublishedSchedule,
     Row, RowStatus, Slot, Term, Week,
 };
-use super::{Error, Store, apply_changes, begin, db, finish, list_limit, read_only};
+use super::{
+    connection::{Store, begin, finish, read_only},
+    error::{Error, db},
+};
 
 pub const MAX_ROWS: usize = 100;
 const MAX_ROWS_DAY_SHIFT: i32 = 1;
@@ -43,15 +46,6 @@ pub fn validate_rows(rows: &[Row]) -> Result<(), Error> {
         })?;
     }
     Ok(())
-}
-
-pub(super) fn iso_date(day: Date) -> String {
-    format!(
-        "{:04}-{:02}-{:02}",
-        day.year(),
-        u8::from(day.month()),
-        day.day()
-    )
 }
 
 impl Row {

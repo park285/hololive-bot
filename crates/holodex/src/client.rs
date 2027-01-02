@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
+use hololive_shared::coordination::CoordinationError;
 use hololive_shared::failure::render;
 use hololive_shared::httpclientmetrics;
 use hololive_shared::secret::Secret;
@@ -16,7 +17,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout_at};
 
 use super::breaker::{Breaker, FAILURE_THRESHOLD, RESET_TIMEOUT};
 use super::metrics::{self, Operation};
-use super::{Config, Coordination, CoordinationError, Error, retryafter};
+use super::{config::Config, coordination::Coordination, error::Error, retryafter};
 
 const API_KEY: HeaderName = HeaderName::from_static("x-apikey");
 const MAX_TIMEOUT_RETRIES: u32 = 3;

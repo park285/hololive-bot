@@ -124,13 +124,13 @@ pub enum Error {
     #[error("run source observation retention: {table}")]
     Retention {
         table: &'static str,
-        partial: Box<super::RetentionResult>,
+        partial: Box<super::report::RetentionResult>,
         #[source]
         source: Box<Self>,
     },
     #[error("run source observation retention: stopping")]
     Stopping {
-        partial: Box<super::RetentionResult>,
+        partial: Box<super::report::RetentionResult>,
     },
     #[error("{0}")]
     Inconsistent(&'static str),

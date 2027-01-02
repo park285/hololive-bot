@@ -8,9 +8,9 @@ use hololive_youtube_reconcile::live::{
 use super::super::super::application::{Application, reconciled};
 use super::super::super::error::Error;
 use super::super::super::observation::Observation;
+use super::super::conflict::{Conflict, persist_conflict};
 use super::super::live::{load_sessions, lock_subject, upsert_confirmed_premiere};
-use super::super::{Conflict, persist_conflict};
-use super::bounded_title;
+use super::title::bounded_title;
 
 const LIVE_SESSION_ENTITY: &str = "youtube_live_session";
 

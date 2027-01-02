@@ -348,7 +348,7 @@ pub(super) enum Resolution {
 pub(super) fn resolve(method: &Method, raw_path: &str) -> Resolution {
     let decoded;
     let path = if raw_path.contains('%') {
-        let Some(bytes) = super::percent_decode(raw_path, b'+') else {
+        let Some(bytes) = percent_decode(raw_path, b'+') else {
             return Resolution::BadRequest;
         };
         decoded = bytes;
@@ -427,4 +427,26 @@ fn redirects(method: &Method, trimmed: &[u8]) -> bool {
             .iter()
             .filter(|(route_method, _, _)| route_method == method)
             .any(|(_, pattern, _)| capture(pattern, trimmed, true).is_some())
+}
+
+pub(super) fn percent_decode(raw: &str, plus: u8) -> Option<Vec<u8>> {
+    let mut decoded = Vec::with_capacity(raw.len());
+    let mut bytes = raw.bytes();
+    while let Some(byte) = bytes.next() {
+        decoded.push(match byte {
+            b'+' => plus,
+            b'%' => hex(bytes.next()?)? << 4 | hex(bytes.next()?)?,
+            other => other,
+        });
+    }
+    Some(decoded)
+}
+
+const fn hex(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    }
 }

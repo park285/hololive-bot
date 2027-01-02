@@ -1,6 +1,24 @@
-use hololive_db::postgres::{self, FromSql, Row};
+use hololive_db::postgres::{self, FromSql, Querier, Row};
 
-use super::Error;
+use super::error::{Error, db};
+use super::sql::INSERT_NOTICE;
+use super::types::NoticeKind;
+
+pub(super) async fn insert_notice(
+    tx: &impl Querier,
+    kind: NoticeKind,
+    poster_id: i64,
+    post_id: Option<i64>,
+) -> Result<(), Error> {
+    let action = match kind {
+        NoticeKind::Published => "insert published notice",
+        NoticeKind::Changed => "insert changed notice",
+    };
+    tx.execute(&INSERT_NOTICE, &[&kind.into_str(), &poster_id, &post_id])
+        .await
+        .map_err(db(action))?;
+    Ok(())
+}
 
 pub(super) struct Columns<'a> {
     row: &'a Row,

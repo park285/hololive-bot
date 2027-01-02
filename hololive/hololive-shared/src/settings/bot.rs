@@ -3,7 +3,7 @@ use std::time::Duration;
 use envutil::Env;
 use thiserror::Error;
 
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 
 #[derive(Debug, Error)]
 pub enum BotSettingsError {

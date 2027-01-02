@@ -1,6 +1,6 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 use std::time::Duration;
 
 use hololive_api_shared::scheduleposter::{Image, PendingRows, Row, Term, Week, validate_rows};
@@ -40,7 +40,7 @@ const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
 pub const REASON_SOURCE_UNAVAILABLE: &str = "source_unavailable";
 pub const REASON_TRANSLATION_FAILED: &str = "translation_failed";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 enum Outcome {
     Rows { rows: Vec<Row>, day_shift: i32 },
     Failed(&'static str),
@@ -86,6 +86,27 @@ pub struct ExtractFailure {
 }
 
 impl ExtractFailure {
+    fn from_runs(succeeded: usize, failed: Vec<StageError>) -> Self {
+        let unsupported_zone = failed.iter().any(StageError::unsupported_zone);
+        let service_failure = failed.iter().any(StageError::service_failure);
+        let rejected = failed.iter().any(StageError::rejected);
+        let causes = failed
+            .into_iter()
+            .map(|e| Failure::wrap("extract poster rows run", e));
+        let detail =
+            format!("extract checked poster rows: {succeeded} of {EXTRACT_RUNS} runs succeeded");
+        let error = match Failure::join(causes) {
+            Some(joined) => Failure::wrap(detail, joined),
+            None => Failure::new(detail),
+        };
+        Self {
+            unsupported_zone,
+            service_failure,
+            rejected,
+            error,
+        }
+    }
+
     const fn checked(unsupported_zone: bool, error: Failure) -> Self {
         Self {
             unsupported_zone,
@@ -94,14 +115,6 @@ impl ExtractFailure {
             error,
         }
     }
-}
-
-fn service_failure<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> bool {
-    errors.any(StageError::service_failure)
-}
-
-fn any_rejected<'a>(mut errors: impl Iterator<Item = &'a StageError>) -> bool {
-    errors.any(StageError::rejected)
 }
 
 impl Shared {
@@ -125,12 +138,10 @@ impl Shared {
         } else {
             None
         };
+        let members: &[Member] = roster.as_deref().map_or(&[], Roster::members);
         let mut errors = Vec::new();
         for item in pending {
-            match self
-                .settle_rows(state, &item, roster.as_ref().map(Arc::clone))
-                .await
-            {
+            match self.settle_rows(state, &item, members).await {
                 Ok(ControlFlow::Continue(())) => {}
                 Ok(ControlFlow::Break(())) => break,
                 Err(error) => errors.push(error),
@@ -143,31 +154,35 @@ impl Shared {
         &self,
         state: &mut RowsLoop,
         item: &PendingRows,
-        roster: Option<Arc<Roster>>,
+        members: &[Member],
     ) -> Result<ControlFlow<()>, Failure> {
-        let outcome = if let Some(outcome) = state.done.get(&key(item)).cloned() {
-            outcome
-        } else {
-            let Some(outcome) = self.fresh_outcome(state, item, roster).await? else {
-                return Ok(ControlFlow::Break(()));
-            };
-            state.done.insert(key(item), outcome.clone());
-            outcome
+        let entry = match state.done.entry(key(item)) {
+            Entry::Occupied(entry) => entry,
+            Entry::Vacant(entry) => {
+                let Some(outcome) = self
+                    .fresh_outcome(item, members, state.budget, state.translate_budget)
+                    .await?
+                else {
+                    return Ok(ControlFlow::Break(()));
+                };
+                entry.insert_entry(outcome)
+            }
         };
-        self.record_rows(item, &outcome).await?;
-        state.done.remove(&key(item));
+        self.record_rows(item, entry.get()).await?;
+        entry.remove();
         Ok(ControlFlow::Continue(()))
     }
 
     async fn fresh_outcome(
         &self,
-        state: &RowsLoop,
         item: &PendingRows,
-        roster: Option<Arc<Roster>>,
+        members: &[Member],
+        budget: Duration,
+        translate_budget: Duration,
     ) -> Result<Option<Outcome>, Failure> {
-        let deadline = Instant::now() + state.budget;
+        let deadline = Instant::now() + budget;
         match self
-            .extract_one(item, roster, deadline, state.translate_budget)
+            .extract_one(item, members, deadline, translate_budget)
             .await
         {
             Ok(outcome) => Ok(Some(outcome)),
@@ -243,12 +258,11 @@ impl Shared {
     async fn extract_one(
         &self,
         item: &PendingRows,
-        roster: Option<Arc<Roster>>,
+        members: &[Member],
         deadline: Instant,
         translate_budget: Duration,
     ) -> Result<Outcome, Fault> {
         let (image, terms, memo) = self.load_rows_inputs(item).await?;
-        let members: &[Member] = roster.as_deref().map_or(&[], Roster::members);
         let owner = poster_owner(&item.channel_id, members).ok_or_else(|| {
             Fault::Failed(
                 REASON_TRANSLATION_FAILED,
@@ -295,33 +309,16 @@ impl Shared {
             self.extract_once(poster, deadline),
             self.extract_once(poster, deadline),
         );
-        let runs = [runs.0, runs.1, runs.2];
-        let errors = || runs.iter().filter_map(|run| run.as_ref().err());
-        let unsupported = errors().any(StageError::unsupported_zone);
-        let service = service_failure(errors());
-        let rejected = any_rejected(errors());
-        let (succeeded, failed): (Vec<_>, Vec<_>) = runs.into_iter().partition(Result::is_ok);
-        let succeeded: Vec<Vec<ExtractedRow>> =
-            succeeded.into_iter().filter_map(Result::ok).collect();
+        let mut succeeded = Vec::with_capacity(EXTRACT_RUNS);
+        let mut failed = Vec::new();
+        for run in [runs.0, runs.1, runs.2] {
+            match run {
+                Ok(rows) => succeeded.push(rows),
+                Err(error) => failed.push(error),
+            }
+        }
         if succeeded.len() < EXTRACT_QUORUM {
-            let causes = failed
-                .into_iter()
-                .filter_map(Result::err)
-                .map(|e| Failure::wrap("extract poster rows run", e));
-            let detail = format!(
-                "extract checked poster rows: {} of {EXTRACT_RUNS} runs succeeded",
-                succeeded.len()
-            );
-            let error = Failure::join(causes).map_or_else(
-                || Failure::new(detail.clone()),
-                |joined| Failure::wrap(detail.clone(), joined),
-            );
-            return Err(ExtractFailure {
-                unsupported_zone: unsupported,
-                service_failure: service,
-                rejected,
-                error,
-            });
+            return Err(ExtractFailure::from_runs(succeeded.len(), failed));
         }
         let rows = vote_extracted(&succeeded).map_err(|e| {
             ExtractFailure::checked(false, Failure::wrap("vote extracted poster rows", e))
@@ -392,20 +389,22 @@ impl Shared {
         deadline: Instant,
     ) -> Result<Vec<Row>, Fault> {
         let renderings = earlier_renderings(input.terms);
-        let prompt = build_translate_prompt(&TranslateInput {
-            rows: input.extracted,
-            zone: &poster_zone(
-                input
-                    .extracted
-                    .iter()
-                    .map(|row| row.tz.as_deref().unwrap_or_default()),
-            ),
-            owner: input.owner,
-            named: input.named,
-            glossary: &self.config.translation.glossary,
-            renderings: &renderings,
-            memo: input.memo,
-        });
+        let prompt = build_translate_prompt(
+            input.extracted,
+            &TranslateInput {
+                zone: &poster_zone(
+                    input
+                        .extracted
+                        .iter()
+                        .map(|row| row.tz.as_deref().unwrap_or_default()),
+                ),
+                owner: input.owner,
+                named: input.named,
+                glossary: &self.config.translation.glossary,
+                renderings: &renderings,
+                memo: input.memo,
+            },
+        );
         let checker = RowChecker::new(input.owner, input.named);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Row>, StageError> {
             Ok(combine(

@@ -3,7 +3,8 @@ use hololive_api_shared::scheduleposter::xtimeline::Post;
 use hololive_shared::failure::Failure;
 use time::OffsetDateTime;
 
-use super::{EXCERPT_RUNES, LOOKBACK, POSTER_TEXT, Shared, Target, ago};
+use super::{EXCERPT_RUNES, LOOKBACK, POSTER_TEXT, Shared, ago};
+use crate::config::Target;
 use crate::metrics::TimelineTask;
 use crate::source::{IMAGE_HOST, https_host};
 

@@ -7,7 +7,11 @@ use sqlitedb::rusqlite::{self, OptionalExtension, params, params_from_iter};
 use time::OffsetDateTime;
 
 use super::error::{Error, Operation, TxError};
-use super::{Store, count, identity, sql, timestamp};
+use super::{
+    connection::Store,
+    convert::{count, timestamp},
+    identity, sql,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
 #[strum(const_into_str, serialize_all = "snake_case")]

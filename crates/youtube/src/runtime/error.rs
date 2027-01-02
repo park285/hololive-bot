@@ -185,7 +185,7 @@ fn postgres_retryable(error: &postgres::Error) -> bool {
     }
 }
 
-pub(in crate::runtime) fn transient_sql_state(code: &str) -> bool {
+pub(super) fn transient_sql_state(code: &str) -> bool {
     code.starts_with("08")
         || matches!(
             code,

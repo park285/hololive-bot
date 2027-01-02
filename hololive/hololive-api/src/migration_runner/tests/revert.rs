@@ -74,6 +74,34 @@ async fn reverting_the_suffix_restores_the_baseline_and_replays_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revert_never_discards_tables_without_a_matching_migration_receipt() {
+    let db = TestDatabase::blank().await;
+    migrate(&db, &all_files(), Mode::Migrate)
+        .await
+        .expect("head");
+    for damage in [
+        "DROP TABLE public.schema_migrations",
+        "DROP TABLE public.schema_migration_checksums",
+        "DELETE FROM public.schema_migrations WHERE filename LIKE '002_%'",
+        "DELETE FROM public.schema_migration_checksums WHERE filename LIKE '002_%'",
+        "DELETE FROM public.schema_migrations WHERE filename LIKE '002_%'; DELETE FROM public.schema_migration_checksums WHERE filename LIKE '002_%'",
+        "UPDATE public.schema_migration_checksums SET checksum_sha256 = repeat('0',64) WHERE filename LIKE '002_%'",
+        "INSERT INTO public.schema_migration_checksums (filename, checksum_sha256) VALUES ('003_epoch5_later.sql',repeat('0',64))",
+    ] {
+        let sql = format!(
+            "BEGIN; {damage}; {}",
+            REVERT_COLLABS.strip_prefix("BEGIN;").expect("transaction")
+        );
+        let error = refused(&db, &sql).await;
+        assert!(error.contains("revert"), "{damage}: {error}");
+        assert!(table_exists(&db, "youtube_collab_decisions").await);
+    }
+    migrate(&db, &all_files(), Mode::Check)
+        .await
+        .expect("retained head");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn revert_refuses_while_later_receipts_or_attendance_evidence_remain() {
     let db = TestDatabase::blank().await;
     migrate(&db, &all_files(), Mode::Migrate)

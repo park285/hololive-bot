@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, drift};
 use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, VideoAvailability, VideoPublicationStatus,
     VideoPublicationV1,
@@ -11,7 +11,6 @@ use hololive_shared::strictjson;
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 
-use super::drift;
 use crate::{ContentItem, VideoLiveCheckResult};
 
 pub const CONTENT_PUBLICATION_MAX_CALLS: usize = 2;

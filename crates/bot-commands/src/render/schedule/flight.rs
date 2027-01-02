@@ -7,21 +7,12 @@ use hololive_shared::panicguard;
 use hololive_store::member::Member;
 use tokio::time::Instant;
 
-use super::{Inner, ScheduleError, ScheduleKey, card};
-use crate::render::draw::{Demand, Priority, RenderFlights};
+use super::{Done, Inner, ScheduleError, ScheduleKey, card};
+use crate::render::draw::{Demand, Priority};
 use crate::render::metrics::{CacheName, Outcome, Path};
 use crate::render::photos::{CachePolicy, FETCH_BUDGET, Fetched};
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-
-#[derive(Clone, Debug)]
-pub(in crate::render) struct Done {
-    image: Bytes,
-    rendered: bool,
-    stored: bool,
-}
-
-pub(super) type Flights = RenderFlights<String, Result<Done, ScheduleError>>;
 
 struct Job {
     key: ScheduleKey,

@@ -10,7 +10,7 @@ use tokio::sync::Notify;
 use crate::api::{MemberChange, Mount, OnMemberChanged, RateLimit};
 use crate::config::AdminPlaneConfig;
 
-use super::{CardDataChange, Dependencies};
+use super::dependencies::{CardDataChange, Dependencies};
 
 pub fn member_changed(deps: &Dependencies, roster_notify: Arc<Notify>) -> OnMemberChanged {
     let on_changed = deps.on_card_data_changed.clone();

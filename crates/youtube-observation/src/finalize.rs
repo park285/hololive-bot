@@ -7,8 +7,8 @@ use super::application::Application;
 use super::error::{Error, Invalid};
 use super::failure::{REPLAY_EPOCH_EXPIRED, persist_dead_letter};
 use super::observation::{Locked, Observation, Vocabulary, lock_claim};
+use super::repository::{Repository, begin, finish};
 use super::types::{Claim, DeadLetterInput, Reconciled, bounded_error_detail, validate_text};
-use super::{Repository, begin, finish};
 
 const WRITE_APPLICATIONS: Statement =
     Statement::asset(include_str!("queries/write_finalize_applications.sql"));

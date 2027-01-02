@@ -13,7 +13,11 @@ use workercontract::AttemptOutcome;
 
 use super::handoff::FIRST_CHECK;
 use super::retry::retry_delay;
-use super::{DurableState, MessageProcessor, ReplyDeliveryClient, random_jitter, random_token};
+use super::{
+    ports::{MessageProcessor, ReplyDeliveryClient},
+    random::{random_jitter, random_token},
+    state::DurableState,
+};
 use crate::bot::official::{self, Delivery};
 use crate::bot::orchestration::transport::{TransportError, dispatch_stored_reply};
 

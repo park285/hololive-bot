@@ -1,7 +1,7 @@
 use super::geom::Affine;
 use super::image::{Image, PixelRect};
 use super::num::{floor, trunc};
-use kernel::{FilterKernel1D, cubic_weights};
+use kernel::{FilterKernel1D, InvTransform, cubic_weights, rounded_wide_to_u8};
 use separable::transform_separable;
 
 mod bilinear;
@@ -64,17 +64,6 @@ fn interior_sample(src: &Image, sx: f64, sy: f64) -> Option<[f64; 4]> {
     let xw = cubic_weights(sx, x);
     let yw = cubic_weights(sy, y);
     Some(convolve(src, (x, y), &xw, &yw))
-}
-
-fn rounded_wide_to_u8(f: f64) -> u8 {
-    let i = trunc(f + 0.5).clamp(0, 0xffff);
-    u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
-}
-
-struct InvTransform {
-    m: Affine,
-    bx: i32,
-    by: i32,
 }
 
 fn transform_2d(dst: &mut Image, src: &Image, adr: PixelRect, inv: &InvTransform) {

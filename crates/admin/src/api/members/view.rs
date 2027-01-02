@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 use time::macros::{format_description, offset};
 
+use super::super::context::{Api, MemberChange};
 use super::super::reply;
 use super::super::request::Call;
 use super::super::router::Member;
-use super::super::{Api, MemberChange};
 use super::{committed, mutation, normalized_alias};
 use crate::activity;
 

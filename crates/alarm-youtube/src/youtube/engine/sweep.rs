@@ -7,7 +7,6 @@ use workercontract::DiscardReason;
 use super::Engine;
 use crate::youtube::store::{ApplyOutcome, Blocked, CleanupCursor, QuarantineReport, ReviveCursor};
 
-pub const CLEANUP_INTERVAL: Duration = Duration::from_hours(1);
 const CLEANUP_BATCH: usize = 1000;
 const BATCH_YIELD: Duration = Duration::from_millis(10);
 

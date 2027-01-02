@@ -1,7 +1,8 @@
 use hololive_api_shared::scheduleposter::xtimeline::Post;
 use time::{Duration, OffsetDateTime};
 
-use super::{Shared, Target};
+use super::Shared;
+use crate::config::Target;
 use crate::metrics::TimelineTask;
 use crate::source::SourceError;
 

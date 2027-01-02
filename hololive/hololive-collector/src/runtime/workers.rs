@@ -8,7 +8,7 @@ use workercontract::{
     Registration, Registry, RegistryBuilder, SampleTime, Totals,
 };
 
-use super::{CandidateSource, Scheduler};
+use super::scheduler::{CandidateSource, Scheduler};
 use crate::config::WORKER_COLLECTION;
 
 pub struct Workers {

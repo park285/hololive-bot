@@ -10,7 +10,7 @@ use hololive_model::contracts::sourceobservation::{
 };
 use serde_json::value::RawValue;
 
-use super::{Error, Prepared};
+use super::{error::Error, prepare::Prepared};
 use crate::repository::{Lane, connect};
 use crate::{
     VerifiedFence, complete_lease, complete_lease_with_error, defer_lease, verify_membership,

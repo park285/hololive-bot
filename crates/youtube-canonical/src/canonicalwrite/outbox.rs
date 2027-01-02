@@ -6,8 +6,8 @@ use hololive_model::contracts::youtube::OutboxKind;
 use hololive_model::youtube::contentid::short_video_id;
 use hololive_model::youtube::timestamp::canonical;
 
-use super::column;
 use super::error::WriteError;
+use super::rows::column;
 use crate::model::{Notification, Payload, Tracking};
 use crate::rows::{BATCH_MAX_SIZE, PLACEHOLDER, Rows};
 

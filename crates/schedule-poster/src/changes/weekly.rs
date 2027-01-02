@@ -14,7 +14,7 @@ use super::super::dates::jst_clock;
 use super::super::extracted::MatchItem;
 use super::super::service::Shared;
 use super::super::text::rune_count;
-use super::Case;
+use super::case::Case;
 use super::items::{Judged, clock_stamp, judge_candidates};
 
 pub(super) type Invitations = HashMap<String, Vec<WeeklyPost>>;

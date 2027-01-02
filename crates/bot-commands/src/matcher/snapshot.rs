@@ -3,7 +3,12 @@ use std::sync::Arc;
 
 use hololive_store::member::{Member, Roster};
 
-use super::Lookup;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup<T> {
+    Found(T),
+    Ambiguous(Vec<Member>),
+    NotFound,
+}
 use super::normalize::{normalize_key, normalize_suffix};
 
 const PREFERRED_ORG: &str = "Hololive";

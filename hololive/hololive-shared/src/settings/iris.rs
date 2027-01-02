@@ -6,7 +6,7 @@ use iris_client::{Client, ClientBuilder, TransportKind, parse_base_endpoint};
 use percent_encoding::percent_decode_str;
 
 use super::envload::comma_separated;
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 use crate::failure::{Context, Failure};
 use crate::runtimepolicy;
 use crate::secret::Secret;

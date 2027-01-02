@@ -16,16 +16,15 @@ use hololive_render::draw::geom::{
 use hololive_render::draw::num::{float, index, trunc};
 use hololive_render::draw::text::{Face, Label, Txt, left, right, txt};
 
-use super::Status;
+use super::card::Status;
 use super::layout::{
-    OffInks, RowStyle, SlotBox, TimeKind, TitleBlock, chip_gap, layout_off, mark_band, strike,
+    OffInks, RowStyle, Spec, TimeKind, TitleBlock, chip_gap, layout_off, mark_band, strike,
     text_struck, time_label,
 };
-use super::prepare::Slot;
+use super::prepare::{Day, Slot};
 use super::shapes::{Pose, heart};
-use super::smartrows::Cell;
+use super::smartrows::{Cell, MeasuredSlot, fit_rows};
 
-pub const CHANNEL_ID: &str = "UC6eWCld0KwmyHFbAqK3V-Rw";
 pub const HASHTAG: &str = "#こより実験中";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -394,9 +393,67 @@ pub fn fit_name(c: &Canvas<'_>, base: Txt, name: &str, max_w: f64) -> (Txt, Stri
     (fitted, shown)
 }
 
+struct DayRows<'a> {
+    cells: Vec<Cell<'a>>,
+    ctx: RowCtx,
+    style: &'a RowStyle,
+}
+
+impl<'a> DayRows<'a> {
+    fn fit(
+        c: &Canvas<'_>,
+        days: &'a [Day],
+        style: &'a RowStyle,
+        time_x: f64,
+        right: f64,
+        avail: f64,
+    ) -> Self {
+        let spec = Spec {
+            st: style,
+            inner_w: right - time_x,
+            avail,
+            gap: 0.0,
+            min_row: 76.0,
+            pad: 12.0,
+        };
+        let fit = fit_rows(c.f, days, &spec);
+        Self {
+            cells: fit.cells,
+            ctx: RowCtx {
+                k: fit.k,
+                time_x,
+                time_w: fit.time_w,
+                title_x: fit.title_x,
+                right,
+            },
+            style,
+        }
+    }
+
+    fn draw_content(
+        &self,
+        c: &mut Canvas<'_>,
+        cell: &Cell<'_>,
+        ry: f64,
+        pal: &SlotPalette,
+        dash_color: Rgba,
+        off_row: fn(&mut Canvas<'_>, &Day, RowCtx, f64, Rgba),
+    ) {
+        let cy = ry + cell.h / 2.0;
+        if cell.d.slots.is_empty() {
+            empty_dash(c, self.ctx.time_x, cy, dash_color);
+        } else if cell.d.off() {
+            off_row(c, cell.d, self.ctx, cy, pal.mark);
+        } else {
+            let sy = ry + (cell.h - cell.content) / 2.0;
+            draw_slot_list(c, cell, self.ctx, pal, self.style, sy);
+        }
+    }
+}
+
 pub fn draw_slot_list(
     c: &mut Canvas<'_>,
-    cell: &Cell,
+    cell: &Cell<'_>,
     ctx: RowCtx,
     pal: &SlotPalette,
     rs: &RowStyle,
@@ -423,7 +480,7 @@ fn draw_slot_sep(c: &mut Canvas<'_>, ctx: RowCtx, gy: f64, pal: &SlotPalette) {
 
 fn draw_single_slot(
     c: &mut Canvas<'_>,
-    sb: &SlotBox,
+    sb: &MeasuredSlot<'_>,
     ctx: RowCtx,
     sy: f64,
     pal: &SlotPalette,
@@ -433,7 +490,7 @@ fn draw_single_slot(
     let title_top = mid_y - sb.tb.height() / 2.0;
     draw_time_mark(
         c,
-        &sb.s,
+        sb.s,
         TimeColumn::Left(pt(ctx.time_x, mid_y), ctx.time_w),
         pal,
         rs,

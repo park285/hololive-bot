@@ -2,13 +2,19 @@ use std::time::Instant;
 
 use hololive_db::postgres::Querier;
 
-use super::apply::{Attempted, Plan, Transition, apply_rows};
+use super::apply::{
+    ApplyError, ApplyOutcome, ApplyResult, Attempted, Plan, Transition, apply_rows,
+};
 use super::claim::{StartedOperation, active};
 use super::resolved::resolve_claimed;
 use super::{
-    ApplyError, ApplyOutcome, ApplyResult, Delivery, SETTLEMENT_DEADLINE, Store, StoreError,
+    connection::{SETTLEMENT_DEADLINE, Store},
+    error::StoreError,
 };
-use crate::youtube::lifecycle::{Decision, Failure, RetryPolicy, Rule, evaluate_failure};
+use crate::youtube::{
+    delivery::Delivery,
+    lifecycle::{Decision, Failure, RetryPolicy, Rule, evaluate_failure},
+};
 
 const FAILURE_PLAN: Plan = Plan {
     action: "apply failure",
@@ -147,7 +153,7 @@ impl Store {
                 .iter()
                 .map(|delivery| delivery.key.room_id.as_str())
                 .collect();
-            tx.execute(&super::ROOM_PAUSE, &[&rooms]).await?;
+            tx.execute(&super::sql::ROOM_PAUSE, &[&rooms]).await?;
         }
         let outcome = match applied {
             Ok(touched) => tx

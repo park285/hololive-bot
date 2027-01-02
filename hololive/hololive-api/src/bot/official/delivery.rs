@@ -2,7 +2,7 @@ use hololive_store::kakaosender;
 use kakaotalk_bot_runtime::{CallbackPermit, DeliveryOutcome, Sender};
 use serde::Deserialize;
 
-use super::{CallbackReply, PushReply};
+use super::reply::{CallbackReply, PushReply};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivery {

@@ -66,6 +66,60 @@ async fn aged_terminal_inbox_and_command_rows_are_pruned_and_fresh_rows_kept() {
     );
 }
 
+#[tokio::test]
+async fn command_receipt_outlives_every_nonterminal_inbox_state_before_the_prune_limit() {
+    let fixture = fixture::open().await;
+    let inbox = fixture.inbox();
+    let commands = CommandExecutionRepository::new(fixture.store.clone());
+    let id = "message:restart";
+    admit_one(&inbox, &message(id, "room-1", "room:restart")).await;
+    let claimed = inbox.claim("owner", LEASE).await.unwrap().unwrap();
+    assert_eq!(
+        commands
+            .claim_webhook(&claimed.message_id, "owner")
+            .await
+            .unwrap(),
+        WebhookClaim::Acquired
+    );
+    assert!(
+        commands
+            .complete(id, "owner", CommandOutcome::Succeeded)
+            .await
+            .unwrap()
+    );
+    seed_command(&fixture.store, "message:prunable", "done")
+        .await
+        .unwrap();
+    assert!(
+        commands
+            .complete("message:prunable", "done", CommandOutcome::Failed)
+            .await
+            .unwrap()
+    );
+    fixture
+        .exec(
+            "UPDATE bot_command_executions SET updated_at = ?1",
+            vec![fixture::ago(DAY * 9).into()],
+        )
+        .await;
+    assert_eq!(maintain(&fixture, 1).await.deleted_command, 1);
+    for state in ["pending", "retry", "processing"] {
+        fixture
+            .exec(
+                "UPDATE bot_webhook_inbox SET status = ?1",
+                vec![state.to_owned().into()],
+            )
+            .await;
+        assert_eq!(maintain(&fixture, 1).await.deleted_command, 0);
+    }
+    assert_eq!(
+        commands.claim_webhook(id, "owner").await.unwrap(),
+        WebhookClaim::Settled
+    );
+    assert!(inbox.complete(id, "owner").await.unwrap());
+    assert_eq!(maintain(&fixture, 1).await.deleted_command, 1);
+}
+
 async fn settle_inbox_and_command(
     fixture: &fixture::Fixture,
     commands: &CommandExecutionRepository,
@@ -255,6 +309,9 @@ async fn prune_searches_terminal_indexes_instead_of_scanning() {
                 "{relation}: {details:?}"
             );
             assert!(uses_index(&details, relation), "{relation}: {details:?}");
+            if relation == "bot_command_executions" {
+                assert!(uses_index(&details, "bot_webhook_inbox"), "{details:?}");
+            }
         }
     }
 }

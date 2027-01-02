@@ -97,14 +97,16 @@ claim_query_matches_target "$1" "$2""#,
 mod alarm_dispatch {
     use hololive_scripttest::{Cmd, Harness, Output, executable, path, read, succeeds};
 
-    fn retention(h: &Harness, status: &str) -> Output {
+    fn retention(h: &Harness, status: &str, days: &str, limit: &str) -> Output {
         let bin = h.temp_dir();
         executable(bin.join("psql"), "cat\n");
         h.bash(
             &Cmd::new(
-                r#""$SCRIPTTEST_ROOT/scripts/runtime/alarm-dispatch-outbox-retention.sh" "$1" 90 1000"#,
+                r#""$SCRIPTTEST_ROOT/scripts/runtime/alarm-dispatch-outbox-retention.sh" "$1" "$2" "$3""#,
             )
             .arg(status)
+            .arg(days)
+            .arg(limit)
             .env("DATABASE_URL", "stub")
             .bin(bin),
         )
@@ -116,7 +118,7 @@ mod alarm_dispatch {
         let queries = path("crates/alarm-core/src/ledger/queries");
         let orphans = read(queries.join("delete_orphan_events.sql"));
         for status in ["sent", "dlq", "quarantined", "cancelled"] {
-            let out = retention(&h, status);
+            let out = retention(&h, status, "90", "1000");
             succeeds(status, &out);
             let deliveries =
                 read(queries.join(format!("alarm_dispatch_retention_delete_{status}.sql")));
@@ -135,8 +137,29 @@ mod alarm_dispatch {
     }
 
     #[test]
+    fn retention_uses_the_same_decimal_numbers_for_the_guard_and_sql() {
+        let h = Harness::new();
+        for (days, limit) in [("0009", "010000"), ("9", "10000")] {
+            let out = retention(&h, "sent", days, limit);
+            succeeds("decimal", &out);
+            assert_eq!(out.stdout.matches("(9, 10000);").count(), 2);
+        }
+        for (days, limit) in [
+            ("9", "020000"),
+            ("9", "10001"),
+            ("0", "1"),
+            ("9", "000"),
+            ("2147483648", "1"),
+            ("9", "18446744073709551617"),
+        ] {
+            let out = retention(&h, "sent", days, limit);
+            assert_eq!((out.exit_code, out.stdout.as_str()), (2, ""), "{out}");
+        }
+    }
+
+    #[test]
     fn retention_rejects_an_unknown_status() {
-        let out = retention(&Harness::new(), "pending");
+        let out = retention(&Harness::new(), "pending", "90", "1000");
         assert_eq!((out.exit_code, out.stdout.as_str()), (2, ""), "{out}");
     }
 

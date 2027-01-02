@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::super::streams::Status;
-use super::super::{Error, Org, Stream, official};
+use super::super::{error::Error, live::Stream, official, org::Org};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
 #[strum(const_into_str, serialize_all = "snake_case")]

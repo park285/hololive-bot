@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, drift};
 use hololive_collector_core::collection::{CollectResult, JobKind, JobRunner, RunInput};
 use hololive_model::contracts::sourceobservation::{
     Completeness, Envelope, LiveSnapshotQueryV1, ObservationKind as Kind,
@@ -8,7 +8,11 @@ use hololive_model::contracts::sourceobservation::{
 
 use super::client::ChannelClient;
 use super::validation::{live_identity, live_schedules, unavailable_sessions};
-use super::{Quality, drift, emit, emit_live_snapshot, mapper, pagination_of};
+use super::{
+    emission::{Quality, emit, emit_live_snapshot},
+    mapper,
+    paging::pagination_of,
+};
 use crate::{ChannelRequest, ChannelResult};
 
 pub struct ChannelMetadataRunner<C> {

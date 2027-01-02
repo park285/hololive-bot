@@ -5,10 +5,10 @@ use hololive_store::member::{self, AliasKind, Error};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
+use super::context::{Api, MemberChange};
 use super::reply;
 use super::request::Call;
 use super::router::Member;
-use super::{Api, MemberChange};
 use crate::activity;
 
 const ALIAS_MAX_CHARS: usize = 100;

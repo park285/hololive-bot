@@ -15,7 +15,7 @@ use kakaotalk_bot::model::{
 use kakaotalk_bot::{Component, Outputs, SkillResponse, ValidationError};
 use serde::{Deserialize, Serialize};
 
-use super::Callback;
+use super::callback::Callback;
 use super::images::ImageHost;
 
 pub const UNSUPPORTED_NOTICE: &str = "이 기능은 공식 카카오톡 봇에서 아직 지원하지 않습니다.";

@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::Stream;
+use super::live::Stream;
 
 mod decode;
 mod error;
@@ -31,6 +31,9 @@ pub use fields::{scheduled_at, video_id};
 
 const API_PATH: &str = "/api/list/2";
 const DEFAULT_MAX_RESPONSE_BODY_BYTES: u64 = 2 << 20;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const MAX_IDLE_PER_HOST: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -136,9 +139,9 @@ impl Official {
             .tls_backend_preconfigured(tls)
             .http1_only()
             .redirect(Policy::none())
-            .connect_timeout(request::CONNECT_TIMEOUT)
-            .pool_idle_timeout(request::IDLE_TIMEOUT)
-            .pool_max_idle_per_host(request::MAX_IDLE_PER_HOST)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(IDLE_TIMEOUT)
+            .pool_max_idle_per_host(MAX_IDLE_PER_HOST)
             .timeout(config.timeout)
             .build()
             .map_err(|error| Failure::wrap("build official schedule HTTP client", error))?;

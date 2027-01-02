@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::{COLLECTOR_ROLE, GameClient, RunError, Runner, verify_session};
-use crate::eventgrade::client::ClientError;
+use crate::eventgrade::ClientError;
 use crate::eventgrade::wire::{
     BorderQuery, BorderResponse, CatalogResponse, WireBinding, WireBorder, WireChapter, WireRank,
 };

@@ -4,7 +4,10 @@ use std::time::SystemTime;
 use hololive_db::postgres::{Querier, Row, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 
-use super::{StoreError, column, parsed};
+use super::{
+    error::StoreError,
+    rows::{column, parsed},
+};
 use crate::youtube::LedgerStatus;
 
 const LEDGER_ROWS: Statement =
@@ -129,7 +132,7 @@ pub(super) async fn record_ledger(
     Ok(())
 }
 
-impl super::Store {
+impl super::connection::Store {
     pub async fn ledger(
         &self,
         keys: &[LogicalKey],

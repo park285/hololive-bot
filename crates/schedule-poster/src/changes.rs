@@ -1,7 +1,10 @@
+mod case;
 mod collect;
 mod decision;
+mod error;
 mod items;
 mod matching;
+mod progress;
 mod prompt;
 mod streams;
 mod translate;
@@ -23,12 +26,50 @@ use super::config::Target;
 use super::dates::posted_date;
 use super::metrics::CycleResult;
 use super::service::{LOOKBACK, PURGE_BATCH, RETENTION, Shared, ago};
-use matching::{MatchEntry, MatchKey};
-use streams::GuestMention;
+use super::source::{IMAGE_HOST, https_host};
+pub use case::own_words;
+use case::{Case, ENTRY_HEAD, QUOTE_HEAD, Work};
+pub use error::ChangeError;
+use hololive_api_shared::scheduleposter::split_attached_photo;
+use progress::{MatchEntry, MatchKey};
+use regex::Regex;
+use std::sync::LazyLock;
+
+const MAX_POST_VIDEOS: usize = 3;
+static VIDEO_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:youtube\.com/(?:live/|watch\?(?:[^\t\n\x0C\r #]*&)?v=)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)")
+        .expect("video link pattern compiles")
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GuestMention {
+    channel_id: String,
+    post: Post,
+}
+
+fn linked_videos(texts: &[&str]) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for text in texts {
+        for captures in VIDEO_LINK.captures_iter(text) {
+            let id = &captures[1];
+            if ids.len() < MAX_POST_VIDEOS && !ids.iter().any(|kept| kept == id) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids
+}
+
+fn split_post_photo(body: &str) -> (String, Option<String>) {
+    let (text, photo) = split_attached_photo(body);
+    if photo.is_empty() || https_host(&photo).as_deref() != Some(IMAGE_HOST) {
+        return (body.to_owned(), None);
+    }
+    (text, Some(photo))
+}
 
 const STAGE_CHANGE_DECISION: &str = "change_decision";
 const STAGE_CHANGE_MATCH: &str = "change_match";
-const STAGE_CHANGE_TRANSLATE: &str = "change_translate";
 const CHANGE_BATCH: i64 = 20;
 const CHANGE_POST_BUDGET: Duration = Duration::from_mins(10);
 const CHANGE_GIVE_UP_AFTER: Duration = Duration::from_hours(6);
@@ -39,43 +80,6 @@ const REASON_UNAVAILABLE: &str = "unavailable";
 const REASON_BLOCKED: &str = "blocked";
 const REASON_BAD_ANSWER: &str = "bad_answer";
 const REASON_INVALID_CHANGES: &str = "invalid_changes";
-const QUOTE_HEAD: &str = "\n\nQuoted post by ";
-const ENTRY_HEAD: &str = "Official schedule entry (this streamer is ";
-
-#[derive(Debug, thiserror::Error)]
-pub enum ChangeError {
-    #[error("schedule poster change detection service failed")]
-    ServiceFailed(#[source] Failure),
-    #[error("schedule poster change outcome is unknown")]
-    OutcomeUnknown(#[source] Failure),
-    #[error("schedule poster post failed: {reason}")]
-    Fault {
-        reason: &'static str,
-        source: Option<Box<dyn std::error::Error + Send + Sync>>,
-    },
-    #[error(transparent)]
-    Failed(Failure),
-}
-
-impl ChangeError {
-    fn fault(reason: &'static str, source: impl std::error::Error + Send + Sync + 'static) -> Self {
-        Self::Fault {
-            reason,
-            source: Some(Box::new(source)),
-        }
-    }
-
-    fn failed(
-        message: &'static str,
-        source: impl std::error::Error + Send + Sync + 'static,
-    ) -> Self {
-        Self::Failed(Failure::wrap(message, source))
-    }
-
-    const fn model_stage(&self) -> bool {
-        matches!(self, Self::ServiceFailed(_) | Self::OutcomeUnknown(_))
-    }
-}
 
 struct Stopped {
     stage: Option<&'static str>,
@@ -266,26 +270,6 @@ impl Cycle {
         tracing::warn!(stage, channel_id = target.channel_id, error = %render(&stopped.error), "Schedule poster change detection paused");
         self.paused = matches!(stopped.error, ChangeError::ServiceFailed(_));
     }
-}
-
-struct Work<'a> {
-    case: &'a Case<'a>,
-    members: &'a [hololive_store::member::Member],
-    deadline: tokio::time::Instant,
-}
-
-struct Case<'a> {
-    target: &'a Target,
-    schedule: &'a PublishedSchedule,
-    post: &'a Post,
-}
-
-pub fn own_words(body: &str) -> &str {
-    let quoted = body.find(QUOTE_HEAD).map_or(body, |index| &body[..index]);
-    quoted
-        .match_indices(ENTRY_HEAD)
-        .find(|(index, _)| quoted[..*index].ends_with("\n\n"))
-        .map_or(quoted, |(index, _)| &quoted[..index - 2])
 }
 
 fn posted_after(post: &Post, than: &Post) -> bool {

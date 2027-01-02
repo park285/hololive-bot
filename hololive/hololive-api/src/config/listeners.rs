@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use hololive_shared::failure::Failure;
 
-use super::RuntimeConfig;
+use super::model::RuntimeConfig;
 
 #[derive(Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
 #[strum(const_into_str, serialize_all = "snake_case")]

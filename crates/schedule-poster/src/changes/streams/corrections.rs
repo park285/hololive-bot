@@ -5,7 +5,11 @@ use hololive_api_shared::scheduleposter::{
 };
 use time::OffsetDateTime;
 
-use super::{ChangeError, ENTRY_HEAD, VIDEO_LINK, jst_clock};
+use super::super::VIDEO_LINK;
+use crate::{
+    changes::{ChangeError, ENTRY_HEAD},
+    dates::jst_clock,
+};
 
 fn future(block: &str, now: &str) -> bool {
     let mut lines = block.lines();

@@ -8,9 +8,11 @@ use hololive_model::contracts::sourceobservation::{
 use tokio::time::Instant;
 
 use super::{
-    CollectResult, JobClass, JobContract, JobKind, JobMembership, TargetSnapshot, invariant,
+    job::{JobClass, JobContract, JobKind, JobMembership},
+    output::CollectResult,
+    target::TargetSnapshot,
 };
-use crate::collecterr::{CollectError, configuration};
+use crate::collecterr::{CollectError, configuration, invariant};
 
 pub trait JobRunner: Send + Sync {
     fn job(&self) -> JobKind;

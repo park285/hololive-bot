@@ -1,16 +1,16 @@
-use hololive_db::postgres;
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::Duration;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
+mod error;
 mod repository;
 mod retry;
 #[cfg(test)]
 mod tests;
 
+pub use error::Error;
 pub use repository::Repository;
 pub use retry::Attempts;
 
@@ -19,20 +19,6 @@ pub const STALE_THRESHOLD: Duration = Duration::from_hours(7 * 24);
 pub const INITIAL_SYNC_DELAY: Duration = Duration::from_secs(10);
 const PHOTO_SIZE_SUFFIXES: [&str; 5] = ["=s88", "=s240", "=s800", "=s176", "=s68"];
 const UPGRADED_SIZE: &str = "=s1024";
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("{action}")]
-    Db {
-        action: &'static str,
-        #[source]
-        source: postgres::Error,
-    },
-    #[error("fetch hololive channel photos")]
-    Photos(#[source] hololive_holodex::Error),
-    #[error("update photos for {failed} of {total} targets")]
-    Updates { failed: usize, total: usize },
-}
 
 pub trait Photos: Sync {
     fn channel_photos(

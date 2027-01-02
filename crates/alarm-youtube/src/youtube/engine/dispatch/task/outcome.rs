@@ -5,7 +5,7 @@ use hololive_alarm_core::kv::Kv;
 use hololive_shared::privacylog::identifier_token;
 use hololive_store::kakaoroom::RoomLister;
 
-use super::Task;
+use super::super::Task;
 use crate::youtube::engine::Claimed;
 use crate::youtube::engine::audit::{self, Mode, Sent};
 use crate::youtube::engine::classify::{SendFailure, SendState, Verdict};

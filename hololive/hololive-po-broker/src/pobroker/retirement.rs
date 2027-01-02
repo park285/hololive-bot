@@ -1,12 +1,9 @@
-use hyper::StatusCode;
 use serde::Serialize;
-use thiserror::Error;
 use tokio::time::{Instant, sleep_until};
 
+use super::broker::{Broker, ExitReason, RetireError, Shared, State};
 use super::context::CtxError;
-use super::reply::Reply;
-use super::worker::{ExchangeError, StopError, WorkerDiagnostics, WorkerExit};
-use super::{Broker, ExitReason, Shared, State};
+use super::worker::{ExchangeError, WorkerDiagnostics, WorkerExit};
 
 #[derive(Serialize)]
 struct WorkerDiagnosticLog<'a> {
@@ -61,10 +58,6 @@ pub(super) fn format_diagnostic_log(
     };
     serde_json::to_string(&entry).ok()
 }
-
-#[derive(Debug, Clone, Error)]
-#[error(transparent)]
-pub struct RetireError(StopError);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Cause {
@@ -166,7 +159,7 @@ impl Broker {
         };
         if let Some(mut line) = line {
             line.push('\n');
-            crate::write_line(&self.inner.stderr, &line);
+            crate::output::write_line(&self.inner.stderr, &line);
         }
     }
 
@@ -206,34 +199,9 @@ impl Broker {
             if shared.retiring || shared.expires.is_none() || shared.unexpired(Instant::now()) {
                 return;
             }
+            shared.lease = None;
             shared.mark_retiring(ExitReason::LeaseExpired);
         }
         self.retire(ExitReason::LeaseExpired).await;
-    }
-
-    pub(super) fn worker_failure(&self, cause: Cause) -> Reply {
-        let (status, code, reason) = match cause {
-            Cause::Aborted => (
-                StatusCode::GATEWAY_TIMEOUT,
-                "worker_timeout",
-                ExitReason::RequestAborted,
-            ),
-            Cause::Timeout => (
-                StatusCode::GATEWAY_TIMEOUT,
-                "worker_timeout",
-                ExitReason::WorkerTimeout,
-            ),
-            Cause::Worker => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "worker_failed",
-                ExitReason::WorkerFailed,
-            ),
-        };
-        Reply::failure(status, code).then_retire(self.retire_after_response(reason))
-    }
-
-    pub(super) fn expired(&self) -> Reply {
-        Reply::failure(StatusCode::CONFLICT, "expired")
-            .then_retire(self.retire_after_response(ExitReason::LeaseExpired))
     }
 }

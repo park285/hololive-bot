@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hololive_shared::rfc3339::Timestamp;
@@ -8,6 +9,17 @@ use serde::{Deserialize, Serialize};
 
 use super::error::{Checked, reject};
 use super::text::validate_bounded_text;
+
+pub(super) struct DecodeInput<'a> {
+    pub(super) kind: ObservationKind,
+    pub(super) subject_key: &'a str,
+    pub(super) completeness: Completeness,
+    pub(super) contract_generation: i64,
+    pub(super) scheduled_for: Timestamp,
+    pub(super) observed_at: Timestamp,
+    pub(super) schema_version: i16,
+    pub(super) schedule_observed_at: &'a BTreeMap<String, Timestamp>,
+}
 
 pub const SCHEMA_VERSION_V1: i16 = 1;
 pub const DEFAULT_MAX_SOURCE_EVENT_FUTURE_SKEW: Duration = Duration::from_mins(5);

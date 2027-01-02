@@ -2,70 +2,27 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hololive_api_shared::scheduleposter::{
-    Change, MatchResult, Post, PostStatus, PublishedSchedule, Row, apply_changes, validate_changes,
+    Change, MatchResult, Post, PostStatus, Row, apply_changes, validate_changes,
 };
 use hololive_shared::failure::Failure;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 
-use super::super::config::Target;
 use super::super::extracted::MatchItem;
 use super::super::models::StageError;
 use super::super::retry::{self, Hooks};
 use super::super::rows::{log_usage, retry_warning};
 use super::super::service::Shared;
-use super::collect::split_post_photo;
 use super::items::{Judged, judge_items};
+use super::progress::{MatchDone, MatchEntry, MatchKey, PosterReading, Report};
 use super::prompt::{build_match_prompt, match_rows};
-use super::translate::Report;
+use super::split_post_photo;
 use super::{
     CHANGE_POST_BUDGET, Case, ChangeError, ChangesLoop, REASON_BAD_ANSWER, REASON_BLOCKED,
     REASON_INVALID_CHANGES, STAGE_CHANGE_MATCH, Work, give_up_at, log_post_failure,
 };
 
 const PHOTO_EXTRA: std::time::Duration = std::time::Duration::from_mins(2);
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct MatchKey {
-    pub channel_id: String,
-    pub(super) post_id: i64,
-    poster_id: i64,
-    rows_at: i128,
-}
-
-impl MatchKey {
-    pub(super) fn new(target: &Target, schedule: &PublishedSchedule, post: &Post) -> Self {
-        Self {
-            channel_id: target.channel_id.clone(),
-            post_id: post.id,
-            poster_id: schedule.poster_id,
-            rows_at: schedule.extracted_at.unix_timestamp_nanos(),
-        }
-    }
-
-    pub(super) fn covers_rows(&self, schedule: &PublishedSchedule) -> bool {
-        (self.poster_id, self.rows_at)
-            == (
-                schedule.poster_id,
-                schedule.extracted_at.unix_timestamp_nanos(),
-            )
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub(super) enum MatchDone {
-    #[default]
-    Unjudged,
-    Judged {
-        prior: Vec<Change>,
-        changes: Vec<Change>,
-    },
-    Ready {
-        prior: Vec<Change>,
-        result: MatchResult,
-        report: Report,
-    },
-}
 
 impl MatchDone {
     const fn matched(prior: Vec<Change>, changes: Vec<Change>, report: Report) -> Self {
@@ -100,19 +57,6 @@ impl MatchDone {
             Self::Judged { prior, .. } | Self::Ready { prior, .. } => Some(prior),
         }
     }
-}
-
-#[derive(Debug)]
-pub(super) enum PosterReading {
-    NotThisWeek,
-    Block(String),
-}
-
-#[derive(Debug, Default)]
-pub(super) struct MatchEntry {
-    first_tried: Option<OffsetDateTime>,
-    done: MatchDone,
-    poster: Option<PosterReading>,
 }
 
 impl MatchEntry {

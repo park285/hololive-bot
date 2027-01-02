@@ -1,4 +1,4 @@
-use super::{Construct, SplitError};
+use super::error::{Construct, SplitError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {

@@ -4,8 +4,8 @@ use hololive_alarm_core::payload::Stream;
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
-use super::is_upcoming;
 use super::policy::{Policy, Window};
+use super::stream::is_upcoming;
 
 #[cfg(test)]
 mod tests;

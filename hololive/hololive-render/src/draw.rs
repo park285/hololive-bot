@@ -17,6 +17,7 @@ pub mod color;
 pub mod geom;
 pub mod image;
 pub mod num;
+mod outline_cache;
 pub mod resample;
 pub mod text;
 pub mod unicode;

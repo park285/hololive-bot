@@ -64,6 +64,56 @@ fn assert_one_unknown_command(state: &DurableState<FakeBot, FakeIris>) {
 }
 
 #[tokio::test]
+async fn abandoning_a_running_command_releases_its_heartbeat_and_allows_reclaim() {
+    let (_dir, store) = open_store().await;
+    let state = build_state(
+        &store,
+        test_durable_config(),
+        Arc::new(FakeBot::held()),
+        Arc::new(FakeIris::new(vec![], vec![])),
+    );
+    admit_test_inbox(&state, "m-fence", "10", PAYLOAD).await;
+    let running = Arc::clone(&state);
+    let task = tokio::spawn(async move {
+        process_next_inbox(&running, &CancellationToken::new(), &running.wakeups.inbox).await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state.bot.calls.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("command started");
+    task.abort();
+    assert!(task.await.expect_err("abandoned command").is_cancelled());
+    let inbox = state.repos.inbox.clone();
+    let attempts = state.config.inbox_max_attempts;
+    let retained = Arc::downgrade(&state);
+    drop(state);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while retained.upgrade().is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("no detached heartbeat retains the command");
+    fixture::write(&store, |tx, now| {
+        tx.execute(
+            "UPDATE bot_webhook_inbox SET lease_until = ?1 WHERE status = 'processing'",
+            [now - 1],
+        )
+    })
+    .await
+    .expect("expire the abandoned lease");
+    let reclaimed = inbox
+        .reclaim_expired(attempts, attempts)
+        .await
+        .expect("reclaim");
+    assert_eq!((reclaimed.requeued, reclaimed.abandoned), (1, 0));
+    store.close().await.expect("close");
+}
+
+#[tokio::test]
 async fn a_fast_handler_cannot_beat_the_initial_ownership_deadline() {
     let (_dir, store) = open_store().await;
     let config = test_durable_config();

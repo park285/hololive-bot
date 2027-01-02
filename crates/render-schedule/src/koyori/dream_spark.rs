@@ -6,13 +6,12 @@ use hololive_render::draw::geom::{Arc, Rect, Shape, dash, deg, line, poly, pt, r
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, arch_shape, draw_off_inline,
-    draw_photo_clipped, draw_slot_list, empty_dash, fit_name, necktie_charm, std_row_style,
+    DayRows, HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, arch_shape, draw_off_inline,
+    draw_photo_clipped, fit_name, necktie_charm, std_row_style,
 };
-use crate::layout::{RowStyle, Spec};
+use crate::layout::RowStyle;
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{crescent, pose};
-use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const STAGE_BG_0: Rgba = hex(0x161024);
@@ -149,16 +148,12 @@ fn backdrop(c: &mut Canvas<'_>, sheet: Rect) {
 fn curtain_flutes(c: &mut Canvas<'_>, sheet: Rect, card: &Shape) {
     c.clip(card, 1.0, |l| {
         let mut x = sheet.x;
-        let mut idx = 0u32;
         while x < sheet.right() {
-            if idx.is_multiple_of(2) {
-                l.fill(
-                    &rect(x, sheet.y, 26.0, NOTCH_Y - sheet.y),
-                    rgba(0xFF5C8D, 0.032),
-                );
-            }
-            x += 26.0;
-            idx += 1;
+            l.fill(
+                &rect(x, sheet.y, 26.0, NOTCH_Y - sheet.y),
+                rgba(0xFF5C8D, 0.032),
+            );
+            x += 52.0;
         }
         l.glow(
             pt(870.0, 166.0),
@@ -254,25 +249,8 @@ fn stage_portrait(c: &mut Canvas<'_>, v: &View<'_>) {
 }
 
 fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
-    let time_x = 216.0;
-    let right_x = area.right() - 6.0;
     let pal = slot_pal();
-    let spec = Spec {
-        st: &ROW,
-        inner_w: right_x - time_x,
-        avail: area.h,
-        gap: 0.0,
-        min_row: 76.0,
-        pad: 12.0,
-    };
-    let fit = fit_rows(c.f, &v.days, &spec);
-    let ctx = RowCtx {
-        k: fit.k,
-        time_x,
-        time_w: fit.time_w,
-        title_x: fit.title_x,
-        right: right_x,
-    };
+    let fit = DayRows::fit(c, &v.days, &ROW, 216.0, area.right() - 6.0, area.h);
     let mut ry = area.y;
     for (i, cell) in fit.cells.iter().enumerate() {
         if cell.d.off() {
@@ -288,27 +266,9 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
                 rgba(0xE6C474, 0.22),
             );
         }
-        day_row(c, area.x, &pal, cell, ctx, ry);
+        date_column(c, area.x, cell.d, (ry, cell.h, ry + cell.h / 2.0));
+        fit.draw_content(c, cell, ry, &pal, rgba(0xE6C474, 0.30), off_row);
         ry += cell.h;
-    }
-}
-
-fn day_row(
-    c: &mut Canvas<'_>,
-    ax: f64,
-    pal: &SlotPalette,
-    cell: &crate::smartrows::Cell,
-    ctx: RowCtx,
-    ry: f64,
-) {
-    let cy = ry + cell.h / 2.0;
-    date_column(c, ax, &cell.d, (ry, cell.h, cy));
-    if cell.d.slots.is_empty() {
-        empty_dash(c, ctx.time_x, cy, rgba(0xE6C474, 0.30));
-    } else if cell.d.off() {
-        off_row(c, &cell.d, ctx, cy, pal.mark);
-    } else {
-        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }
 }
 

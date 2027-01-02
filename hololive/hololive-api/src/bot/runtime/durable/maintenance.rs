@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
-use super::{BOT_COMMAND_STALE_AFTER, DurableState};
+use super::state::DurableState;
+use crate::config::worker_profile::BOT_COMMAND_STALE_AFTER;
 
 const BATCH_SIZE: u32 = 100;
 

@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hololive_shared::metrics::{Families, Metric, Observations};
 
-use super::Reason;
+use super::error::Reason;
 
 const FALLBACK: Metric<'static> = Metric::counter(
     "hololive_holodex_official_schedule_fallback_total",

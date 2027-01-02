@@ -1,6 +1,7 @@
-mod backoff;
+pub mod backoff;
 mod dedup;
 mod filter;
+mod guests;
 mod reverse;
 #[cfg(test)]
 mod tests;
@@ -566,15 +567,17 @@ impl Shared {
             .map_err(|e| SyncFault::Store(Failure::wrap("load schedule poster week terms", e)))?;
         let memo = self.cached_memo(&mut ctx.memo).await?;
         let renderings = earlier_renderings(&terms);
-        let prompt = build_translate_prompt(&TranslateInput {
-            rows: &extracted,
-            zone: "JST",
-            owner: item.owner,
-            named: ctx.named,
-            glossary: &self.config.translation.glossary,
-            renderings: &renderings,
-            memo,
-        });
+        let prompt = build_translate_prompt(
+            &extracted,
+            &TranslateInput {
+                zone: "JST",
+                owner: item.owner,
+                named: ctx.named,
+                glossary: &self.config.translation.glossary,
+                renderings: &renderings,
+                memo,
+            },
+        );
         let checker = RowChecker::new(item.owner, ctx.named);
         let deadline = Instant::now() + translate_budget(&self.config.translation.rows);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Row>, StageError> {

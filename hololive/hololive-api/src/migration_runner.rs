@@ -1,5 +1,6 @@
 mod error;
 mod lineage;
+mod model;
 #[cfg(test)]
 mod tests;
 
@@ -9,36 +10,13 @@ use hololive_db::migration::{File, LockConfig, SessionSettings, with_advisory_lo
 use hololive_db::postgres::{Lease, Pool, TxOptions};
 
 pub use error::{BoxError, Error, Refusal};
+pub use model::{Mode, Outcome};
 
 pub const ADVISORY_LOCK_KEY: i64 = 0x484F_4C4F_4150_4901;
 pub const MAX_STATEMENT_TIMEOUT: Duration = Duration::from_mins(10);
 const SESSION_LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 const SESSION_STATEMENT_TIMEOUT: Duration = Duration::from_mins(4);
 const ADVISORY_UNLOCK_TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Mode {
-    #[default]
-    Migrate,
-    SchemaOnly,
-    Check,
-    ConfigureLoginRoles,
-    Initialize,
-}
-
-impl Mode {
-    const fn migration_window(self) -> bool {
-        matches!(self, Self::SchemaOnly | Self::ConfigureLoginRoles)
-    }
-
-    const fn verify_only(self) -> bool {
-        matches!(self, Self::Check | Self::ConfigureLoginRoles)
-    }
-
-    const fn initialize_only(self) -> bool {
-        matches!(self, Self::Initialize)
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Config {
@@ -61,13 +39,6 @@ impl Config {
             statement_timeout: Some(statement_timeout),
         })
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Outcome {
-    pub applied: usize,
-    pub skipped: usize,
-    pub total: usize,
 }
 
 pub async fn run(

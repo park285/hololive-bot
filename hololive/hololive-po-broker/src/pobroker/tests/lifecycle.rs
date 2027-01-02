@@ -1,3 +1,4 @@
+use crate::pobroker::limits::OPERATION_LIMIT;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,8 +8,10 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep};
 
 use super::super::context::Ctx;
-use super::super::{Broker, ExitReason, OPERATION_LIMIT, State};
-use super::{call, call_with, envelope, error_code, state};
+use super::super::worker::Worker;
+use super::super::{Broker, ExitReason, State};
+use super::{call, call_with, envelope, error_code, reaped, state};
+use crate::testkit::fake_node;
 
 async fn settle() {
     for _ in 0..16 {
@@ -34,6 +37,25 @@ async fn pending_lease_expires_without_another_request() {
         (StatusCode::SERVICE_UNAVAILABLE, "worker_failed")
     );
     assert_eq!(broker.exit_reason(), Some(ExitReason::LeaseExpired));
+}
+
+#[tokio::test]
+async fn lease_expiry_finishes_worker_shutdown_without_a_second_retirement() {
+    let broker = Broker::new("revision", "unused", "unused");
+    let worker = Worker::start(
+        &Ctx::with_timeout(OPERATION_LIMIT),
+        &fake_node("silent"),
+        "unused",
+    )
+    .expect("start worker");
+    broker.lock().worker = Some(Arc::clone(&worker));
+    lease(&broker, State::Ready, Duration::ZERO);
+    tokio::time::timeout(Duration::from_secs(5), broker.inner.closed.cancelled())
+        .await
+        .expect("the expiring lease must finish retirement");
+    reaped(&worker).await;
+    assert_eq!(broker.exit_reason(), Some(ExitReason::LeaseExpired));
+    assert!(broker.worker_diagnostics().is_some());
 }
 
 #[tokio::test(start_paused = true)]

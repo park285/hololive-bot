@@ -12,9 +12,9 @@ use super::livecheck::{
     validate_live_check_envelope,
 };
 use super::model::{
-    Completeness, Continuity, LeaseProof, ObservationKind, Provider, SCHEMA_VERSION_V1,
+    Completeness, Continuity, DecodeInput, LeaseProof, ObservationKind, Provider, SCHEMA_VERSION_V1,
 };
-use super::payload::{Canonical, DecodeInput, canonical_json, canonical_payload_and_scope};
+use super::payload::{Canonical, canonical_json, canonical_payload_and_scope};
 use super::text::{sha256_hex, valid_sha256_hex, validate_bounded_text};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

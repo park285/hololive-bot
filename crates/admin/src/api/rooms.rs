@@ -7,7 +7,7 @@ use http::StatusCode;
 use iris_client::RoomSummary;
 use serde::{Deserialize, Serialize};
 
-use super::Api;
+use super::context::Api;
 use super::reply;
 use super::request::Call;
 use super::router::Room;

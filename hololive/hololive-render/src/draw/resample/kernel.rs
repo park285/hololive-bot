@@ -1,6 +1,18 @@
 use std::ops::Range;
 
-use super::super::num::{ceil, floor};
+use super::super::geom::Affine;
+use super::super::num::{ceil, floor, trunc};
+
+pub(super) fn rounded_wide_to_u8(f: f64) -> u8 {
+    let i = trunc(f + 0.5).clamp(0, 0xffff);
+    u16::try_from(i).unwrap_or(0).to_be_bytes()[0]
+}
+
+pub(super) struct InvTransform {
+    pub(super) m: Affine,
+    pub(super) bx: i32,
+    pub(super) by: i32,
+}
 
 const SUPPORT: f64 = 2.0;
 

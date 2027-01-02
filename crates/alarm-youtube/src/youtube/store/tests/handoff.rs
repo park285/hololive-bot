@@ -1,3 +1,4 @@
+use crate::youtube::store::connection::SETTLEMENT_DEADLINE;
 use std::assert_matches;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,8 +12,7 @@ use crate::youtube::store::apply::{Attempted, Plan, Transition, apply_rows};
 use crate::youtube::store::claim::completion_transitions;
 use crate::youtube::store::{
     AGGREGATE_FAILED_ERROR, ApplyError, ApplyOutcome, ApplyResult, CleanupCursor, CleanupGuard,
-    CommitAdjudication, HandoffClaim, HandoffFailure, HandoffReason, SETTLEMENT_DEADLINE, Store,
-    StoreError,
+    CommitAdjudication, HandoffClaim, HandoffFailure, HandoffReason, Store, StoreError,
 };
 
 const DUE: Statement = Statement::asset(

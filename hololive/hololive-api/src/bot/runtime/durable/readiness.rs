@@ -6,7 +6,7 @@ use tokio::sync::Notify;
 use tokio::time::{timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 
-use super::ReplyDeliveryClient;
+use super::ports::ReplyDeliveryClient;
 use crate::bot::orchestration::lifecycle::{IRIS_PING_INTERVAL, IRIS_PING_TIMEOUT};
 use crate::bot::runtime::metrics::DurableMetrics;
 

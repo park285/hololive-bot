@@ -60,7 +60,13 @@ impl Collector for Scripted {
         let failure = *self.failure.lock().expect("failure lock");
         std::future::ready(failure.map_or_else(
             || Ok(self.observations.lock().expect("observations lock").clone()),
-            |code| Err(CollectionError::new(code)),
+            |code| {
+                let mut error = CollectionError::new(code);
+                if code == ErrorCode::RateLimited {
+                    error.cooldown = std::time::Duration::from_secs(180);
+                }
+                Err(error)
+            },
         ))
     }
 }
@@ -316,6 +322,49 @@ async fn authentication_needs_two_strikes_before_it_waits_for_a_candidate() {
         .await
         .expect("candidate promoted");
     assert_eq!(fixture.state().await[0], "connected");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn active_and_candidate_rate_limits_start_when_the_delayed_response_arrives() {
+    for active in [false, true] {
+        let now = OffsetDateTime::now_utc();
+        let fixture = Fixture::new(now).await;
+        fixture.submit(&cookies('a', 'b'), 0).await;
+        if active {
+            fixture.runner.run_once(now - CYCLE).await.expect("promote");
+        }
+        fixture.collector().fail(Some(ErrorCode::RateLimited));
+        let poll = super::PollTime {
+            started_at: now,
+            timer: std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(80))
+                .unwrap(),
+        };
+        assert_eq!(
+            collection(fixture.runner.run_poll(poll).await),
+            ErrorCode::RateLimited
+        );
+        let next = fixture
+            .runner
+            .sessions
+            .snapshot()
+            .await
+            .unwrap()
+            .next_check_at
+            .unwrap();
+        let next = OffsetDateTime::from(next);
+        assert!(next >= now + Duration::seconds(260) - Duration::milliseconds(1));
+        let calls = fixture.collector().calls();
+        fixture
+            .runner
+            .run_once(next - Duration::milliseconds(1))
+            .await
+            .unwrap();
+        assert_eq!(fixture.collector().calls(), calls);
+        fixture.collector().fail(None);
+        fixture.runner.run_once(next).await.unwrap();
+        assert_eq!(fixture.collector().calls(), calls + 1);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

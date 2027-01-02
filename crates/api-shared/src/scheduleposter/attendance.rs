@@ -3,7 +3,10 @@ use time::OffsetDateTime;
 
 use super::pg::Columns;
 use super::sql::{CLAIM_COLLAB, SETTLE_COLLAB};
-use super::{Error, Store, db};
+use super::{
+    connection::Store,
+    error::{Error, db},
+};
 
 pub struct CollabInput {
     pub video_id: String,

@@ -3,42 +3,18 @@ use hololive_render::draw::geom::{Rect, mv, rect, xf};
 use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Face, center, left, tracked, txt};
 
-use super::Theme;
 use super::gfx::{Hatch, fill_all, fill_hatch, stroke_inset_rect};
+use super::layout::WIDTH;
 use super::layout::{
     MonthGrid, POSTER_BOARD_W, POSTER_BOARD_X, POSTER_COL_W, POSTER_GRID_W, POSTER_GRID_X,
     POSTER_OBI_H, Poster, multi_days,
 };
+use super::model::DOW_KO;
 use super::model::{Spec, group_by_day};
-use super::palette::{Palette, palette, spot_color};
-use super::poster_cells;
+use super::page::Theme;
+use super::palette::{palette, spot_color, tokens::Palette};
+use super::poster_cells::{self, Sheet, column_x};
 use super::poster_index::{Colophon, colophon_lines, draw_colophon, roster_rows};
-use super::prism::{ByDay, DOW_KO, WIDTH};
-
-pub struct Sheet<'a, 'p> {
-    pub spec: &'a Spec<'p>,
-    pub lay: &'a Poster,
-    pub p: &'a Palette,
-    pub by_day: &'a ByDay<'a, 'p>,
-}
-
-impl Sheet<'_, '_> {
-    pub const fn has_entries(&self) -> bool {
-        !self.spec.entries.is_empty()
-    }
-
-    pub const fn active_days(&self) -> usize {
-        self.by_day.len()
-    }
-
-    pub fn cells_top(&self) -> f64 {
-        self.lay.grid_top() + self.lay.dow_h
-    }
-}
-
-pub fn column_x(col: i32) -> f64 {
-    POSTER_GRID_X + f64::from(col) * POSTER_COL_W
-}
 
 pub fn paint(c: &mut Canvas<'_>, spec: &Spec<'_>, theme: Theme) {
     let by_day = group_by_day(&spec.entries);

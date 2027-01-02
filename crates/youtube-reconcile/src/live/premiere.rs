@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use hololive_model::contracts::sourceobservation::sha256_hex;
 use hololive_youtube_canonical::model::LiveStatus;
 
-use super::{SessionState, State};
+use super::model::{SessionState, State};
 use crate::{Application, EntityKind, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

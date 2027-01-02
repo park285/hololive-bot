@@ -1,4 +1,4 @@
-use super::store::Delivery;
+use super::delivery::Delivery;
 use super::{DeliveryStatus, LedgerStatus};
 
 #[cfg(test)]

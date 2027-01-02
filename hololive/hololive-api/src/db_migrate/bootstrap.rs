@@ -5,8 +5,8 @@ use hololive_db::postgres::{
 };
 use hololive_shared::secret::Secret;
 
-use super::Pools;
 use super::connection::{self, ConnectionError, Login, raw, raw_or};
+use super::pools::Pools;
 
 const ADMIN_PASSWORD: &str = "POSTGRES_ADMIN_PASSWORD";
 const DEFAULT_ADMIN: &str = "postgres_admin";

@@ -4,6 +4,8 @@ mod phases;
 mod server;
 mod startup;
 
+use crate::pobroker::limits::OPERATION_LIMIT;
+use crate::pobroker::worker::WorkerDiagnostics;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,7 +19,7 @@ use tokio::time::{Instant, timeout};
 
 use super::context::Ctx;
 use super::worker::Worker;
-use super::{Broker, ExitReason, OPERATION_LIMIT, WorkerDiagnostics};
+use super::{Broker, ExitReason};
 use crate::testkit::fake_node;
 
 fn broker(script: &str) -> Broker {

@@ -1,3 +1,7 @@
+use crate::projection::builder::Builder;
+use crate::projection::model::Projection;
+use crate::projection::model::TargetReason;
+use crate::projection::model::TargetSpec;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -9,7 +13,7 @@ use hololive_shared::sha256::sha256;
 
 use super::super::normalize::truncate_micros;
 use super::super::store::load_reasons;
-use super::super::{Builder, Error, Projection, Refreshed, Refresher, TargetReason, TargetSpec};
+use super::super::{Error, Refreshed, Refresher};
 
 pub const ROLE: &str = "hololive_runtime";
 pub const CHANNEL_A: &str = "channel:a";

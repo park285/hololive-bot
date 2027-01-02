@@ -4,8 +4,8 @@ use hololive_model::contracts::sourceobservation::{
     CollectionErrorCode, FailureClass, ObservationKind as Kind,
 };
 
-use super::{JobMembership, invariant};
-use crate::collecterr::CollectError;
+use super::job::JobMembership;
+use crate::collecterr::{CollectError, invariant};
 
 const MAX_SUBJECT_BYTES: usize = 256;
 
@@ -62,14 +62,13 @@ impl TargetSnapshot {
         if max_rows == 0 {
             return Err(invariant("projection snapshot roster cap is invalid"));
         }
-        let mut subjects = BTreeMap::new();
         let mut total = 0_usize;
-        for kind in kinds {
-            let mut roster = rows
-                .remove(&kind)
+        for kind in &kinds {
+            let roster = rows
+                .get_mut(kind)
                 .ok_or_else(|| invariant("projection snapshot is missing a requested kind"))?;
             roster.sort_unstable();
-            validate_roster(&roster)?;
+            validate_roster(roster)?;
             total += roster.len();
             if total > max_rows {
                 return Err(CollectError::new(
@@ -78,9 +77,8 @@ impl TargetSnapshot {
                     "target roster exceeds configured limit",
                 ));
             }
-            subjects.insert(kind, roster);
         }
-        if !rows.is_empty() {
+        if rows.len() != kinds.len() {
             return Err(invariant(
                 "projection snapshot contains an unrequested kind",
             ));
@@ -89,7 +87,7 @@ impl TargetSnapshot {
             generation,
             membership: JobMembership::CurrentProjection,
             exact_subject: None,
-            subjects,
+            subjects: rows,
         })
     }
 

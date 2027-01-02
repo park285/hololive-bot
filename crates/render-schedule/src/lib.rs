@@ -15,6 +15,7 @@
     reason = "curve and pattern stepping accumulates float deltas across geometry loops"
 )]
 
+mod card;
 mod fallback;
 mod koyori;
 mod kyoko;
@@ -33,15 +34,14 @@ mod tsuzuri_rich;
 
 use std::sync::Arc;
 
-use hololive_render::Photo;
 use hololive_render::draw::canvas::Canvas;
 use hololive_render::draw::encode_png;
 use hololive_render::draw::image::Image;
 use hololive_render::draw::text::{Fallback, Fonts};
-use png::EncodingError;
-use thiserror::Error;
-use time::{Date, OffsetDateTime};
 
+use self::theme::Theme;
+
+pub use card::{Card, InvalidCard, Item, ItemError, MAX_ITEMS, RenderError, Status};
 pub use hololive_render::draw::MAX_CONCURRENT_RENDERS;
 pub use hololive_render::draw::text::{FontError, FontSet};
 pub use prepare::same_text;
@@ -49,104 +49,7 @@ pub use prepare::same_text;
 #[cfg(test)]
 mod tests;
 
-pub const MAX_ITEMS: usize = 100;
 pub const MAX_PAGE_BYTES: usize = 20 << 20;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::IntoStaticStr)]
-#[strum(const_into_str, serialize_all = "snake_case")]
-pub enum Status {
-    Planned,
-    Tentative,
-    Cancelled,
-    Off,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
-    pub day: Date,
-    pub start: String,
-    pub end: String,
-    pub prev_start: String,
-    pub moved_from: Option<Date>,
-    pub converted: bool,
-    pub from_post: bool,
-    pub status: Status,
-    pub title: String,
-    pub with: Vec<String>,
-    pub place: String,
-    pub tags: Vec<String>,
-    pub note: String,
-    pub highlight: bool,
-}
-
-impl Item {
-    #[must_use]
-    pub const fn new(day: Date, status: Status) -> Self {
-        Self {
-            day,
-            start: String::new(),
-            end: String::new(),
-            prev_start: String::new(),
-            moved_from: None,
-            converted: false,
-            from_post: false,
-            status,
-            title: String::new(),
-            with: Vec::new(),
-            place: String::new(),
-            tags: Vec::new(),
-            note: String::new(),
-            highlight: false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Card {
-    pub channel_id: String,
-    pub member_name: String,
-    pub week_start: Date,
-    pub week_end: Date,
-    pub extracted_at: OffsetDateTime,
-    pub items: Vec<Item>,
-    pub photo: Option<Photo>,
-    pub variant: Option<String>,
-    pub provisional: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum ItemError {
-    #[error("invalid time {0:?}")]
-    InvalidTime(String),
-    #[error("previous start")]
-    PreviousStart(#[source] Box<Self>),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum InvalidCard {
-    #[error("week {start}..{end}")]
-    Week { start: Date, end: Date },
-    #[error("{0} items exceed {MAX_ITEMS}")]
-    TooManyItems(usize),
-    #[error("item {number}")]
-    Item {
-        number: usize,
-        #[source]
-        source: ItemError,
-    },
-    #[error("unknown schedule card variant {variant:?}")]
-    UnknownVariant { variant: String },
-}
-
-#[derive(Debug, Error)]
-pub enum RenderError {
-    #[error("invalid schedule card")]
-    InvalidCard(#[from] InvalidCard),
-    #[error("schedule exceeds image budget")]
-    Budget,
-    #[error("encode schedule card png")]
-    Encode(#[from] EncodingError),
-}
 
 #[must_use]
 pub fn variants(channel_id: &str) -> Vec<&'static str> {
@@ -159,7 +62,7 @@ fn variant_of(card: &Card) -> Option<&str> {
     card.variant.as_deref().filter(|v| !v.is_empty())
 }
 
-fn classic_theme(card: &Card) -> Result<theme::Theme, RenderError> {
+fn classic_theme(card: &Card) -> Result<Theme, RenderError> {
     let Some(variant) = variant_of(card) else {
         return Ok(theme::theme_for(&card.channel_id));
     };
@@ -208,8 +111,36 @@ impl Renderer {
         let theme = classic_theme(card)?;
         let view = prepare::prepare(card, &|c| fonts.covers(c))?;
         let mut canvas = canvas(fonts);
-        self.backgrounds.paint(theme, &mut canvas, &view);
+        self.paint_theme(theme, &mut canvas, &view);
         Ok(canvas)
+    }
+
+    fn paint_theme(&self, theme: Theme, c: &mut Canvas<'_>, v: &prepare::View<'_>) {
+        let bg = self.backgrounds.for_theme(theme);
+        match theme {
+            Theme::Tsuzuri => tsuzuri::render(c, v, bg),
+            Theme::TsuzuriPostageDiary => tsuzuri_rich::diary::render(c, v, bg),
+            Theme::TsuzuriAirmailEnvelope => tsuzuri_rich::airmail::render(c, v, bg),
+            Theme::TsuzuriRoyalPostUniform => tsuzuri_rich::royal::render(c, v, bg),
+            Theme::Kyoko => kyoko::render(c, v, bg),
+            Theme::KyokoPolishedLight => kyoko_polished::render(c, v, &kyoko_polished::LIGHT, bg),
+            Theme::KyokoPolishedDark => kyoko_polished::render(c, v, &kyoko_polished::DARK, bg),
+            Theme::Sopia => sopia::render(c, v, bg),
+            Theme::SopiaPastelOrbit => sopia_rich::pastel::render(c, v, bg),
+            Theme::SopiaDeepSpaceHud => sopia_rich::hud::render(c, v, bg),
+            Theme::SopiaCyberSciencePop => sopia_rich::cyber::render(c, v, bg),
+            Theme::Mela => mela::render(c, v, bg),
+            Theme::MelaAquaMatsuri => mela_rich::aqua::render(c, v, bg),
+            Theme::MelaHikeshiNight => mela_rich::hikeshi::render(c, v, bg),
+            Theme::MelaDualToneShrine => mela_rich::shrine::render(c, v, bg),
+            Theme::Koyori => koyori::candy::render(c, v, bg),
+            Theme::KoyoriAsakoyoMorning => koyori::morning::render(c, v, bg),
+            Theme::KoyoriEditorialPink => koyori::editorial::render(c, v, bg),
+            Theme::KoyoriDreamSpark => koyori::dream_spark::render(c, v, bg),
+            Theme::KoyoriLabcoatEditorial => koyori::labcoat::render(c, v, bg),
+            Theme::KoyoriLabChalkboard => koyori::chalkboard::render(c, v, bg),
+            Theme::Fallback => fallback::render(c, v),
+        }
     }
 
     fn paint_classic(&self, card: &Card) -> Result<Image, RenderError> {

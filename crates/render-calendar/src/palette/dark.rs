@@ -1,6 +1,6 @@
 use hololive_render::draw::color::hex;
 
-use super::{Pair, Palette, PortraitFrame, SpotTone};
+use super::tokens::{Palette, PortraitFrame, SpotTone, pair};
 
 pub const CREAM_BROMIDE: [Palette; 2] = [
     Palette {
@@ -12,10 +12,7 @@ pub const CREAM_BROMIDE: [Palette; 2] = [
         hatch_thickness: 2.2,
         month_tile: Some(hex(0x1B6EC2)),
         date_tab: None,
-        cell_stamp: Some(Pair {
-            bg: hex(0xEEB438),
-            fg: hex(0x131D2E),
-        }),
+        cell_stamp: Some(pair(0xEEB438, 0x131D2E)),
         active_frame: None,
         top_rule: Some(hex(0x1B6EC2)),
         outer_canvas: hex(0x0C121D),
@@ -73,10 +70,7 @@ pub const CREAM_BROMIDE: [Palette; 2] = [
         hatch_thickness: 2.2,
         month_tile: Some(hex(0xC9335A)),
         date_tab: None,
-        cell_stamp: Some(Pair {
-            bg: hex(0xF2B63D),
-            fg: hex(0x1F1624),
-        }),
+        cell_stamp: Some(pair(0xF2B63D, 0x1F1624)),
         active_frame: None,
         top_rule: Some(hex(0xC9335A)),
         outer_canvas: hex(0x130E16),
@@ -136,14 +130,8 @@ pub const KUROKAMI_RISOGRAPH: [Palette; 2] = [
         flush_roster: false,
         hatch_thickness: 2.2,
         month_tile: None,
-        date_tab: Some(Pair {
-            bg: hex(0xE0A83B),
-            fg: hex(0x162225),
-        }),
-        cell_stamp: Some(Pair {
-            bg: hex(0xE8E3D3),
-            fg: hex(0x162225),
-        }),
+        date_tab: Some(pair(0xE0A83B, 0x162225)),
+        cell_stamp: Some(pair(0xE8E3D3, 0x162225)),
         active_frame: Some(hex(0xE0A83B)),
         top_rule: None,
         outer_canvas: hex(0x0E1517),
@@ -200,14 +188,8 @@ pub const KUROKAMI_RISOGRAPH: [Palette; 2] = [
         flush_roster: false,
         hatch_thickness: 2.2,
         month_tile: None,
-        date_tab: Some(Pair {
-            bg: hex(0xE65A46),
-            fg: hex(0x241916),
-        }),
-        cell_stamp: Some(Pair {
-            bg: hex(0xF4DFC4),
-            fg: hex(0x241916),
-        }),
+        date_tab: Some(pair(0xE65A46, 0x241916)),
+        cell_stamp: Some(pair(0xF4DFC4, 0x241916)),
         active_frame: Some(hex(0xE65A46)),
         top_rule: None,
         outer_canvas: hex(0x151110),

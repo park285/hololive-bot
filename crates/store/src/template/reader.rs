@@ -8,7 +8,7 @@ use templates_sqlite::{Error, Snapshot, TemplateReader};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 
-use super::{check_entries, contract};
+use super::{bundle::check_entries, engine::contract};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stamp {

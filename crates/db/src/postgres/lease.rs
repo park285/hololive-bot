@@ -12,9 +12,9 @@ use tokio_postgres::types::ToSql;
 use tokio_postgres::{CancelToken, IsolationLevel, Row};
 use tokio_util::task::TaskTracker;
 
-use super::Error;
+use super::connector::Connector;
+use super::error::Error;
 use super::options::CancelPolicy;
-use super::pool::Connector;
 use super::statement::Statement;
 use super::transport::Transport;
 

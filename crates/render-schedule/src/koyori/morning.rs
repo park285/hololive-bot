@@ -4,13 +4,12 @@ use hololive_render::draw::geom::{Rect, Shape, circle, deg, line, poly, pt, rect
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, StickerLayer, TagMode, TimeMode, cap_left_rounded,
-    draw_off_inline, draw_photo_clipped, draw_slot_list, draw_sticker_name, empty_dash, fit_name,
+    DayRows, HASHTAG, OffInks, RowCtx, SlotPalette, StickerLayer, TagMode, TimeMode,
+    cap_left_rounded, draw_off_inline, draw_photo_clipped, draw_sticker_name, fit_name,
     std_row_style,
 };
-use crate::layout::{RowStyle, Spec};
+use crate::layout::RowStyle;
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
-use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const CORAL: Rgba = hex(0xFF5484);
@@ -180,34 +179,20 @@ fn rows(c: &mut Canvas<'_>, board: Rect, v: &View<'_>) {
     let time_x = board.x + stub_w + 26.0;
     let right_x = board.right() - 26.0;
     let pal = slot_pal();
-    let spec = Spec {
-        st: &ROW,
-        inner_w: right_x - time_x,
-        avail: board.h - pad_v * 2.0,
-        gap: 0.0,
-        min_row: 76.0,
-        pad: 12.0,
-    };
-    let fit = fit_rows(c.f, &v.days, &spec);
-    let ctx = RowCtx {
-        k: fit.k,
-        time_x,
-        time_w: fit.time_w,
-        title_x: fit.title_x,
-        right: right_x,
-    };
+    let avail = board.h - pad_v * 2.0;
+    let fit = DayRows::fit(c, &v.days, &ROW, time_x, right_x, avail);
     let mut ry = board.y + pad_v;
     for (i, cell) in fit.cells.iter().enumerate() {
         let wd = weekday(cell.d.date);
-        if wd == 2 {
+        let highlight = match wd {
+            2 => Some(hex(0xFFF8E0)),
+            _ if cell.d.off() => Some(hex(0xFFF5F3)),
+            _ => None,
+        };
+        if let Some(color) = highlight {
             c.fill(
                 &Rect::new(board.x + 10.0, ry + 3.0, board.w - 20.0, cell.h - 6.0).rrect(12.0),
-                hex(0xFFF8E0),
-            );
-        } else if cell.d.off() {
-            c.fill(
-                &Rect::new(board.x + 10.0, ry + 3.0, board.w - 20.0, cell.h - 6.0).rrect(12.0),
-                hex(0xFFF5F3),
+                color,
             );
         }
         if i > 0 {
@@ -217,33 +202,13 @@ fn rows(c: &mut Canvas<'_>, board: Rect, v: &View<'_>) {
                 hex(0xF0DFCE),
             );
         }
-        day_row(c, board.x, stub_w, &pal, cell, ctx, ry);
+        day_stub(c, Rect::new(board.x, ry, stub_w, cell.h), cell.d, wd);
+        fit.draw_content(c, cell, ry, &pal, hex(0xE8C9B5), off_row);
         ry += cell.h;
     }
 }
 
-fn day_row(
-    c: &mut Canvas<'_>,
-    bx: f64,
-    stub_w: f64,
-    pal: &SlotPalette,
-    cell: &crate::smartrows::Cell,
-    ctx: RowCtx,
-    ry: f64,
-) {
-    let cy = ry + cell.h / 2.0;
-    day_stub(c, Rect::new(bx, ry, stub_w, cell.h), &cell.d);
-    if cell.d.slots.is_empty() {
-        empty_dash(c, ctx.time_x, cy, hex(0xE8C9B5));
-    } else if cell.d.off() {
-        off_row(c, &cell.d, ctx, cy, pal.mark);
-    } else {
-        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
-    }
-}
-
-fn day_stub(c: &mut Canvas<'_>, b: Rect, d: &Day) {
-    let wd = weekday(d.date);
+fn day_stub(c: &mut Canvas<'_>, b: Rect, d: &Day, wd: usize) {
     let (bar_c, num_c, dow_c) = match wd {
         2 => (ORANGE, hex(0xD45A00), hex(0xB84E00)),
         6 => (SKY, hex(0x0E84B3), hex(0x1897C7)),

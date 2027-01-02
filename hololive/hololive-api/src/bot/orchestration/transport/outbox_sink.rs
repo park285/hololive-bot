@@ -21,7 +21,7 @@ mod notice;
 pub use notice::NoticeReplySink;
 
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
-pub const MAX_TEXT_FILE_BYTES: usize = 30 << 20;
+pub use entries::{EmissionSpec, MAX_TEXT_FILE_BYTES};
 
 pub trait ReplyOutboxWriter: Send + Sync {
     fn record_reply(
@@ -115,14 +115,6 @@ const fn format_for_open_chat(is_open: bool) -> Format {
     } else {
         Format::Plain
     }
-}
-
-pub struct EmissionSpec<'a> {
-    pub room: &'a str,
-    pub identity: &'a str,
-    pub ordinal: u64,
-    pub format: Format,
-    pub reply: StoredReply,
 }
 
 pub struct OutboxTransport<W, L> {

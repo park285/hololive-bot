@@ -7,12 +7,16 @@ use hololive_model::youtube::contentid::logical_id;
 use hololive_model::youtube::timestamp::canonical;
 use hololive_model::youtube::tracking::LATENCY_EXCEEDED_MILLIS;
 
-use super::apply::{Attempted, Plan, Transition, apply_rows, readback_until};
+use super::apply::{
+    ApplyError, ApplyOutcome, ApplyResult, Attempted, Plan, Transition, apply_rows, readback_until,
+};
 use super::claim::{HandoffAdmission, StartedOperation, completion_transitions, transitioned_at};
 use super::ledger::{LedgerWrite, load_ledger, record_ledger};
 use super::{
-    ApplyError, ApplyOutcome, ApplyResult, SETTLEMENT_DEADLINE, Store, StoreError, column, millis,
-    parsed,
+    connection::{SETTLEMENT_DEADLINE, Store},
+    error::StoreError,
+    rows::{column, parsed},
+    sql::millis,
 };
 use crate::youtube::LedgerStatus;
 
@@ -38,7 +42,7 @@ pub(super) async fn mark_alarms_sent(
     owner_ids: &[i64],
     sent_at: SystemTime,
 ) -> Result<(), StoreError> {
-    let ids = super::sorted_unique(owner_ids.iter().copied());
+    let ids = super::sql::sorted_unique(owner_ids.iter().copied());
     if ids.is_empty() {
         return Ok(());
     }

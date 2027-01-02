@@ -1,9 +1,26 @@
 use std::time::SystemTime;
 
 use hololive_db::postgres::{self, FromSql, Querier, Row, Statement, Tx};
+use hololive_model::contracts::sourceobservation::ObservationKind;
 
+use super::error::Invalid;
 use super::normalize::poll_interval_ms;
-use super::{Error, TargetReason, TargetSpec, parse_kind};
+use super::{
+    error::Error,
+    model::{TargetReason, TargetSpec},
+};
+
+pub(super) const KINDS: [ObservationKind; 9] = [
+    ObservationKind::CommunityPage,
+    ObservationKind::VideoList,
+    ObservationKind::ShortsList,
+    ObservationKind::LiveSnapshot,
+    ObservationKind::ChannelProfile,
+    ObservationKind::ChannelPhoto,
+    ObservationKind::Schedule,
+    ObservationKind::ChannelLiveCheck,
+    ObservationKind::VideoLiveCheck,
+];
 
 const ACTIVATE_STAGING: Statement =
     Statement::asset(include_str!("queries/activate_staging_generation.sql"));
@@ -296,4 +313,11 @@ pub async fn load_reasons(tx: &impl Querier, generation: i64) -> Result<Vec<Targ
             })
         })
         .collect()
+}
+
+pub(super) fn parse_kind(value: &str) -> Result<ObservationKind, Error> {
+    KINDS
+        .into_iter()
+        .find(|kind| kind.as_str() == value)
+        .ok_or_else(|| Error::Invalid(Invalid::UnknownKind(value.to_owned())))
 }

@@ -9,7 +9,7 @@ use super::super::application::reconciled;
 use super::super::error::Error;
 use super::super::observation::Observation;
 use super::super::types::Reconciled;
-use super::decode;
+use super::payload::decode;
 
 pub mod absence;
 mod finalizer;
@@ -17,7 +17,7 @@ pub mod persist;
 pub mod state;
 
 pub use persist::{persist_decision, upsert_confirmed_premiere, write_session};
-pub use state::{headless, load as load_state, load_sessions};
+pub use state::{headless, load_sessions};
 
 const LOCK_SUBJECT: Statement = Statement::asset(include_str!("../queries/lock_live_subject.sql"));
 

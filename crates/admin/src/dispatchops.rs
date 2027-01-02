@@ -1,13 +1,17 @@
 use std::time::{Duration, Instant};
 
-use hololive_db::postgres::{self, Lease, Pool, SqlState};
+use hololive_db::postgres::{Lease, Pool};
 
+mod error;
 mod model;
 mod repository;
 mod sql;
 #[cfg(test)]
 mod tests;
 
+pub use error::Error;
+use error::{contended, db};
+pub use model::MAX_REPLAY_SIZE;
 pub use model::{
     Action, ActionPage, Audit, Delivery, DeliveryId, Detail, FailureBreakdown, FailureCount,
     Filter, FilterInput, Page, Replay, Replayed, RequeueRequest, Revision, Settle, SettleAction,
@@ -16,41 +20,7 @@ pub use model::{
 
 pub const PAGE_SIZE: usize = 50;
 pub const FAILURE_BREAKDOWN_LIMIT: i64 = 10;
-pub const MAX_REPLAY_SIZE: usize = 100;
 pub const TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("invalid dispatch operation input")]
-    InvalidInput,
-    #[error("dispatch delivery not found")]
-    NotFound,
-    #[error("dispatch delivery changed or cannot be replayed")]
-    Conflict,
-    #[error("{action}")]
-    Db {
-        action: &'static str,
-        #[source]
-        source: postgres::Error,
-    },
-}
-
-const fn db(action: &'static str) -> impl FnOnce(postgres::Error) -> Error {
-    move |source| Error::Db { action, source }
-}
-
-fn contended(action: &'static str) -> impl FnOnce(postgres::Error) -> Error {
-    move |source| {
-        if matches!(
-            source.code(),
-            Some(&SqlState::T_R_SERIALIZATION_FAILURE | &SqlState::T_R_DEADLOCK_DETECTED)
-        ) {
-            Error::Conflict
-        } else {
-            Error::Db { action, source }
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Repository {

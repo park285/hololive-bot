@@ -93,7 +93,7 @@
 
 - `youtube_live_sessions`·`youtube_live_reconciliation_heads`·`youtube_live_pending_ends`·`youtube_video_availability`의 writer는 `crates/youtube-observation/src` 하나입니다.
   worker·collector의 참조는 읽기 SQL입니다.
-- 세션의 status·관측 시각·메타데이터 정책(ENDED 유지, LIVE→UPCOMING 후퇴 방지, 필드별 관측 시각 우선순위, 저장된 채널·`ended_at` 유지)은 `crates/youtube-reconcile/src/live.rs`의 `reduce`·`finalize_due`와 `crates/youtube-reconcile/src/schedule.rs`의 `reduce`가 정합니다.
+- 세션의 status·관측 시각·메타데이터 정책(ENDED 유지, LIVE→UPCOMING 후퇴 방지, 필드별 관측 시각 우선순위, 저장된 채널·`ended_at` 유지)은 `crates/youtube-reconcile/src/live/session.rs`의 `reduce`, `crates/youtube-reconcile/src/live.rs`의 `finalize_due`와 `crates/youtube-reconcile/src/schedule.rs`의 `reduce`가 정합니다.
   저장은 잠금 안에서 읽은 행과 결과를 비교해 바뀐 행만 씁니다.
   읽은 행이 있으면 그 행 전체가 그대로일 때만 적용되는 `UPDATE`(`repository_live_session_update.sql`), 없으면 `INSERT … ON CONFLICT DO NOTHING`(`repository_live_session_insert.sql`)이며 SQL은 값을 병합하지 않습니다.
   0행 적용은 `Error::LiveSessionConflict`(`crates/youtube-observation/src/error.rs`)로 보고하고 트랜잭션을 되돌리며, YouTube plane은 이를 40001과 같은 재시도 대상으로 분류합니다.

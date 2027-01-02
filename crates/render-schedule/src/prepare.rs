@@ -6,7 +6,7 @@ use icu_normalizer::ComposingNormalizerBorrowed;
 use time::macros::offset;
 use time::{Date, Duration, UtcOffset};
 
-use super::{Card, InvalidCard, Item, ItemError, RenderError, Status};
+use super::card::{Card, InvalidCard, Item, ItemError, RenderError, Status};
 
 pub const DAYS_PER_WEEK: usize = 7;
 const MAX_NAME_RUNES: usize = 40;
@@ -114,9 +114,8 @@ pub fn prepare<'c>(
         from_post[idx] = from_post[idx] || it.from_post && it.status != Status::Cancelled;
     }
     for (i, d) in days.iter_mut().enumerate() {
-        let mut slots = std::mem::take(&mut d.slots);
-        slots.sort_by_key(|s| s.minutes);
-        d.slots = merge_off(slots, from_post[i]);
+        d.slots.sort_by_key(|s| s.minutes);
+        merge_off(&mut d.slots, from_post[i]);
     }
     Ok(View {
         name: clean_text(&card.member_name, MAX_NAME_RUNES, drawable),
@@ -162,7 +161,7 @@ fn validate_week(card: &Card) -> Result<(), RenderError> {
     {
         return Err(invalid(InvalidCard::Week { start, end }));
     }
-    if card.items.len() > super::MAX_ITEMS {
+    if card.items.len() > super::card::MAX_ITEMS {
         return Err(invalid(InvalidCard::TooManyItems(card.items.len())));
     }
     Ok(())
@@ -278,27 +277,18 @@ fn with_phrase(with: &[String], drawable: &dyn Fn(char) -> bool) -> String {
     format!("{joined}{} 함께", with_particle(last))
 }
 
-fn last_word(name: &str) -> Vec<char> {
-    let mut word = Vec::new();
-    let mut in_word = false;
-    for c in strip_roles(name).chars() {
-        if !is_letter(c) && !is_decimal_digit(c) {
-            in_word = false;
-            continue;
-        }
-        if !in_word {
-            word.clear();
-        }
-        word.push(c.to_lowercase().next().unwrap_or(c));
-        in_word = true;
-    }
-    word
-}
-
 pub fn with_particle(name: &str) -> &'static str {
-    let word = last_word(name);
-    let last = word.last().copied().unwrap_or(' ');
-    let tail: String = word.iter().collect();
+    let Some(word) = strip_roles(name)
+        .rsplit(|c| !is_letter(c) && !is_decimal_digit(c))
+        .find(|word| !word.is_empty())
+    else {
+        return "와";
+    };
+    let mut tail = word
+        .chars()
+        .rev()
+        .map(|c| c.to_lowercase().next().unwrap_or(c));
+    let last = tail.next().unwrap_or(' ');
     if ('가'..='힣').contains(&last) {
         return if (u32::from(last) - u32::from('가')) % 28 == 0 {
             "와"
@@ -306,11 +296,12 @@ pub fn with_particle(name: &str) -> &'static str {
             "과"
         };
     }
-    let consonant = "013678".contains(last)
-        || "lmnr".contains(last)
-        || tail.ends_with("ng")
-        || tail.ends_with("ck")
-        || word.len() > 2 && (tail.ends_with("me") || tail.ends_with("ne") || tail.ends_with("le"));
+    let consonant = match last {
+        'g' => tail.next() == Some('n'),
+        'k' => tail.next() == Some('c'),
+        'e' => matches!(tail.next(), Some('l'..='n')) && tail.next().is_some(),
+        _ => "013678lmnr".contains(last),
+    };
     if consonant { "과" } else { "와" }
 }
 
@@ -371,22 +362,20 @@ pub fn same_text(left: &str, right: &str) -> bool {
 
 fn normalized_text(s: &str, drawable: &dyn Fn(char) -> bool) -> String {
     let normalized: Cow<'_, str> = ComposingNormalizerBorrowed::new_nfc().normalize(s);
-    let mapped: String = normalized
-        .chars()
-        .filter_map(|c| {
-            if c.is_control() {
-                Some(' ')
-            } else if is_format(c)
-                || c == char::REPLACEMENT_CHARACTER
-                || (!c.is_whitespace() && !drawable(c))
-            {
-                None
-            } else {
-                Some(c)
+    let mut text = String::new();
+    let mut space = false;
+    for c in normalized.chars() {
+        if c.is_control() || c.is_whitespace() {
+            space = !text.is_empty();
+        } else if !is_format(c) && c != char::REPLACEMENT_CHARACTER && drawable(c) {
+            if space {
+                text.push(' ');
+                space = false;
             }
-        })
-        .collect();
-    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+            text.push(c);
+        }
+    }
+    text
 }
 
 pub fn clean_text(s: &str, max_runes: usize, drawable: &dyn Fn(char) -> bool) -> String {
@@ -396,44 +385,40 @@ pub fn clean_text(s: &str, max_runes: usize, drawable: &dyn Fn(char) -> bool) ->
     } else {
         s
     };
-    let joined = normalized_text(s, drawable);
-    if joined.chars().count() <= max_runes {
-        return joined;
+    let mut text = normalized_text(s, drawable);
+    if let Some((end, _)) = text.char_indices().nth(max_runes) {
+        text.truncate(end);
+        text.pop();
+        if text.ends_with(' ') {
+            text.pop();
+        }
+        text.push('…');
     }
-    let head: String = joined.chars().take(max_runes - 1).collect();
-    format!("{}…", head.trim_end_matches(' '))
+    text
 }
 
-fn merge_off(slots: Vec<Slot>, from_post: bool) -> Vec<Slot> {
-    let mut offs: Vec<Slot> = Vec::new();
-    let mut rest: Vec<Slot> = Vec::new();
-    let mut streaming = false;
-    for s in &slots {
-        match s.status {
-            Status::Off => offs.push(s.clone()),
-            Status::Planned | Status::Tentative => {
-                rest.push(s.clone());
-                streaming = true;
-            }
-            Status::Cancelled => rest.push(s.clone()),
-        }
-    }
-    let marked = offs.iter().any(|s| s.highlight);
-    let Some(first) = offs.first_mut() else {
-        return rest;
+fn merge_off(slots: &mut Vec<Slot>, from_post: bool) {
+    let Some(first) = slots.iter().position(|s| s.status == Status::Off) else {
+        return;
     };
-    first.highlight = marked;
+    let streaming = slots
+        .iter()
+        .any(|s| matches!(s.status, Status::Planned | Status::Tentative));
     if streaming && from_post {
-        return rest;
+        slots.retain(|s| s.status != Status::Off);
+        return;
     }
-    if rest.is_empty() {
-        offs.truncate(1);
-        return offs;
+    if !streaming && slots.iter().any(|s| s.status == Status::Cancelled) {
+        return;
     }
-    if streaming {
-        offs.truncate(1);
-        offs.extend(rest);
-        return offs;
-    }
-    slots
+    let mut off = slots.remove(first);
+    slots.retain(|s| {
+        if s.status == Status::Off {
+            off.highlight |= s.highlight;
+            false
+        } else {
+            true
+        }
+    });
+    slots.insert(0, off);
 }

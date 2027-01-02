@@ -3,9 +3,9 @@ use std::time::SystemTime;
 
 use hololive_db::postgres::{Querier, Statement};
 
-use super::column;
 use super::derive::community_or_short;
 use super::error::WriteError;
+use super::rows::column;
 use crate::model::Tracking;
 
 const LOAD_OUTBOX: Statement =

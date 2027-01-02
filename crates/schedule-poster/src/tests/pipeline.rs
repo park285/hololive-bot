@@ -84,6 +84,27 @@ pub fn x_posts(user: &str, statuses: &Value) -> Vec<Post> {
         .collect()
 }
 
+pub async fn refuse_row_inserts(db: &TestDatabase) {
+    let admin = db.pool().acquire().await.expect("admin");
+    admin
+        .batch_execute(
+            "CREATE FUNCTION refuse_schedule_rows() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'injected save failure'; END $$;
+             CREATE TRIGGER refuse_schedule_rows BEFORE INSERT ON schedule_poster_rows
+             FOR EACH ROW EXECUTE FUNCTION refuse_schedule_rows();",
+        )
+        .await
+        .expect("refuse row inserts");
+}
+
+pub async fn allow_row_inserts(db: &TestDatabase) {
+    let admin = db.pool().acquire().await.expect("admin");
+    admin
+        .batch_execute("DROP TRIGGER refuse_schedule_rows ON schedule_poster_rows;")
+        .await
+        .expect("allow row inserts");
+}
+
 pub struct Pipeline {
     pub db: TestDatabase,
     pub server: Server,

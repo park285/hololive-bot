@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use hololive_collector_core::collecterr::CollectError;
+use hololive_collector_core::collecterr::{CollectError, configuration};
 use hololive_collector_core::collection::{
     CollectResult, CursorReader, JobKind, JobRunner, RunInput, RunOutput, clamp_latency,
     partial_failure_class_allowed,
@@ -15,7 +15,11 @@ use super::client::ContentClient;
 use super::livecheck::{request_failed, same_subject};
 use super::publication::{self, CONTENT_PUBLICATION_MAX_CALLS, Candidate, Entry, Plan, Stored};
 use super::validation::content_identity;
-use super::{MAX_RESULTS_PER_PAGE, Quality, configuration, emit, mapper, max_pages, pagination_of};
+use super::{
+    emission::{Quality, emit},
+    mapper,
+    paging::{MAX_RESULTS_PER_PAGE, max_pages, pagination_of},
+};
 use crate::{ContentKind, ContentRequest, ContentResult, VideoLiveCheckRequest};
 
 pub struct ContentRunner<C, R> {

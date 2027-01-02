@@ -1,7 +1,9 @@
 mod alarm;
+mod args;
 mod broadcast;
 mod errorkey;
 mod misc;
+mod parsed;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -11,15 +13,12 @@ use iris_client::webhook::Message;
 
 use super::command::Command;
 
+use args::normalize;
 pub use errorkey::ErrorKey;
+pub use parsed::Parsed;
+use parsed::parsed;
 
 const DEFAULT_PREFIX: &str = "!";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Parsed {
-    pub command: Command,
-    pub raw_message: String,
-}
 
 #[derive(Clone, Debug)]
 pub struct Adapter {
@@ -101,13 +100,6 @@ fn unknown(text: &str) -> Parsed {
     parsed(Command::Unknown, text)
 }
 
-fn parsed(command: Command, raw: &str) -> Parsed {
-    Parsed {
-        command,
-        raw_message: raw.to_owned(),
-    }
-}
-
 fn normalize_prefix(prefix: &str) -> &str {
     match prefix.trim() {
         "" => DEFAULT_PREFIX,
@@ -119,20 +111,4 @@ fn trim_leading_space_and_zero_width(text: &str) -> &str {
     text.trim_start_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}')
     })
-}
-
-fn normalize(value: &str) -> String {
-    value.trim().to_lowercase()
-}
-
-fn join(args: &[&str]) -> String {
-    args.join(" ").trim().to_owned()
-}
-
-fn parse_int(token: &str) -> Option<i64> {
-    token.parse().ok()
-}
-
-fn parse_positive(token: &str) -> Option<i64> {
-    parse_int(token.trim()).filter(|value| *value > 0)
 }

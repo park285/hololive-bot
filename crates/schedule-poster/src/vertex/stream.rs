@@ -4,7 +4,6 @@ use llm::gemini::DecodeError;
 use llm::gemini::generate::{Chunk, UsageMetadata};
 use llm::sse::{Decoder, LimitError, Limits};
 
-use super::Usage;
 use super::error::VertexError;
 
 pub(super) const LIMITS: Limits = Limits {
@@ -132,7 +131,7 @@ pub(super) struct Streamed {
 }
 
 impl Streamed {
-    pub(super) fn new(model: &str) -> Self {
+    pub(crate) fn new(model: &str) -> Self {
         Self {
             model: model.to_owned(),
             response: Response::default(),
@@ -144,11 +143,11 @@ impl Streamed {
         }
     }
 
-    pub(super) fn spent(&self) -> Usage {
+    pub(crate) fn spent(&self) -> Usage {
         self.spent.clone()
     }
 
-    pub(super) fn close_hop(&mut self) {
+    pub(crate) fn close_hop(&mut self) {
         let Some(hop) = self.hop_usage.take() else {
             return;
         };
@@ -198,7 +197,7 @@ impl Streamed {
         }
     }
 
-    pub(super) fn continuation(&mut self) -> Option<String> {
+    pub(crate) fn continuation(&mut self) -> Option<String> {
         if self.feedback || self.hops >= MAX_CONTINUATION_HOPS {
             return None;
         }
@@ -216,7 +215,7 @@ impl Streamed {
         Some(token)
     }
 
-    pub(super) fn finish(mut self) -> Result<Response, VertexError> {
+    pub(crate) fn finish(mut self) -> Result<Response, VertexError> {
         match &mut self.response.candidate {
             None if !self.feedback => Err(VertexError::Incomplete),
             Some(candidate)
@@ -275,4 +274,19 @@ pub(super) async fn read(
         }
     }
     Ok(())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub model: String,
+    pub prompt: i32,
+    pub tool_use_prompt: i32,
+    pub thoughts: i32,
+    pub output: i32,
+}
+
+impl Usage {
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }

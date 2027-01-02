@@ -6,7 +6,11 @@ use hololive_model::contracts::sourceobservation::ObservationKind;
 use tokio_util::sync::CancellationToken;
 
 use super::error::{Error, Invalid};
-use super::{Repository, begin, column, finish};
+use super::{
+    report::RetentionResult,
+    repository::{Repository, begin, finish},
+    rows::column,
+};
 
 pub const MAX_RETENTION_BATCH_SIZE: usize = 1000;
 pub const MAX_WINDOWS: usize = 8;
@@ -88,18 +92,6 @@ impl RetentionConfig {
             .filter_map(|(kind, age)| Some((kind.as_str(), now.checked_sub(*age)?)))
             .unzip()
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RetentionResult {
-    pub table: Option<&'static str>,
-    pub failed_table: Option<&'static str>,
-    pub deleted: i64,
-    pub scanned: i64,
-    pub traversals: i64,
-    pub backlog_age: Duration,
-    pub backlog_known: bool,
-    pub by_table: Vec<Self>,
 }
 
 impl RetentionResult {

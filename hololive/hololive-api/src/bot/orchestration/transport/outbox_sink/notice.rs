@@ -6,8 +6,9 @@ use hololive_bot_commands::handlers::{
 use hololive_bot_durability::durability::{ReplyInsertOutcome, ReplyOutboxEntry};
 use hololive_store::template::Format;
 
+use super::entries::EmissionSpec;
 use super::entries::{empty_reply, images_entry, push_entry, text_entry, text_file_entry};
-use super::{COMMAND_TIMEOUT, EmissionSpec, NoticeOutboxWriter, OutboxTransport, RoomChatLookup};
+use super::{COMMAND_TIMEOUT, NoticeOutboxWriter, OutboxTransport, RoomChatLookup};
 use crate::bot::official::{self, ImageHost, PushReply, ReplyBuffer};
 
 pub struct NoticeReplySink<W, L> {

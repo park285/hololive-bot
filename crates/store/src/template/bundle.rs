@@ -22,7 +22,7 @@ pub fn defaults() -> serde_json::Result<Bundle> {
 }
 
 pub fn channel_target(name: &str) -> bool {
-    use super::TemplateKey;
+    use super::key::TemplateKey;
     name.parse::<TemplateKey>().is_ok_and(|key| {
         !matches!(
             key,

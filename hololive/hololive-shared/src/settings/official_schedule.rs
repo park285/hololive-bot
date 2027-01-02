@@ -7,8 +7,11 @@ use crate::failure::Failure;
 use crate::runtimepolicy;
 
 use super::{
-    LoadError, OFFICIAL_SCHEDULE_DEFAULT_BASE_URL, OFFICIAL_SCHEDULE_DEFAULT_PAGE_CACHE_TTL,
-    OFFICIAL_SCHEDULE_DEFAULT_TIMEOUT, Strict,
+    providers::{
+        OFFICIAL_SCHEDULE_DEFAULT_BASE_URL, OFFICIAL_SCHEDULE_DEFAULT_PAGE_CACHE_TTL,
+        OFFICIAL_SCHEDULE_DEFAULT_TIMEOUT,
+    },
+    strict::{LoadError, Strict},
 };
 
 pub const DEFAULT_MAX_RESPONSE_BODY_BYTES: i64 = 2 << 20;

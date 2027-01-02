@@ -115,7 +115,10 @@ async fn claim_leases_one_due_row_and_counts_the_attempt() {
             vec![MESSAGE.into()],
         )
         .await;
-    assert_eq!(stored, crate::durability::unix_millis(claimed.lease_until));
+    assert_eq!(
+        stored,
+        crate::durability::convert::unix_millis(claimed.lease_until)
+    );
     assert!(
         claim(&inbox, "token-b").await.is_none(),
         "a leased row is not claimable again"
@@ -145,7 +148,7 @@ async fn heartbeat_returns_the_renewed_lease_deadline() {
             vec![MESSAGE.into()],
         )
         .await;
-    assert_eq!(stored, crate::durability::unix_millis(renewed));
+    assert_eq!(stored, crate::durability::convert::unix_millis(renewed));
     assert_eq!(
         inbox
             .heartbeat(MESSAGE, "token-stale", LEASE)

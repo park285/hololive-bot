@@ -9,7 +9,7 @@ use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 use serde_json::value::{RawValue, to_raw_value};
 
-use super::Error;
+use super::error::Error;
 
 pub const MAX_PUBLISH_BATCH_BYTES: usize = 8 << 20;
 const MAX_CURSOR_BYTES: usize = 16_384;

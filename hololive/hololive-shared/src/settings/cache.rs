@@ -1,6 +1,6 @@
 use envutil::Env;
 
-use super::Strict;
+use super::strict::Strict;
 use crate::failure::{Context, Failure};
 use crate::secret::Secret;
 

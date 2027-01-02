@@ -4,13 +4,18 @@ use std::time::Duration;
 use sqlitedb::rusqlite::types::Value;
 use sqlitedb::rusqlite::{self, OptionalExtension, params, params_from_iter};
 
-use crate::durability::Tx;
+use crate::durability::connection::Tx;
 use time::OffsetDateTime;
 use workercontract::AdmissionResult;
 
 use super::error::{Changed, Error, Invalid, Operation, TxError};
 use super::identity::{self, TERMINAL_REASON_BYTES};
-use super::{ReadyQueueSnapshot, Store, millis_duration, sql, timestamp};
+use super::{
+    connection::Store,
+    convert::{millis_duration, timestamp},
+    queue::ReadyQueueSnapshot,
+    sql,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
 #[strum(const_into_str, serialize_all = "snake_case")]

@@ -3,6 +3,8 @@ use time::Month;
 
 use super::model::{days_in_month, first_weekday};
 
+pub const WIDTH: f64 = hololive_render::draw::canvas::Canvas::CARD_WIDTH;
+
 pub const GRID_PAD_X: f64 = 40.0;
 pub const GRID_CELL_W: f64 = 136.0;
 pub const GRID_CELL_GAP: f64 = 8.0;

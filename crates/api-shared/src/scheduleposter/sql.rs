@@ -2,6 +2,8 @@ use std::sync::LazyLock;
 
 use hololive_db::postgres::{Statement, Template};
 
+pub(super) const MAX_LIST_LIMIT: i64 = 100;
+
 macro_rules! asset {
     ($name:literal) => {
         Statement::asset(include_str!(concat!("queries/", $name, ".sql")))
@@ -162,3 +164,7 @@ pub(super) static OTHER_PUBLISHED_SCHEDULES: LazyLock<Statement> = LazyLock::new
         &Template::asset(SCHEDULE_COLUMNS),
     )
 });
+
+pub(super) fn list_limit(limit: i64) -> i64 {
+    limit.clamp(1, MAX_LIST_LIMIT)
+}

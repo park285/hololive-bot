@@ -1,4 +1,6 @@
 mod edits;
+mod failure;
+mod request;
 mod views;
 
 use std::sync::LazyLock;
@@ -8,16 +10,17 @@ use hololive_http::httpserver::Reply;
 use http::StatusCode;
 use http::header::CONTENT_TYPE;
 use regex::Regex;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::macros::{format_description, offset};
 use time::{Date, OffsetDateTime};
 
-use super::Api;
+use super::context::Api;
 use super::reply;
 use super::request::Call;
 use super::router::Poster;
 
+use failure::store_error;
+use request::{INVALID_BODY, decode, parse_id, poster_id};
 use views::{PostView, PosterView, RowsView};
 
 const CHANGE_BODY_LIMIT: u64 = 4 << 10;
@@ -25,7 +28,6 @@ const TEXT_BODY_LIMIT: u64 = 64 << 10;
 const UPLOAD_BODY_LIMIT: u64 = 1 << 20;
 const LIST_LIMIT: i64 = 50;
 const WEEK_LIMIT: i64 = 100;
-const INVALID_BODY: &str = "invalid schedule poster request body";
 
 static DATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").expect("date pattern compiles"));
@@ -69,60 +71,6 @@ pub(super) async fn handle(api: &Api, route: Poster, call: Call) -> Reply {
         Poster::Summary | Poster::List => browse(store, route, &call).await,
         Poster::Get | Poster::Image | Poster::Changes | Poster::Rows => {
             read(store, route, &call, (api.deps.now)()).await
-        }
-    }
-}
-
-pub(super) fn parse_id(raw: &str) -> Option<i64> {
-    raw.parse::<i64>()
-        .ok()
-        .filter(|id| *id > 0 && id.to_string() == raw)
-}
-
-fn poster_id(call: &Call) -> Result<i64, Reply> {
-    parse_id(&call.param).ok_or_else(|| reply::bad_request("invalid schedule poster id"))
-}
-
-pub(super) fn decode<T: DeserializeOwned>(call: &Call) -> Result<T, Reply> {
-    if !call.json_media() {
-        return Err(reply::error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "application/json required",
-        ));
-    }
-    call.decode()
-        .ok_or_else(|| reply::bad_request(INVALID_BODY))
-}
-
-pub(super) fn store_error(action: &str, error: &Error) -> Reply {
-    let conflict = |message: &str, code: &str| reply::coded(StatusCode::CONFLICT, message, code);
-    match error {
-        Error::InvalidKorean(_) | Error::InvalidMemo => reply::bad_request(INVALID_BODY),
-        Error::NotFound => reply::error(StatusCode::NOT_FOUND, "schedule poster not found"),
-        Error::RevisionConflict => conflict(
-            "schedule poster changed; refresh before retrying",
-            "revision_conflict",
-        ),
-        Error::LeaseLost => conflict("schedule poster notice lease lost", "lease_lost"),
-        Error::InvalidState => conflict(
-            "schedule poster state does not allow this change",
-            "invalid_state",
-        ),
-        Error::UnknownMember => conflict("schedule poster member not found", "unknown_member"),
-        Error::UnsupportedImage => conflict(
-            "schedule poster image must be JPEG, PNG or WebP",
-            "unsupported_image",
-        ),
-        Error::InvalidWeek => conflict(
-            "week must span at most 7 days within 7 days of the post",
-            "invalid_week",
-        ),
-        Error::Invalid(_) | Error::Corrupt { .. } | Error::Db { .. } => {
-            tracing::error!(error = %hololive_shared::failure::render(error), "{action}");
-            reply::error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "schedule poster operation failed",
-            )
         }
     }
 }

@@ -1,3 +1,4 @@
+use crate::consumer::content::title::bounded_title;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
@@ -11,7 +12,6 @@ use hololive_youtube_reconcile::content::{
     Clock, Coverage, Entity, EntityState, NotificationIntent, State,
 };
 
-use super::super::consumer::content::bounded_title;
 use super::super::consumer::content::persist::clocks::{
     CLOCK_COLUMNS, clock_unchanged, persist as clocks,
 };

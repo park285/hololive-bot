@@ -10,12 +10,12 @@ use super::{
     necktie_charm,
 };
 use crate::layout::{
-    Attempt, RowStyle, SOFT_MIN, SlotBox, TimeKind, compact_scale, day_limits, fit_scale,
-    layout_title, time_label,
+    Attempt, RowStyle, SOFT_MIN, TimeKind, compact_scale, day_limits, fit_scale, layout_title,
+    time_label,
 };
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::{heart, pose};
-use crate::smartrows::Cell;
+use crate::smartrows::{Cell, MeasuredSlot};
 use crate::theme::Background;
 
 const BLUSH: Rgba = hex(0xF6DCE6);
@@ -165,7 +165,13 @@ fn slot_cap_w(f: &Fonts<'_>, s: &crate::prepare::Slot, k: f64, base_w: f64) -> f
     }
 }
 
-fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, k: f64, tight: bool) -> Attempt<Vec<Cell>> {
+fn build_right<'a>(
+    f: &Fonts<'_>,
+    days: &'a [Day],
+    area: Rect,
+    k: f64,
+    tight: bool,
+) -> Attempt<Vec<Cell<'a>>> {
     let inner_w = area.right() - 4.0 - 206.0;
     let base_w = 72.0 * k;
     let mut cells = Vec::with_capacity(days.len());
@@ -184,17 +190,16 @@ fn build_right(f: &Fonts<'_>, days: &[Day], area: Rect, k: f64, tight: bool) -> 
     }
 }
 
-fn measure_right_day(
+fn measure_right_day<'a>(
     f: &Fonts<'_>,
-    d: &Day,
+    d: &'a Day,
     inner_w: f64,
     base_w: f64,
     k: f64,
     tight: bool,
-) -> (Cell, usize, bool) {
+) -> (Cell<'a>, usize, bool) {
     let (row_slots, mut content) = ROW.slots_and_base_height(d, k);
     let mut slots = Vec::with_capacity(row_slots.len());
-    let mut cap_w = Vec::with_capacity(row_slots.len());
     let (mut lines, mut ok) = (0usize, true);
     for s in row_slots {
         let cw = slot_cap_w(f, s, k, base_w);
@@ -205,20 +210,19 @@ fn measure_right_day(
         content += sh;
         lines += tb.main.len();
         ok = ok && (!tb.cut || k <= SOFT_MIN);
-        slots.push(SlotBox {
-            s: s.clone(),
+        slots.push(MeasuredSlot {
+            s,
             tb,
             h: sh,
+            cap_w: cw,
         });
-        cap_w.push(cw);
     }
     let cs = compact_scale(k);
     let h = (76.0 * cs).max(content + 24.0 * cs);
     (
         Cell {
-            d: d.clone(),
+            d,
             slots,
-            cap_w,
             h,
             content,
         },
@@ -227,7 +231,7 @@ fn measure_right_day(
     )
 }
 
-fn fit_right_rows(f: &Fonts<'_>, days: &[Day], area: Rect) -> (Vec<Cell>, f64) {
+fn fit_right_rows<'a>(f: &Fonts<'_>, days: &'a [Day], area: Rect) -> (Vec<Cell<'a>>, f64) {
     let (mut cells, k) = fit_scale(|k, tight| build_right(f, days, area, k, tight));
     let total: f64 = cells.iter().map(|c| c.h).sum();
     let extra = (area.h - total).max(0.0) / float(cells.len());
@@ -252,14 +256,14 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
     }
 }
 
-fn day_row(c: &mut Canvas<'_>, cell: &Cell, span: (f64, f64), k: f64) {
+fn day_row(c: &mut Canvas<'_>, cell: &Cell<'_>, span: (f64, f64), k: f64) {
     let (ry, xr) = span;
     let cy = ry + cell.h / 2.0;
-    date_margin(c, &cell.d, (ry, cell.h, cy));
+    date_margin(c, cell.d, (ry, cell.h, cy));
     if cell.d.slots.is_empty() {
         empty_dash(c, 206.0, cy, hex(0xE6C9D6));
     } else if cell.d.off() {
-        off_row(c, &cell.d, (cy, xr), k);
+        off_row(c, cell.d, (cy, xr), k);
     } else {
         draw_right_slots(c, cell, (ry + (cell.h - cell.content) / 2.0, xr), k);
     }
@@ -325,7 +329,7 @@ fn off_row(c: &mut Canvas<'_>, d: &Day, at: (f64, f64), k: f64) {
     );
 }
 
-fn draw_right_slots(c: &mut Canvas<'_>, cell: &Cell, at: (f64, f64), k: f64) {
+fn draw_right_slots(c: &mut Canvas<'_>, cell: &Cell<'_>, at: (f64, f64), k: f64) {
     let pal = slot_pal();
     let (mut sy, xr) = at;
     for (j, sb) in cell.slots.iter().enumerate() {
@@ -334,12 +338,12 @@ fn draw_right_slots(c: &mut Canvas<'_>, cell: &Cell, at: (f64, f64), k: f64) {
             c.stroke_butt(&dash(&line(&[206.0, gy, xr, gy]), 4.0, 5.5), 1.2, pal.sep);
         }
         let cy = sy + sb.h / 2.0;
-        let cw = cell.cap_w[j];
+        let cw = sb.cap_w;
         draw_title_block(c, &sb.tb, pt(206.0, cy - sb.tb.height() / 2.0), &pal);
         if cw > 0.0 {
             draw_time_mark(
                 c,
-                &sb.s,
+                sb.s,
                 TimeColumn::Right(pt(xr - cw, cy), cw),
                 &pal,
                 &ROW,

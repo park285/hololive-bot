@@ -1,10 +1,11 @@
+use crate::projection::model::TargetSpec;
 use std::assert_matches;
 use std::time::{Duration, SystemTime};
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::sourceobservation::ObservationKind;
 
-use super::super::{Error, Retainer, RetentionRequest, RetentionResult, TargetSpec};
+use super::super::{Error, Retainer, RetentionRequest, RetentionResult};
 use super::support::{
     CHANNEL_A, Fixture, Static, deadline, must_refresh, projection_now, reason, target,
 };

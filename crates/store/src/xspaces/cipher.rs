@@ -2,7 +2,7 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use super::{Cookies, KeyError};
+use super::{Cookies, key::KeyError};
 
 const AAD: &[u8] = b"hololive:x-space-session:v1";
 const VERSION: u8 = 1;

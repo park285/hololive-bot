@@ -5,7 +5,7 @@ use std::path::Path;
 use hololive_shared::sha256::Sha256;
 use thiserror::Error;
 
-use super::Error;
+use super::error::Error;
 use super::manifest::{ManifestError, parse_manifest};
 use crate::postgres::{Fragment, Querier, Statement, Template, Tx};
 use crate::sqlsplit;

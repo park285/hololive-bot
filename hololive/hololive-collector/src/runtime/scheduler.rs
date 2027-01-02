@@ -23,7 +23,7 @@ use workercontract::{AdmissionResult, DiscardReason};
 use self::polls::Polls;
 use self::queue::Queue;
 use self::streaks::Streaks;
-use super::{Enqueue, Executor, FatalPhase};
+use super::{executor::Executor, failure::FatalPhase, metrics::Enqueue};
 
 pub trait CandidateSource: Send + Sync + 'static {
     fn current_generation(

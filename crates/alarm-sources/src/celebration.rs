@@ -119,10 +119,6 @@ pub fn birthday_ordinal(birthday: Date, debut: Option<Date>, year: i32) -> i64 {
     }
 }
 
-const fn leap(year: i32) -> bool {
-    year % 400 == 0 || (year % 4 == 0 && year % 100 != 0)
-}
-
 pub fn celebrations(birthdays: &[Member], anniversaries: &[Member], on: Date) -> Vec<Celebration> {
     let date = format!("{:04}-{:02}-{:02}", on.year(), on.month() as u8, on.day());
     let celebration = |member: &Member, kind| Celebration {
@@ -154,7 +150,8 @@ pub fn celebrations(birthdays: &[Member], anniversaries: &[Member], on: Date) ->
 pub async fn due(pool: &Pool, on: Date) -> Result<Due, Error> {
     let lease = pool.acquire_until(Instant::now() + STORE_DEADLINE).await?;
     let (month, day, year) = (i32::from(on.month() as u8), i32::from(on.day()), on.year());
-    let leap_day = on.month() == Month::February && on.day() == 28 && !leap(year);
+    let leap_day =
+        on.month() == Month::February && on.day() == 28 && !time::util::is_leap_year(year);
     let birthdays = members(&lease.query(&BIRTHDAYS, &[&month, &day, &leap_day]).await?)?;
     let anniversaries = members(
         &lease

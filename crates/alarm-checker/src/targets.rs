@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 use hololive_db::postgres::{self, Lease, Pool, Querier, Row, Statement};
 use hololive_shared::mekparkhost;
 
-use super::{Error, db, unique};
+use super::{
+    error::{Error, db},
+    work::unique,
+};
 
 #[cfg(test)]
 mod tests;

@@ -1,85 +1,21 @@
 use std::fmt;
 use std::future::{Future, poll_fn};
-use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use deadpool::Runtime;
-use deadpool::managed::{self, Metrics, QueueMode, RecycleError, RecycleResult, Timeouts};
-use deadpool_postgres::ClientWrapper;
+use deadpool::managed::{self, QueueMode, Timeouts};
 use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
 
-use super::Error;
 use super::config::Config;
+use super::connector::{Connector, PgConn};
+use super::error::Error;
 use super::lease::{Control, Lease};
 use super::metrics::{Counters, PoolMetric};
 use super::options::{CancelPolicy, Options};
-use super::statement::Statement;
 use super::transport::Transport;
-
-const PING_AFTER_IDLE: Duration = Duration::from_secs(1);
-
-pub(super) struct Connector {
-    config: tokio_postgres::Config,
-    transport: Transport,
-    counters: Arc<Counters>,
-    lifetime: Duration,
-    jitter: Duration,
-    after_connect: Option<Statement>,
-}
-
-pub(super) struct PgConn {
-    pub(super) client: ClientWrapper,
-    expires_at: Instant,
-    pub(super) released_at: Instant,
-}
-
-impl managed::Manager for Connector {
-    type Type = PgConn;
-    type Error = tokio_postgres::Error;
-
-    async fn create(&self) -> Result<PgConn, tokio_postgres::Error> {
-        let _connecting = self.counters.connecting();
-        let (client, task) = Box::pin(self.transport.connect(&self.config)).await?;
-        if let Some(statement) = &self.after_connect {
-            client.batch_execute(statement.sql()).await?;
-        }
-        let now = Instant::now();
-        Ok(PgConn {
-            client: ClientWrapper::new(client, task),
-            expires_at: now + self.lifetime + jitter(self.jitter),
-            released_at: now,
-        })
-    }
-
-    async fn recycle(
-        &self,
-        conn: &mut PgConn,
-        _: &Metrics,
-    ) -> RecycleResult<tokio_postgres::Error> {
-        if conn.client.is_closed() {
-            return Err(RecycleError::message("connection closed"));
-        }
-        if Instant::now() >= conn.expires_at {
-            self.counters.lifetime_destroyed();
-            return Err(RecycleError::message("connection lifetime elapsed"));
-        }
-        if conn.released_at.elapsed() > PING_AFTER_IDLE {
-            conn.client.simple_query("").await?;
-        }
-        Ok(())
-    }
-}
-
-fn jitter(span: Duration) -> Duration {
-    let span = u64::try_from(span.as_nanos()).unwrap_or(u64::MAX);
-    if span == 0 {
-        return Duration::ZERO;
-    }
-    Duration::from_nanos(RandomState::new().hash_one(Instant::now()) % span)
-}
 
 #[derive(Clone, Copy)]
 enum Lane {
@@ -205,14 +141,7 @@ fn prepare(config: &Config, options: &Options) -> Result<Shared, Error> {
     options.validate()?;
     let transport = Transport::new(&config.tls)?;
     let counters = Arc::new(Counters::default());
-    let connector = Connector {
-        config: config.client_config(&options.runtime_params, options.startup_ping_timeout),
-        transport: transport.clone(),
-        counters: Arc::clone(&counters),
-        lifetime: options.pool.max_lifetime,
-        jitter: options.pool.lifetime_jitter,
-        after_connect: options.after_connect.clone(),
-    };
+    let connector = Connector::new(config, options, transport.clone(), Arc::clone(&counters));
     let timeouts = Timeouts {
         wait: None,
         create: Some(options.startup_ping_timeout),
@@ -307,11 +236,7 @@ impl Shared {
     }
 
     fn keeps(&self, conn: &PgConn, now: Instant, spare: bool) -> bool {
-        if conn.client.is_closed() {
-            return false;
-        }
-        if now >= conn.expires_at {
-            self.counters.lifetime_destroyed();
+        if conn.check_lifetime(now, &self.counters).is_err() {
             return false;
         }
         if spare && now.saturating_duration_since(conn.released_at) > self.max_idle {

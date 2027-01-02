@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use super::ConfigError;
+use super::error::ConfigError;
 
 const SCRAM_PREFIX: &str = "SCRAM-SHA-256$";
 const MAX_STORED_ITERATIONS: u32 = 100_000;

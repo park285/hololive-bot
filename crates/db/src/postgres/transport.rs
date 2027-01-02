@@ -11,7 +11,7 @@ use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-use super::{ConfigError, Tls};
+use super::{config::Tls, error::ConfigError};
 
 #[derive(Clone)]
 pub(super) enum Transport {

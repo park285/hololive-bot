@@ -5,8 +5,11 @@ use hololive_model::contracts::sourceobservation::{
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 
-use super::{Pagination, Success, TerminationReason};
-use crate::CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS;
+use super::{
+    pagination::{Pagination, TerminationReason},
+    success::Success,
+};
+use crate::limits::CHANNEL_LIVE_MAX_SCHEDULE_LOOKUPS;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]

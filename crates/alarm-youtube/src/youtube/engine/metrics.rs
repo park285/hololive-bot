@@ -532,7 +532,10 @@ impl Metrics {
         for (values, total) in lock(&self.wakeup_waits.0).iter() {
             families.add_count(
                 WAKEUP_WAITS,
-                &[("channel", super::wakeup::CHANNEL), (RESULT, values[0])],
+                &[
+                    ("channel", hololive_valkey::YOUTUBE_DELIVERY.name),
+                    (RESULT, values[0]),
+                ],
                 *total,
             );
         }

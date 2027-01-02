@@ -3,7 +3,7 @@ use hololive_alarm_core::ledger::{self, Retention, Store, Swept};
 use hololive_shared::metrics::{Families, Metric};
 use tokio_util::sync::CancellationToken;
 
-use super::{Counter, pause};
+use super::{counter::Counter, time::pause};
 
 const DELETED: Metric<'static> = Metric::counter(
     "alarm_dispatch_pg_retention_deleted_rows_total",

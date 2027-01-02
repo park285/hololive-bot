@@ -4,7 +4,7 @@ use std::time::Duration;
 use sqlitedb::rusqlite::params;
 
 use super::error::{Error, Invalid, Operation, TxError};
-use super::{Store, count, identity, sql};
+use super::{connection::Store, convert::count, identity, sql};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DurableLedgerMaintenance {

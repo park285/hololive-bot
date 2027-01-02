@@ -7,7 +7,10 @@ use templates_sqlite::{Snapshot, SnapshotPublisher, SqliteStore};
 use super::context::Context;
 use super::engine::{self, Invalid, RenderError};
 use super::reader::{Reader, validate_snapshot};
-use super::{Format, TemplateKey, strings};
+use super::{
+    key::{Format, TemplateKey},
+    strings,
+};
 use crate::messagestrings::{self, MessageStrings};
 
 pub const SNAPSHOT_DIR_ENV: &str = "HOLOLIVE_TEMPLATE_SNAPSHOT_DIR";

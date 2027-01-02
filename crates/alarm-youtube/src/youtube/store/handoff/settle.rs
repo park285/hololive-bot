@@ -3,20 +3,29 @@ use std::time::{Duration, SystemTime};
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 
-use super::{HandoffClaim, at_least_millisecond, millis, miss_outcome};
+use super::claim::{HandoffClaim, at_least_millisecond};
 use crate::youtube::fence::{self, FenceMiss, Observation};
 use crate::youtube::lifecycle::Due;
-use crate::youtube::store::aggregate::{lock_parents, sync_aggregates};
-use crate::youtube::store::apply::{Transition, apply_rows};
+use crate::youtube::store::apply::{
+    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Transition, apply_rows,
+};
 use crate::youtube::store::complete::{RequestState, request_state};
 use crate::youtube::store::ledger::{LedgerWrite, load_ledger, record_ledger};
 use crate::youtube::store::resolved::{lock_rows, member_key};
 use crate::youtube::store::send_request::MAX_GENERATION;
 use crate::youtube::store::{
-    ApplyError, ApplyOutcome, ApplyResult, CommitAdjudication, Delivery, Member, ROOM_PAUSE, Store,
-    StoreError, column,
+    aggregate::{lock_parents, sync_aggregates},
+    sql::{ROOM_PAUSE, millis},
 };
 use crate::youtube::{DeliveryStatus, LedgerStatus};
+use crate::youtube::{
+    delivery::Delivery,
+    store::{
+        connection::Store,
+        error::StoreError,
+        rows::{Member, column},
+    },
+};
 
 const PARENTS: Statement = Statement::asset(include_str!("../../queries/handoff_parents.sql"));
 const DELETE_SENT: Statement =
@@ -580,6 +589,14 @@ fn reissued_from(state: &RequestState, claim: &HandoffClaim) -> bool {
         && state.checked_at.is_none()
         && state.settled_action.as_deref() == Some(REISSUE_ACTION)
         && state.settled_claim_xid.as_deref() == Some(claim.claim_xid.as_str())
+}
+
+pub(super) fn miss_outcome(error: &StoreError) -> ApplyOutcome {
+    match error {
+        StoreError::Fence(miss) if miss.only_missing() => ApplyOutcome::Missing,
+        StoreError::Fence(_) => ApplyOutcome::Conflict,
+        _ => ApplyOutcome::Indeterminate,
+    }
 }
 
 #[cfg(test)]

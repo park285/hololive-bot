@@ -197,7 +197,10 @@ async fn abandon(error: Failure, bot_plane: Option<BotPlane>, infra: Infrastruct
     {
         cleanup.push(Failure::wrap("close bot plane", closed));
     }
-    if let Err(closed) = infra.close(Instant::now() + super::SHUTDOWN_TIMEOUT).await {
+    if let Err(closed) = infra
+        .close(Instant::now() + crate::shutdown::SHUTDOWN_TIMEOUT)
+        .await
+    {
         cleanup.push(Failure::wrap("close shared infrastructure", closed));
     }
     if cleanup.is_empty() {

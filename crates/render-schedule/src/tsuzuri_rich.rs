@@ -7,11 +7,11 @@ use hololive_render::draw::color::{Rgba, hex, rgba};
 use hololive_render::draw::geom::{Pt, Rect, Shape, circle, dash, deg, line, pt};
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
-use super::Status;
+use super::card::Status;
 use super::layout::{RowStyle, Spec, TimeKind, layout_off, text_struck, time_label};
 use super::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use super::shapes::{EnvelopeStyle, crescent, draw_envelope, heart, pose};
-use super::smartrows::{Cell, fit_rows};
+use super::smartrows::{Cell, MeasuredSlot, fit_rows};
 
 pub struct Style {
     pub row_fill: Rgba,
@@ -142,7 +142,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
     };
     let mut row_y = t.y;
     for cell in &fit.cells {
-        let (d, rh, y) = (&cell.d, cell.h, row_y);
+        let (d, rh, y) = (cell.d, cell.h, row_y);
         row_y += rh + spec.gap;
         let cy = y + rh / 2.0;
         row_frame(c, st, Rect::new(t.x, y, t.w, rh), d);
@@ -269,7 +269,7 @@ pub struct Cap {
     pub k: f64,
 }
 
-fn slots(c: &mut Canvas<'_>, st: &Style, rs: &RowStyle, cell: &Cell, ctx: Ctx, mut sy: f64) {
+fn slots(c: &mut Canvas<'_>, st: &Style, rs: &RowStyle, cell: &Cell<'_>, ctx: Ctx, mut sy: f64) {
     let k = ctx.k;
     let cap_h = 40.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
@@ -283,15 +283,15 @@ fn slots(c: &mut Canvas<'_>, st: &Style, rs: &RowStyle, cell: &Cell, ctx: Ctx, m
         }
         let top = sy + (sb.h - sb.tb.height()) / 2.0;
         let pcy = sy + sb.h / 2.0;
-        let (label, kind) = time_label(&sb.s);
+        let (label, kind) = time_label(sb.s);
         let cap = Cap {
             x: ctx.time_x,
             cy: pcy,
-            w: cell.cap_w[j],
+            w: sb.cap_w,
             h: cap_h,
             k,
         };
-        time(c, st, rs, &sb.s, kind, &label, cap);
+        time(c, st, rs, sb.s, kind, &label, cap);
         title(c, st, sb, (pt(ctx.time_x + ctx.title_x, top), pcy, k));
         sy += sb.h + rs.slot_gap * k;
     }
@@ -343,9 +343,9 @@ fn time(
     }
 }
 
-fn title(c: &mut Canvas<'_>, st: &Style, sb: &super::layout::SlotBox, at: (Pt, f64, f64)) {
+fn title(c: &mut Canvas<'_>, st: &Style, sb: &MeasuredSlot<'_>, at: (Pt, f64, f64)) {
     let (at, pcy, k) = at;
-    let s = &sb.s;
+    let s = sb.s;
     if s.status == Status::Off && s.main == "휴방" && s.sub.is_empty() && sb.tb.tags.is_empty() {
         sb.tb.draw(c, at, (st.sub, st.sub));
         let x = at.x + c.f.width(sb.tb.main_t, &s.main) + 21.0 * k;

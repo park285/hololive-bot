@@ -4,7 +4,7 @@ use hololive_render::draw::geom::{Affine, Pt, Rect, Shape, dash, xf};
 use hololive_render::draw::num::float;
 use hololive_render::draw::text::{Fonts, Label, Txt, center, left};
 
-use super::Status;
+use super::card::Status;
 use super::prepare::{Day, Slot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

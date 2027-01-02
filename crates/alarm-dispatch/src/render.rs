@@ -18,6 +18,7 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
+use card::watch_url;
 pub use error::Error;
 pub use hololive_store::member::Members;
 
@@ -25,7 +26,6 @@ const MEMBER_NAME_MISSING: Metric<'static> = Metric::counter(
     "hololive_alarm_dispatch_member_name_missing_total",
     "Alarm dispatch notifications rendered with misc/vtuber_fallback because the member has no Korean display name.",
 );
-const WATCH_URL: &str = "https://youtube.com/watch?v=";
 const SHORT_LINK_PATH: &str = "/l/";
 const NO_GROUP_MINUTES: i64 = -1;
 const BOUNDARY_LABEL: &str = "경계 동점—점수만으로 확정 불가.";
@@ -359,13 +359,4 @@ fn notification_channel(broadcast: &Broadcast) -> &str {
     streamed
         .or_else(|| broadcast.channel.as_ref().map(|channel| channel.id.trim()))
         .unwrap_or_default()
-}
-
-fn watch_url(broadcast: &Broadcast) -> String {
-    match &broadcast.stream {
-        Some(stream) if stream.id.is_empty() => String::new(),
-        Some(stream) if !stream.link.is_empty() => stream.link.clone(),
-        Some(stream) => format!("{WATCH_URL}{}", stream.id),
-        None => String::new(),
-    }
 }

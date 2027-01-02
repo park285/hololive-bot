@@ -6,7 +6,11 @@ use hololive_model::contracts::sourceobservation::ObservationKind as Kind;
 
 use super::client::CommunityClient;
 use super::validation::community_rows;
-use super::{MAX_RESULTS_PER_PAGE, Quality, emit, mapper, max_pages, pagination_of};
+use super::{
+    emission::{Quality, emit},
+    mapper,
+    paging::{MAX_RESULTS_PER_PAGE, max_pages, pagination_of},
+};
 use crate::CommunityRequest;
 
 pub struct CommunityRunner<C> {

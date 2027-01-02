@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use super::Type;
-use super::classify::normalize_text;
+use icu_normalizer::ComposingNormalizerBorrowed;
 
 pub(super) const RULES_JSON: &str = include_str!("rules.json");
 
@@ -137,6 +137,24 @@ fn normalize_keywords(values: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+pub(super) fn normalize_text(value: &str) -> String {
+    let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(value);
+    let mapped: String = normalized
+        .chars()
+        .filter_map(|ch| match ch {
+            '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' => None,
+            '\u{2019}' => Some('\''),
+            other => Some(other),
+        })
+        .collect();
+    mapped
+        .trim()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub(super) fn normalize_topic(value: &str) -> String {

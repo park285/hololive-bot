@@ -44,12 +44,7 @@ pub fn display_name(member: &Member) -> &str {
     .map_or("", String::as_str)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Lookup<T> {
-    Found(T),
-    Ambiguous(Vec<Member>),
-    NotFound,
-}
+pub use snapshot::Lookup;
 
 #[derive(Debug)]
 pub struct Matcher {

@@ -23,7 +23,6 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-use super::MAX_WORKER_FRAME;
 use super::context::{Ctx, CtxError};
 
 const NODE_ARGS: [&str; 4] = [
@@ -531,3 +530,5 @@ async fn read_frame(reader: &mut BufReader<ChildStdout>) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) const MAX_WORKER_FRAME: usize = 64 << 10;

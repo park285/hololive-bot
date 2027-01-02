@@ -1,4 +1,5 @@
 mod alarms;
+mod context;
 mod dispatch;
 mod limit;
 mod members;
@@ -17,62 +18,23 @@ mod streams;
 mod tests;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
-use hololive_api_shared::acl::Acl;
-use hololive_api_shared::alarmhttp;
-use hololive_api_shared::officialidentity::Directory;
-use hololive_api_shared::scheduleposter::Store;
-use hololive_db::postgres::{Lease, Pool};
-use hololive_holodex::Provider;
 use hololive_http::httpserver::{
     self, ClientIp, Extra, MAX_BODY_BYTES, Payload, Reply, Route, StreamBody,
 };
-use hololive_shared::health::Health;
-use hololive_store::kakaoroom::DeliveryPauses;
-use hololive_store::member;
-use hololive_store::xspaces::Sessions;
 use http::request::Parts;
 use http::{HeaderValue, StatusCode};
-use time::OffsetDateTime;
-
-use crate::{dispatchops, settings as adminsettings};
 
 pub use limit::RateLimit;
 
+use context::Api;
+pub use context::{Collect, Deps, MemberChange, OnMemberChanged};
 use request::Call;
 use router::{Endpoint, Matched, Resolution};
 
 const BUDGET: Duration = Duration::from_secs(10);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemberChange {
-    Profile(i32),
-    Aliases(i32),
-}
-
-pub type OnMemberChanged = Arc<dyn Fn(MemberChange) + Send + Sync>;
-pub type Collect = Arc<dyn Fn() -> bool + Send + Sync>;
-
-pub struct Deps {
-    pub pool: Pool,
-    pub directory: Arc<Directory>,
-    pub alarms: Arc<alarmhttp::Client>,
-    pub acl: Arc<Acl>,
-    pub rooms: Option<iris_client::Client>,
-    pub pauses: DeliveryPauses,
-    pub dispatch: dispatchops::Repository,
-    pub sessions: Option<Arc<Sessions>>,
-    pub posters: Store,
-    pub collect: Option<Collect>,
-    pub health: Arc<Health>,
-    pub settings: Arc<adminsettings::Service>,
-    pub applier: Arc<adminsettings::Applier>,
-    pub streams: Arc<Provider>,
-    pub on_member_changed: OnMemberChanged,
-    pub now: fn() -> OffsetDateTime,
-}
 
 pub struct Mount {
     pub internal: Extra,
@@ -120,26 +82,7 @@ fn mount_with(deps: Deps, rate_limit: RateLimit, budget: Duration) -> Mount {
     }
 }
 
-struct Api {
-    deps: Deps,
-    settings: settings::Gate,
-    limit: RateLimit,
-    budget: Duration,
-}
-
 impl Api {
-    fn deadline(&self) -> Instant {
-        Instant::now() + self.budget
-    }
-
-    async fn member_lease(&self, deadline: Instant) -> Result<Lease, member::Error> {
-        self.deps
-            .pool
-            .acquire_until(deadline)
-            .await
-            .map_err(member::Error::Query)
-    }
-
     fn route(self: Arc<Self>, parts: &Parts, matched: Matched) -> Route {
         let ip = parts
             .extensions
@@ -256,26 +199,4 @@ fn bad_request() -> Reply {
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
     reply
-}
-
-fn percent_decode(raw: &str, plus: u8) -> Option<Vec<u8>> {
-    let mut decoded = Vec::with_capacity(raw.len());
-    let mut bytes = raw.bytes();
-    while let Some(byte) = bytes.next() {
-        decoded.push(match byte {
-            b'+' => plus,
-            b'%' => hex(bytes.next()?)? << 4 | hex(bytes.next()?)?,
-            other => other,
-        });
-    }
-    Some(decoded)
-}
-
-const fn hex(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
-    }
 }

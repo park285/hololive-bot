@@ -24,7 +24,11 @@ pub use hololive_shared::coordination::{
     Cache, CoordinationError, CoordinationFuture, Decision, Limiter, SharedState,
 };
 pub use live::{Channel, Stream};
-pub use metrics::export;
 pub use org::{InvalidOrg, Org, SUPPORTED_ORG_PARAMS};
 pub use provider::{Operation, OrgFailure, Provider, StreamsError};
 pub use settings::Settings;
+
+pub fn export(families: &mut hololive_shared::metrics::Families) {
+    official::export_metrics(families);
+    metrics::export(families);
+}

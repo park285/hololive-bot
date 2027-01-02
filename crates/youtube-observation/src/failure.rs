@@ -1,11 +1,10 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::sourceobservation::Status;
 
-use super::Repository;
-use super::claim::millis;
 use super::error::Error;
+use super::repository::Repository;
 use super::types::{DeadLetterInput, MAX_ATTEMPTS, ReleaseInput, RetryInput};
 
 const RETRY: Statement = Statement::asset(include_str!("queries/retry.sql"));
@@ -117,4 +116,8 @@ pub async fn persist_dead_letter(
         .map_err(Error::query(DEAD_LETTER_ACTION))?
         .map(drop)
         .ok_or(Error::ClaimLost)
+}
+
+pub fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }

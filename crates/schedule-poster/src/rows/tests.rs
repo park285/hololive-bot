@@ -15,11 +15,11 @@ use super::super::prompt::{
     name_table_members, poster_owner, poster_zone,
 };
 use super::super::vertex::VertexError;
-use super::{RowsLoop, any_rejected, combine, service_failure};
+use super::{EXTRACT_RUNS, ExtractFailure, RowsLoop, combine};
 use crate::tests::harness::{
     date, members as harness_members, rows_fixture as fixture, rows_text as fixture_text,
 };
-use crate::tests::pipeline::{Pipeline, jpeg, model_reply};
+use crate::tests::pipeline::{Pipeline, allow_row_inserts, jpeg, model_reply, refuse_row_inserts};
 use crate::tests::server::Reply;
 
 #[derive(Deserialize)]
@@ -74,20 +74,22 @@ fn translate_prompt(
             basis: String::new(),
         })
         .collect();
-    build_translate_prompt(&TranslateInput {
-        rows: &poster.rows,
-        zone: &poster_zone(
-            poster
-                .rows
-                .iter()
-                .map(|row| row.tz.as_deref().unwrap_or_default()),
-        ),
-        owner,
-        named,
-        glossary: &inputs.glossary,
-        renderings: &earlier_renderings(&terms),
-        memo: "",
-    })
+    build_translate_prompt(
+        &poster.rows,
+        &TranslateInput {
+            zone: &poster_zone(
+                poster
+                    .rows
+                    .iter()
+                    .map(|row| row.tz.as_deref().unwrap_or_default()),
+            ),
+            owner,
+            named,
+            glossary: &inputs.glossary,
+            renderings: &earlier_renderings(&terms),
+            memo: "",
+        },
+    )
 }
 
 #[test]
@@ -220,6 +222,33 @@ async fn confirmed_posters_get_voted_and_translated_rows() {
 }
 
 #[tokio::test]
+async fn a_refused_save_reuses_the_voted_translation_for_the_same_revision() {
+    let fx = confirmed_poster(EXTRACTED).await;
+    let mut state = RowsLoop::new(&fx.shared.config.translation.rows);
+    refuse_row_inserts(&fx.db).await;
+    for _ in 0..2 {
+        fx.shared
+            .extract_pending_rows(&mut state)
+            .await
+            .expect_err("the save is refused");
+        let poster = fx.shared.store.get(7).await.expect("poster");
+        assert_eq!(poster.rows_status, RowsStatus::Pending);
+        assert_eq!(fx.server.requests(":streamGenerateContent").len(), 4);
+    }
+    allow_row_inserts(&fx.db).await;
+    fx.shared
+        .extract_pending_rows(&mut state)
+        .await
+        .expect("retry the save");
+    let poster = fx.shared.store.get(7).await.expect("poster");
+    assert_eq!(
+        (poster.rows_status, poster.rows_count),
+        (RowsStatus::Succeeded, 1)
+    );
+    assert_eq!(fx.server.requests(":streamGenerateContent").len(), 4);
+}
+
+#[tokio::test]
 async fn a_poster_without_rows_records_no_rows() {
     let fx = confirmed_poster(r#"{"rows":[]}"#).await;
     let mut state = RowsLoop::new(&fx.shared.config.translation.rows);
@@ -346,7 +375,11 @@ fn extract_run_failures_are_classified_regardless_of_their_order() {
     ];
     for (codes, expected) in cases {
         let errors: Vec<StageError> = codes.iter().copied().map(run_failure).collect();
-        let classified = (service_failure(errors.iter()), any_rejected(errors.iter()));
-        assert_eq!(classified, expected, "{codes:?}");
+        let failure = ExtractFailure::from_runs(EXTRACT_RUNS - errors.len(), errors);
+        assert_eq!(
+            (failure.service_failure, failure.rejected),
+            expected,
+            "{codes:?}"
+        );
     }
 }

@@ -4,7 +4,13 @@ use bytes::Bytes;
 use cache::concurrent::ConcurrentSieveCache;
 use cache::sieve::{InsertOptions, Limits};
 
-use super::{CACHE_ENTRY_MAX_BYTES, Thumbnail};
+pub const CACHE_ENTRY_MAX_BYTES: usize = 4 << 20;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thumbnail {
+    pub data: Bytes,
+    pub content_type: &'static str,
+}
 
 pub(super) struct ThumbnailCache {
     cache: ConcurrentSieveCache<String, Thumbnail>,

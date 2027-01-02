@@ -1,17 +1,22 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hololive_bot_durability::durability::{Error as DurabilityError, WebhookClaim};
+use hololive_bot_durability::durability::{
+    CommandOutcome, Error as DurabilityError, InboxClaim, InboxFailure, InboxRelease,
+    InboxReleaseOutcome, WebhookClaim,
+};
 use hololive_shared::{panicguard, privacylog};
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use workercontract::AttemptOutcome;
 
+use super::super::metrics::OwnershipReason;
 use super::{
-    CommandOutcome, DurableState, Inbound, InboxClaim, InboxFailure, InboxRelease,
-    InboxReleaseOutcome, MessageProcessor, OwnershipReason, ReplyDeliveryClient,
-    decode_stored_message, random_token,
+    message::{Inbound, decode_stored_message},
+    ports::{MessageProcessor, ReplyDeliveryClient},
+    random::random_token,
+    state::DurableState,
 };
 use crate::bot::orchestration::ProcessError;
 
@@ -154,6 +159,7 @@ where
     let hb_token = lease.token.to_owned();
     let hb_cancel = command_cancel.clone();
     let hb_stop = heartbeat_stop.clone();
+    let stop_on_drop = heartbeat_stop.drop_guard();
     let hb_task = tokio::spawn(async move {
         let ctx = HeartbeatContext {
             message_id: &hb_msg,
@@ -177,7 +183,7 @@ where
         &command_cancel,
     )
     .await;
-    heartbeat_stop.cancel();
+    drop(stop_on_drop);
     let _ = hb_task.await;
     outcome
 }

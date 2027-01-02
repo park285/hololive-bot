@@ -57,10 +57,16 @@ impl Idle {
             () = tokio::time::sleep(self.current) => Woken::TimedOut,
         };
         metrics.idle_wait(WaitMode::Wakeup, started.elapsed());
-        metrics.woken(woken);
         self.current = match woken {
-            Woken::TimedOut => (self.current * 2).max(self.min).min(self.max),
-            Woken::Consumed | Woken::Cancelled => self.min,
+            Woken::TimedOut => {
+                metrics.wakeup_timeout.add(1);
+                (self.current * 2).max(self.min).min(self.max)
+            }
+            Woken::Consumed => {
+                metrics.wakeup_consumed.add(1);
+                self.min
+            }
+            Woken::Cancelled => self.min,
         };
         woken
     }

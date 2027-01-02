@@ -4,13 +4,12 @@ use hololive_render::draw::geom::{Rect, deg, line, poly, pt, rect};
 use hololive_render::draw::text::{Face, center, left, right, tracked, txt};
 
 use super::{
-    HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline, draw_photo_clipped,
-    draw_slot_list, empty_dash, fit_name, necktie_charm, std_row_style,
+    DayRows, HASHTAG, OffInks, RowCtx, SlotPalette, TagMode, TimeMode, draw_off_inline,
+    draw_photo_clipped, fit_name, necktie_charm, std_row_style,
 };
-use crate::layout::{RowStyle, Spec};
+use crate::layout::RowStyle;
 use crate::prepare::{DOW_EN, DOW_KO, Day, View, weekday};
 use crate::shapes::pose;
-use crate::smartrows::fit_rows;
 use crate::theme::Background;
 
 const OBS: Rgba = hex(0x14141C);
@@ -100,25 +99,8 @@ fn header(c: &mut Canvas<'_>, v: &View<'_>) {
 }
 
 fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
-    let time_x = 196.0;
-    let right_x = 1028.0;
     let pal = slot_pal();
-    let spec = Spec {
-        st: &ROW,
-        inner_w: right_x - time_x,
-        avail: area.h,
-        gap: 0.0,
-        min_row: 76.0,
-        pad: 12.0,
-    };
-    let fit = fit_rows(c.f, &v.days, &spec);
-    let ctx = RowCtx {
-        k: fit.k,
-        time_x,
-        time_w: fit.time_w,
-        title_x: fit.title_x,
-        right: right_x,
-    };
+    let fit = DayRows::fit(c, &v.days, &ROW, 196.0, 1028.0, area.h);
     let mut ry = area.y;
     for (i, cell) in fit.cells.iter().enumerate() {
         if cell.d.off() {
@@ -127,26 +109,9 @@ fn rows(c: &mut Canvas<'_>, area: Rect, v: &View<'_>) {
         if i > 0 {
             c.stroke(&line(&[area.x, ry, area.right(), ry]), 1.6, RULE);
         }
-        day_row(c, cell, ctx, ry, &pal);
+        date_column(c, cell.d, (ry, cell.h, ry + cell.h / 2.0));
+        fit.draw_content(c, cell, ry, &pal, RULE, off_row);
         ry += cell.h;
-    }
-}
-
-fn day_row(
-    c: &mut Canvas<'_>,
-    cell: &crate::smartrows::Cell,
-    ctx: RowCtx,
-    ry: f64,
-    pal: &SlotPalette,
-) {
-    let cy = ry + cell.h / 2.0;
-    date_column(c, &cell.d, (ry, cell.h, cy));
-    if cell.d.slots.is_empty() {
-        empty_dash(c, ctx.time_x, cy, RULE);
-    } else if cell.d.off() {
-        off_row(c, &cell.d, ctx, cy, pal.mark);
-    } else {
-        draw_slot_list(c, cell, ctx, pal, &ROW, ry + (cell.h - cell.content) / 2.0);
     }
 }
 

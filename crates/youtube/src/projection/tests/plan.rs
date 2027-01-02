@@ -4,7 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use hololive_db::postgres::{Json, Querier, Statement, Tx};
 use serde_json::Value;
 
-use super::super::TargetSpec;
+use super::super::model::TargetSpec;
 use super::super::store::LOCK_GUARD;
 use super::support::{Fixture, Static, capacity_targets, must_refresh, projection_now};
 

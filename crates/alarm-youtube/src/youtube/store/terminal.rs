@@ -5,7 +5,11 @@ use hololive_db::postgres::{Querier, Statement};
 use hololive_model::contracts::youtube::OutboxKind;
 use hololive_model::youtube::contentid::logical_id;
 
-use super::{Outbox, Store, StoreError, column, parsed};
+use super::{
+    connection::Store,
+    error::StoreError,
+    rows::{Outbox, column, parsed},
+};
 use crate::youtube::{DeliveryStatus, OutboxStatus};
 
 const OUTBOXES: Statement = Statement::asset(include_str!(
@@ -96,7 +100,7 @@ impl Store {
         &self,
         outbox_ids: &[i64],
     ) -> Result<Vec<TerminalResult>, StoreError> {
-        let ids = super::sorted_unique(outbox_ids.iter().copied());
+        let ids = super::sql::sorted_unique(outbox_ids.iter().copied());
         if ids.is_empty() {
             return Ok(Vec::new());
         }

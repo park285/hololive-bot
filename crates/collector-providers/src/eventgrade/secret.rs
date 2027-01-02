@@ -4,7 +4,7 @@ use hololive_shared::strictjson;
 use serde::Deserialize;
 use zeroize::{Zeroize, Zeroizing};
 
-use super::client::ClientError;
+use super::error::ClientError;
 use crate::privatefile::{self, PrivateFileError};
 
 pub const MAX_SECRET_LEN: usize = 16 << 10;

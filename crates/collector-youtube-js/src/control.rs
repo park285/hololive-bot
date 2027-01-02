@@ -8,11 +8,11 @@ use hololive_shared::strictjson;
 use http::Method;
 use serde::{Deserialize, Serialize};
 
-use super::PROTOCOL_VERSION;
 use super::failure::{helper_status_error, protocol_mismatch};
 use super::limiter::RateLimiter;
 use super::rpc::Rpc;
 use super::transport::{Exchange, Reading, UnixHttp};
+use super::{limits::PROTOCOL_VERSION, protocol::HealthResponse};
 
 const READY: &str = "READY";
 
@@ -38,32 +38,6 @@ struct BootstrapResponse {
     request_body_bytes: u64,
     response_body_bytes: u64,
     max_inflight: u16,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ProofStatus {
-    pub state: String,
-    pub generation: String,
-    pub expires_at: String,
-    pub next_attempt_at: String,
-    pub last_error: String,
-    pub cleanup_error: String,
-    pub bootstrap_attempts: u64,
-    pub bootstrap_successes: u64,
-    pub upstream_requests: u64,
-    pub minted_total: u64,
-    pub attached_total: u64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct HealthResponse {
-    pub protocol_version: i16,
-    pub state: String,
-    pub inflight: i64,
-    pub max_inflight: i64,
-    pub proof: Option<ProofStatus>,
 }
 
 impl HealthResponse {

@@ -8,11 +8,11 @@ use hololive_youtube_canonical::community::Window;
 use hololive_youtube_canonical::model::WatermarkType;
 
 use super::super::application::{Application, Decision, EntityKind};
-use super::super::column;
 use super::super::error::Error;
 use super::super::observation::Observation;
+use super::super::rows::column;
 use super::super::types::Reconciled;
-use super::{decode, envelope};
+use super::payload::{decode, envelope};
 
 const LOCK_SUBJECT: Statement =
     Statement::asset(include_str!("../queries/lock_community_subject.sql"));

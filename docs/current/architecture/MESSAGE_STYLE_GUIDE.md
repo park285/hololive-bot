@@ -1,7 +1,7 @@
 # Message Style Guide
 
 KakaoTalk 사용자 노출 문구(텍스트 메시지·알림 푸시·에러/안내 단문)의 단일 스타일 규범.
-기본 템플릿 키 26개(`crates/store/src/template.rs`의 `TemplateKey::ALL`)는 방 유형별 두 변형(일반 텍스트 `plain`, RichText `richtext`, migration 353~358)을 가지며, 이 문서는 두 변형의 현재 표현 계약입니다.
+기본 템플릿 키 26개(`crates/store/src/template/key.rs`의 `TemplateKey::ALL`)는 방 유형별 두 변형(일반 텍스트 `plain`, RichText `richtext`, migration 353~358)을 가지며, 이 문서는 두 변형의 현재 표현 계약입니다.
 
 ## 1. 범위와 SSOT
 

@@ -7,7 +7,7 @@ use hololive_model::contracts::alarm::{AlarmKind, MAX_ROOM_ID_LENGTH};
 use hololive_shared::{mekparkhost, privacylog};
 use serde::{Deserialize, Serialize};
 
-use super::Api;
+use super::context::Api;
 use super::reply;
 use super::request::Call;
 use super::router::{Alarm, AlarmTarget};

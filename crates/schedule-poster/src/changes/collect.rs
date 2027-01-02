@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use hololive_api_shared::scheduleposter::xtimeline::{Post as XPost, Quote};
 use hololive_api_shared::scheduleposter::{
     ATTACHED_PHOTO_HEAD, Change, Image, MAX_POST_CHARS, Post, PostKind, PostStatus,
-    PublishedSchedule, apply_changes, split_attached_photo,
+    PublishedSchedule, apply_changes,
 };
 use hololive_shared::failure::Failure;
 use hololive_shared::failure::render;
@@ -23,15 +23,15 @@ use super::super::text::rune_count;
 use super::super::vote::zone_key;
 use super::super::zone::JST_KEY;
 use super::items::{Judged, judge_items};
-use super::matching::PosterReading;
+use super::progress::PosterReading;
 use super::prompt::{
     PosterMatch, PosterWindow, build_poster_match_prompt, format_extracted_poster_rows, match_rows,
     poster_judge_body,
 };
-use super::streams::{GuestMention, linked_videos};
 use super::{
     Case, ChangeError, ChangesLoop, Coverage, PAUSE_COLLECT, QUOTE_HEAD, Scope, Stopped, Work,
 };
+use super::{GuestMention, linked_videos};
 
 pub(super) const MAX_AUTHOR_NAME_RUNES: usize = 60;
 const REASON_UNSUPPORTED_ZONE: &str = "unsupported_zone";
@@ -104,14 +104,6 @@ pub(super) fn with_photo(body: &str, photo: &str) -> String {
         return body.to_owned();
     }
     format!("{body}{line}")
-}
-
-pub(super) fn split_post_photo(body: &str) -> (String, Option<String>) {
-    let (text, photo) = split_attached_photo(body);
-    if photo.is_empty() || https_host(&photo).as_deref() != Some(IMAGE_HOST) {
-        return (body.to_owned(), None);
-    }
-    (text, Some(photo))
 }
 
 const fn new_post(id: i64, posted_at: OffsetDateTime, body: String) -> Post {

@@ -262,7 +262,7 @@ fn table(c: &mut Canvas<'_>, t: Rect, v: &View<'_>, st: &Style) {
     };
     let mut row_y = t.y;
     for cell in &fit.cells {
-        let (d, rh, y) = (&cell.d, cell.h, row_y);
+        let (d, rh, y) = (cell.d, cell.h, row_y);
         row_y += rh + spec.gap;
         let cy = y + rh / 2.0;
         let r = Rect::new(sx, y, t.right() - sx, rh);
@@ -344,7 +344,7 @@ fn off_row(c: &mut Canvas<'_>, st: &Style, d: &Day, k: f64, r: Rect, time_x: f64
     off.draw(c, pt(start_x + 44.0, cy), (st.sub, st.sub));
 }
 
-fn slots(c: &mut Canvas<'_>, st: &Style, cell: &Cell, ctx: Ctx, r: Rect, mut sy: f64) {
+fn slots(c: &mut Canvas<'_>, st: &Style, cell: &Cell<'_>, ctx: Ctx, r: Rect, mut sy: f64) {
     let (k, time_x) = (ctx.k, ctx.time_x);
     let cap_h = 42.0 * k;
     for (j, sb) in cell.slots.iter().enumerate() {
@@ -366,13 +366,13 @@ fn slots(c: &mut Canvas<'_>, st: &Style, cell: &Cell, ctx: Ctx, r: Rect, mut sy:
         }
         let top = sy + (sb.h - sb.tb.height()) / 2.0;
         let pcy = sy + sb.h / 2.0;
-        let (label, kind) = time_label(&sb.s);
+        let (label, kind) = time_label(sb.s);
         time(
             c,
             st,
             kind,
             &label,
-            Rect::new(time_x, pcy, cell.cap_w[j], cap_h),
+            Rect::new(time_x, pcy, sb.cap_w, cap_h),
             k,
         );
         sb.tb

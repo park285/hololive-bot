@@ -1,3 +1,4 @@
+use crate::durability::convert::unix_millis;
 use std::error::Error as StdError;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use time::OffsetDateTime;
 use crate::durability::error::TxError;
 use crate::durability::{
     InboxMessage, InboxRepository, ReplyOutboxClaim, ReplyOutboxEntry, ReplyOutboxRepository,
-    ReplyPolicy, Store, unix_millis,
+    ReplyPolicy, Store,
 };
 
 pub(super) const LEASE: Duration = Duration::from_secs(30);

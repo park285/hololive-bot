@@ -7,18 +7,20 @@ use sqlitedb::WriteError;
 use sqlitedb::rusqlite::types::Value;
 use sqlitedb::rusqlite::{params, params_from_iter};
 
-use crate::durability::Tx;
+use crate::durability::connection::Tx;
 
 use super::error::{Changed, Error, Invalid, Operation, TxError};
 use super::identity::{self, LAST_ERROR_BYTES};
-use super::{ReadyQueueSnapshot, Store, millis_duration, sql};
+use super::{connection::Store, convert::millis_duration, queue::ReadyQueueSnapshot, sql};
 
+mod availability;
 mod handoff;
 mod media;
 mod operator;
 pub(super) mod reclaim;
 pub(super) mod selection;
 
+pub use availability::IrisAvailability;
 pub use handoff::{HandoffStatus, ReplyHandoffClaim, ReplyHandoffSettlement};
 pub use operator::ManualReviewDelivery;
 pub use operator::{MANUAL_REPLAY_CUTOFF, ManualReviewOutcome, ManualReviewRow, OperatorDecision};
@@ -126,13 +128,6 @@ pub struct ReplyOutboxClaim {
     pub client_request_id: String,
     pub attempts: u32,
     pub operator_replay_grants: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IrisAvailability {
-    Ready,
-    Probe,
-    Unavailable,
 }
 
 pub enum ReplyClaimStep {

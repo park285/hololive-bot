@@ -371,7 +371,7 @@ admin plane의 PhotoSync는 `PHOTO_SYNC_ENABLED`가 켜져 있으면 기동 10�
 - Iris URL/cert/token configuration
 - PostgreSQL and Valkey availability
 - `ALARM_INTERNAL_URL` and API key configuration for the alarm-worker client
-- Internal HTTP/H3 client options (alarm-worker client) are loaded once into `BotPlaneConfig::internal_h3` and `AdminPlaneConfig::internal_h3` (`hololive/hololive-api/src/config.rs`) and passed explicitly; each plane owns timeout and transport cleanup.
+- Internal HTTP/H3 client options (alarm-worker client) are loaded once into `BotPlaneConfig::internal_h3` and `AdminPlaneConfig::internal_h3` (`hololive/hololive-api/src/config/model.rs`) and passed explicitly; each plane owns timeout and transport cleanup.
   Iris URL-file dynamic reload remains on its existing path.
 - The process lifecycle uses the same `hololive_shared::lifecycle::run` assembly (`hololive/hololive-shared/src/lifecycle.rs`) as collector and alarm-worker.
   It is not an operator-selectable mode and does not change ports, routes, config keys, or dependency readiness requirements.

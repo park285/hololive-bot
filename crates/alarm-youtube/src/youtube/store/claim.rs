@@ -4,15 +4,20 @@ use std::time::{Duration, SystemTime};
 use hololive_db::postgres::{Querier, Statement};
 use hololive_model::youtube::contentid::LogicalKey;
 
-use super::apply::{Attempted, Plan, Transition, apply_rows};
+use super::apply::{
+    ApplyError, ApplyOutcome, ApplyResult, Attempted, Plan, Transition, apply_rows,
+};
 use super::resolved::{Resolved, resolve_claimed};
 use super::{
-    Applied, ApplyError, ApplyOutcome, ApplyResult, Blocked, Delivery, Outbox, Store, StoreError,
-    millis,
+    connection::Store,
+    error::StoreError,
+    outcome::{Applied, Blocked},
+    rows::Outbox,
+    sql::millis,
 };
-use crate::youtube::DeliveryStatus;
 use crate::youtube::lifecycle::Due;
 use crate::youtube::resolver::{Outcome, Resolution};
+use crate::youtube::{DeliveryStatus, delivery::Delivery};
 
 const CLAIM_PENDING_TEMPLATE: &str = include_str!("../queries/transition_claim_pending.sql");
 const READY_PREDICATE: &str = include_str!("../queries/delivery_ready_predicate.sql");
@@ -25,7 +30,7 @@ const BEGIN_PLAN: Plan = Plan {
 };
 
 static CLAIM_PENDING: std::sync::LazyLock<Statement> = std::sync::LazyLock::new(|| {
-    super::compose(
+    super::sql::compose(
         CLAIM_PENDING_TEMPLATE,
         "/* fragment:ready_predicate */",
         READY_PREDICATE,
@@ -85,7 +90,7 @@ impl StartedOperation {
     }
 
     pub fn touched_outbox_ids(&self) -> Vec<i64> {
-        super::sorted_unique(
+        super::sql::sorted_unique(
             self.deliveries
                 .iter()
                 .map(|delivery| delivery.row.outbox_id),
@@ -174,7 +179,7 @@ impl Store {
     }
 
     pub async fn load_outboxes(&self, ids: &[i64]) -> Result<Vec<Outbox>, StoreError> {
-        let ids = super::sorted_unique(ids.iter().copied());
+        let ids = super::sql::sorted_unique(ids.iter().copied());
         let rows = self.lease().await?.query(&LOAD_OUTBOXES, &[&ids]).await?;
         rows.iter().map(Outbox::decode).collect()
     }

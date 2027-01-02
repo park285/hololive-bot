@@ -6,7 +6,10 @@ use hololive_model::contracts::alarm::GradeRegion;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use super::{FinalizeError, Published, consume, decide, publish};
+use super::{
+    consume,
+    finalize::{FinalizeError, Published, decide, publish},
+};
 
 const INTERVAL: Duration = Duration::from_secs(10);
 const BATCH: usize = 50;

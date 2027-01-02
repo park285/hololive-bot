@@ -6,7 +6,7 @@ use kakaotalk_bot_runtime::{BotRuntime, RuntimeError, ShutdownReport};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::InboxSink;
+use super::ingress::InboxSink;
 
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);

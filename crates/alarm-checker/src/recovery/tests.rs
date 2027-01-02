@@ -90,7 +90,8 @@ async fn staged_candidates_recover_until_unsubscribed_or_ended() {
         notification("room-b", &source, 5, None),
     ];
     state
-        .stage("UCchannel", now, &selected)
+        .unstaged
+        .stage(&state.ledger, "UCchannel", now, &selected)
         .await
         .expect("stage");
     database
@@ -140,7 +141,10 @@ async fn a_failed_stage_is_flushed_before_the_next_check() {
             &[],
         )
         .await;
-    let failed = state.stage("UCchannel", now, &selected).await;
+    let failed = state
+        .unstaged
+        .stage(&state.ledger, "UCchannel", now, &selected)
+        .await;
     assert_matches!(
         failed,
         Err(Error::Ledger {
@@ -149,14 +153,18 @@ async fn a_failed_stage_is_flushed_before_the_next_check() {
         }),
         "{failed:?}",
     );
-    state.flush().await.expect_err("table still unavailable");
+    state
+        .unstaged
+        .flush(&state.ledger)
+        .await
+        .expect_err("table still unavailable");
     database
         .exec(
             "ALTER TABLE unavailable_candidates RENAME TO alarm_upcoming_candidates",
             &[],
         )
         .await;
-    state.flush().await.expect("flush");
+    state.unstaged.flush(&state.ledger).await.expect("flush");
     assert_eq!(outcomes(&database).await, pairs(&[("room-a", "pending")]));
     let selected_at: SystemTime = database
         .rows("SELECT selected_at FROM alarm_upcoming_candidates", &[])
@@ -177,14 +185,19 @@ async fn a_foreign_channel_stage_is_rejected_without_a_replay() {
         None,
     )];
     let error = state
-        .stage("UCother", now, &selected)
+        .unstaged
+        .stage(&state.ledger, "UCother", now, &selected)
         .await
         .expect_err("foreign channel");
     assert_eq!(
         error.to_string(),
         "stage selected candidates: stage upcoming channel: alarm dispatch ledger: upcoming candidate channel identity mismatch"
     );
-    state.flush().await.expect("nothing to replay");
+    state
+        .unstaged
+        .flush(&state.ledger)
+        .await
+        .expect("nothing to replay");
     assert_eq!(outcomes(&database).await, pairs(&[]));
 }
 
@@ -203,7 +216,8 @@ async fn a_resubscribed_room_recovers_its_unpublished_candidate() {
         None,
     )];
     state
-        .stage("UCchannel", now, &selected)
+        .unstaged
+        .stage(&state.ledger, "UCchannel", now, &selected)
         .await
         .expect("stage");
     database
@@ -220,7 +234,13 @@ async fn a_resubscribed_room_recovers_its_unpublished_candidate() {
         .subscribe(&[Alarm::live("room-a", "UCchannel")])
         .await;
     state
-        .stage("UCchannel", now + Duration::seconds(2), &selected)
+        .unstaged
+        .stage(
+            &state.ledger,
+            "UCchannel",
+            now + Duration::seconds(2),
+            &selected,
+        )
         .await
         .expect("restage");
     assert_eq!(

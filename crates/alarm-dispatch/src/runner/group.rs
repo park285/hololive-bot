@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use hololive_alarm_core::ledger::{Claim, Leased, Unit};
 use hololive_alarm_core::payload::Event;
 
@@ -30,22 +32,22 @@ impl Group {
 }
 
 pub(super) fn group(leased: Vec<Leased>) -> Vec<Group> {
-    let mut groups: Vec<Group> = Vec::new();
+    let mut groups = Vec::new();
+    let mut indices = HashMap::new();
     for member in leased {
         let invalid = invalid(&member.event);
         let key = (invalid.is_some(), member.delivery.unit.id);
-        match groups
-            .iter_mut()
-            .find(|group| (group.invalid.is_some(), group.unit.id) == key)
-        {
-            Some(group) => group.members.push(member),
-            None => groups.push(Group {
+        let index = indices.entry(key).or_insert_with(|| {
+            let index = groups.len();
+            groups.push(Group {
                 unit: member.delivery.unit.clone(),
                 room_id: member.delivery.room_id.clone(),
-                members: vec![member],
+                members: Vec::with_capacity(1),
                 invalid,
-            }),
-        }
+            });
+            index
+        });
+        groups[*index].members.push(member);
     }
     groups
 }

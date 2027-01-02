@@ -8,7 +8,7 @@ use hololive_collector_core::collection::{
 };
 use thiserror::Error;
 
-use super::{ExecutionProfile, ProfileError};
+use super::profile::{ExecutionProfile, ProfileError};
 
 pub type CollectFuture<'a> =
     Pin<Box<dyn Future<Output = Result<CollectResult, CollectError>> + Send + 'a>>;

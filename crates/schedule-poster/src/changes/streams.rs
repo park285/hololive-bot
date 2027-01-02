@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
 use hololive_api_shared::scheduleposter::{
     MAX_POST_CHARS, OFFICIAL_POST_HEAD, OfficialStream, Post, PostStatus, PublishedSchedule,
@@ -7,7 +6,6 @@ use hololive_api_shared::scheduleposter::{
 };
 use hololive_shared::sha256::sha256;
 use hololive_store::member::{Member, Roster};
-use regex::Regex;
 use time::OffsetDateTime;
 
 use super::super::config::Target;
@@ -15,37 +13,12 @@ use super::super::dates::{add_days, jst_clock, jst_midnight};
 use super::super::service::Shared;
 use super::super::text::rune_count;
 use super::collect::{Collected, clean_post_text, display_name, one_line};
-use super::{ChangeError, ChangesLoop, ENTRY_HEAD, JudgeKey};
+use super::{ChangeError, ChangesLoop, ENTRY_HEAD, GuestMention, JudgeKey};
 
 mod corrections;
 
-const MAX_POST_VIDEOS: usize = 3;
 const MAX_STREAM_TITLE_RUNES: usize = 200;
 const MAX_STREAM_CAST: usize = 8;
-
-static VIDEO_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:youtube\.com/(?:live/|watch\?(?:[^\t\n\x0C\r #]*&)?v=)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)")
-        .expect("video link pattern compiles")
-});
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct GuestMention {
-    channel_id: String,
-    post: Post,
-}
-
-pub(super) fn linked_videos(texts: &[&str]) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    for text in texts {
-        for captures in VIDEO_LINK.captures_iter(text) {
-            let id = &captures[1];
-            if ids.len() < MAX_POST_VIDEOS && !ids.iter().any(|kept| kept == id) {
-                ids.push(id.to_owned());
-            }
-        }
-    }
-    ids
-}
 
 pub(super) struct StreamCast<'a> {
     roster: &'a Roster,

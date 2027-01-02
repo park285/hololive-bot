@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use http::HeaderMap;
 use uuid::Uuid;
 
-use super::{Reply, reply};
+use super::{reply, route::Reply};
 
 const API_KEY: &str = "x-api-key";
 const MAX_REQUEST_ID: usize = 128;

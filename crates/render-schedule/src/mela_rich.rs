@@ -2,7 +2,7 @@ pub mod aqua;
 pub mod hikeshi;
 pub mod shrine;
 
-use super::Status;
+use super::card::Status;
 use super::layout::{TimeKind, layout_off, time_label};
 use super::mela::{PLATE_W, lines, off_text_w, tag_size, title};
 use super::prepare::{DOW_KO, Day, Slot, View, weekday};

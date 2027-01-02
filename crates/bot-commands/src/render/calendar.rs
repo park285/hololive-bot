@@ -15,12 +15,20 @@ use time::Month;
 use tokio::time::Instant;
 
 use super::cache::{ImageCache, Limits};
-use super::draw::{CalendarDraw, Drawing, RenderExecutor};
+use super::draw::{CalendarDraw, Drawing, RenderExecutor, RenderFlights};
 use super::metrics::{CacheName, Metrics, Outcome, Path};
 use super::photos::{Fetched, MAX_FETCHES, Photos};
 use super::variant::{IndexFn, VariantPicker, random_index};
 
-use flight::Flights;
+#[derive(Clone, Debug)]
+pub(super) struct Done {
+    pub(super) image: Bytes,
+    pub(super) rendered: bool,
+    pub(super) stored: bool,
+    provisional: bool,
+}
+
+type Flights = RenderFlights<CalendarKey, Result<Done, CalendarError>>;
 pub use key::CalendarMonth;
 pub(super) use key::{CalendarKey, unique_photo_urls};
 

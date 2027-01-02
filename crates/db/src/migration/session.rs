@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::Error;
+use super::error::Error;
 use crate::postgres::{Lease, Querier, Statement};
 
 const LOCK_TIMEOUT: Statement = Statement::asset(include_str!("queries/set_lock_timeout.sql"));

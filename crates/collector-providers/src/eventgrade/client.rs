@@ -15,7 +15,6 @@ use hyper::client::conn::http2;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
-use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -24,6 +23,7 @@ use tokio_rustls::TlsConnector;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::crypto::{EPOCH_TICKS, UPSTREAM_LIMIT, decrypt_proto, encrypt_proto};
+use super::error::ClientError;
 use super::proto::{
     ProtoError, encode_string_field, grade_observation, parse_event_catalog_snapshot,
     parse_grade_rows, parse_login, parse_master, valid_id, validate_grade_rows,
@@ -71,26 +71,6 @@ const PROFILES: [Profile; 3] = [
         lang: "eng",
     },
 ];
-
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum ClientError {
-    #[error("event grade secret file unavailable")]
-    SecretUnavailable,
-    #[error("event grade secret must be a private read-only regular file")]
-    SecretNotPrivate,
-    #[error("invalid event grade secret document")]
-    SecretDocument,
-    #[error("invalid event grade credentials")]
-    SecretCredentials,
-    #[error("event grade TLS configuration failed: {0}")]
-    Tls(String),
-    #[error("invalid event grade request")]
-    RequestInvalid,
-    #[error("event grade client is closed")]
-    Closed,
-    #[error("event grade upstream error: {0}")]
-    Upstream(String),
-}
 
 #[derive(Debug)]
 enum UpstreamError {

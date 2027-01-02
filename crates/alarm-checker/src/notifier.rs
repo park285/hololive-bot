@@ -11,7 +11,12 @@ use time::OffsetDateTime;
 
 use super::dedup::{Dedup, Outstanding};
 use super::policy::Policy;
-use super::{Clock, Error, concurrently, ensure_scheduled, is_upcoming, ledger_error};
+use super::{
+    clock::Clock,
+    error::{Error, ledger_error},
+    stream::{ensure_scheduled, is_upcoming},
+    work::concurrently,
+};
 
 #[cfg(test)]
 mod tests;

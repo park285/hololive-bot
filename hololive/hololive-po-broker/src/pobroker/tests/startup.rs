@@ -3,6 +3,7 @@
     reason = "startup tests create fifos with mkfifo"
 )]
 
+use crate::pobroker::limits::OPERATION_LIMIT;
 use std::process::Command;
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use tokio::time::{Instant, timeout};
 
 use super::super::context::Ctx;
 use super::super::worker::Worker;
-use super::super::{Broker, ExitReason, OPERATION_LIMIT, ServeError};
+use super::super::{Broker, ExitReason, ServeError};
 use super::{broker, reaped, registered};
 use crate::testkit::{Client, fake_node};
 

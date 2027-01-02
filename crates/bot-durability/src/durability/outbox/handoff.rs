@@ -7,7 +7,10 @@ use time::OffsetDateTime;
 
 use super::super::error::{Error, Operation, TxError};
 use super::super::identity::{self, LAST_ERROR_BYTES};
-use super::super::{millis_duration, sql, timestamp, unix_millis};
+use super::super::{
+    convert::{millis_duration, timestamp, unix_millis},
+    sql,
+};
 use super::ReplyOutboxRepository;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]

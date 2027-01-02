@@ -262,7 +262,7 @@ Alarm dispatch의 모든 소유자 전이(Load/Pin/Begin, mark_sent, 실패 정�
 재시도 지연은 worker가 시각이 아니라 `retry_after_ms`로 넘기므로 같은 unit 멤버는 같은 `next_attempt_at`을 받습니다.
 lease와 stale 격리 기준은 밀리초로 넘기며 1ms 미만은 설정 오류입니다.
 stale 격리 기준(`quarantine_threshold_ms`)은 `lease_ms` 이상이어야 하며, 프로필 검증이 기동 시 더 작은 값을 거부하고 dispatch consumer도 생략·0·음수를 포함해 lease보다 작은 기준을 lease에서 계산한 값으로 바꾸지 않고 생성 오류로 거부합니다.
-어긋난 행은 대상별 원인(`missing`·`status_changed`·`owner_changed`·`version_changed`·`lease_expired`·`member_terminal`·`membership_changed`·`request_changed`·`peer_missed`)을 담은 `Miss`(`crates/alarm-core/src/ledger/fence.rs`)로 돌아옵니다.
+어긋난 행은 대상별 원인(`missing`·`status_changed`·`owner_changed`·`version_changed`·`lease_expired`·`member_terminal`·`membership_changed`·`request_changed`·`peer_missed`)을 담은 `Miss`(`crates/alarm-core/src/ledger/miss.rs`)로 돌아옵니다.
 Begin과 재발급은 unit 전원이 통과할 때만 바뀌는 단일 문장입니다.
 발송 전 미스는 외부 호출을 하지 않고, 소유권이 남은 `member_terminal`만 격리하며 `membership_changed`는 claim을 반환합니다.
 lease 만료·소유자·attempt 변경은 행을 건드리지 않고 만료 회수와 현재 소유자에게 맡깁니다.

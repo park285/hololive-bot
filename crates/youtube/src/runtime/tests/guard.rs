@@ -1,9 +1,9 @@
+use crate::projection::Builder;
+use crate::projection::MAX_TARGET_COUNT;
+use crate::projection::Projection;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::projection::{
-    Builder, Error, MAX_TARGET_COUNT, PolicyBuilder, Projection, Refreshed, Refresher,
-    default_policy_schedules,
-};
+use crate::projection::{Error, PolicyBuilder, Refreshed, Refresher, default_policy_schedules};
 use hololive_db::postgres::{self, Lease, Pool, Querier, Statement, Tx};
 use hololive_dbtest::{TestDatabase, refresh_all_live_runtime_state};
 use tokio::task::JoinHandle;

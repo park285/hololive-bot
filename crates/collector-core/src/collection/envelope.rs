@@ -10,8 +10,8 @@ use hololive_shared::rfc3339::Timestamp;
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use super::{MAX_COLLECTION_LATENCY, invariant};
-use crate::collecterr::CollectError;
+use super::limits::MAX_COLLECTION_LATENCY;
+use crate::collecterr::{CollectError, invariant};
 
 #[derive(Clone, Copy, Debug)]
 pub struct EnvelopeSpec<'a> {

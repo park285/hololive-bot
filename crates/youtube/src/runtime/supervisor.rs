@@ -96,7 +96,7 @@ impl Shared {
         }
     }
 
-    pub(in crate::runtime) fn mark_dead_lettered(&self) {
+    pub(super) fn mark_dead_lettered(&self) {
         self.flags.dead_letter_backlog.store(true, Ordering::SeqCst);
         self.publish_if_started();
     }
@@ -112,14 +112,14 @@ impl Shared {
         }
     }
 
-    pub(in crate::runtime) fn projection_degraded(&self, degraded: bool) {
+    pub(super) fn projection_degraded(&self, degraded: bool) {
         self.flags
             .projection_degraded
             .store(degraded, Ordering::SeqCst);
         self.publish_if_started();
     }
 
-    pub(in crate::runtime) fn begin(&self) {
+    pub(super) fn begin(&self) {
         self.flags.started.store(true, Ordering::SeqCst);
         if self.config.enabled {
             self.flags.ready.store(true, Ordering::SeqCst);
@@ -127,7 +127,7 @@ impl Shared {
         }
     }
 
-    pub(in crate::runtime) fn halt(&self) {
+    pub(super) fn halt(&self) {
         self.flags.started.store(false, Ordering::SeqCst);
         self.flags.ready.store(false, Ordering::SeqCst);
         self.publish();
@@ -148,7 +148,7 @@ impl Shared {
         }
     }
 
-    pub(in crate::runtime) fn retention_failed(&self) {
+    pub(super) fn retention_failed(&self) {
         self.flags.retention_failed.store(true, Ordering::SeqCst);
         self.publish();
     }
@@ -204,18 +204,18 @@ impl<S> Supervisor<S> {
         }
     }
 
-    pub(in crate::runtime) fn remember(&self, work: &ClaimWork) {
+    pub(super) fn remember(&self, work: &ClaimWork) {
         locked(&self.in_flight).insert(work.key(), work.clone());
     }
 
-    pub(in crate::runtime) fn forget(&self, work: &ClaimWork) {
+    pub(super) fn forget(&self, work: &ClaimWork) {
         let mut in_flight = locked(&self.in_flight);
         if in_flight.get(&work.key()) == Some(work) {
             in_flight.remove(&work.key());
         }
     }
 
-    pub(in crate::runtime) fn in_flight(&self) -> Vec<ClaimWork> {
+    pub(super) fn in_flight(&self) -> Vec<ClaimWork> {
         let mut claims: Vec<_> = locked(&self.in_flight).values().cloned().collect();
         claims.sort_by_key(|work| work.observation_id);
         claims
@@ -273,7 +273,7 @@ impl<S: Store> Supervisor<S> {
         Ok(permit)
     }
 
-    pub(in crate::runtime) async fn with_slot<T, E, F>(
+    pub(super) async fn with_slot<T, E, F>(
         &self,
         operation: Operation,
         deadline: Instant,

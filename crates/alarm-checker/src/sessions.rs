@@ -6,7 +6,10 @@ use hololive_db::postgres::{self, FromSql, Lease, Pool, Querier, Row, Statement}
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
-use super::{Error, db, unique};
+use super::{
+    error::{Error, db},
+    work::unique,
+};
 
 #[cfg(test)]
 mod tests;

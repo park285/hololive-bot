@@ -1,6 +1,6 @@
 use envutil::Env;
 
-use super::{LoadError, Strict};
+use super::strict::{LoadError, Strict};
 use crate::secret::Secret;
 
 const DEFAULT_HOST: &str = "postgres";
