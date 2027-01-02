@@ -5,7 +5,9 @@ use time::macros::offset;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::error::Error;
-use super::types::{Change, ChangeKind, MatchResult, Row, RowStatus, Slot, Step};
+use super::types::{
+    Change, ChangeKind, MatchResult, Post, PublishedSchedule, Row, RowStatus, Slot, Step,
+};
 
 pub const MAX_POST_CHARS: usize = 4000;
 pub const MAX_CHANGE_ITEMS: i32 = 20;
@@ -187,19 +189,62 @@ impl MatchResult {
             }
         }
     }
+
+    pub(super) fn should_notify(&self, schedule: &PublishedSchedule, post: &Post) -> bool {
+        let mut slots = None;
+        self.changes.iter().any(|change| {
+            if !change.kind.applied() {
+                return false;
+            }
+            if change.kind != ChangeKind::ContentChanged {
+                return true;
+            }
+            let current = slots.get_or_insert_with(|| {
+                let prior: Vec<Change> = schedule
+                    .changes
+                    .iter()
+                    .filter(|prior| {
+                        let posted = prior.posted_at.unwrap_or(OffsetDateTime::UNIX_EPOCH);
+                        (posted, prior.post_id) < (post.posted_at, post.id)
+                    })
+                    .cloned()
+                    .collect();
+                apply_changes(&schedule.rows, &prior)
+            });
+            !current
+                .iter()
+                .any(|slot| change.targets(slot) && change.matches_core_korean(&slot.row))
+        })
+    }
 }
 
 fn same_list(left: &[String], right: &[String]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_text(a, b))
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut matched = vec![false; right.len()];
+    left.iter().all(|item| {
+        right
+            .iter()
+            .enumerate()
+            .find(|(idx, candidate)| !matched[*idx] && same_text(item, candidate))
+            .is_some_and(|(idx, _)| {
+                matched[idx] = true;
+                true
+            })
+    })
 }
 
 impl Change {
-    fn matches_korean(&self, row: &Row) -> bool {
+    fn matches_core_korean(&self, row: &Row) -> bool {
         same_text(&self.title_ko, &row.title_ko)
             && same_list(&self.with_ko, &row.with_ko)
             && same_text(&self.place_ko, &row.place_ko)
             && same_list(&self.tags_ko, &row.tags_ko)
-            && same_text(&self.note_ko, &row.note_ko)
+    }
+
+    fn matches_korean(&self, row: &Row) -> bool {
+        self.matches_core_korean(row) && same_text(&self.note_ko, &row.note_ko)
     }
 
     pub const fn targets(&self, slot: &Slot) -> bool {

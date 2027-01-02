@@ -9,8 +9,9 @@ use hololive_api_shared::scheduleposter::{
 use hololive_store::member::Roster;
 use time::{Date, Duration, OffsetDateTime};
 
-use super::guests::{MAX_GUEST_CAST, SAME_SLOT_WINDOW, push_unique_with_ko};
+use super::guests::{MAX_GUEST_CAST, push_unique_with_ko};
 use super::title::{MAX_TITLE_CHARS, normalize_spaces, truncate_chars};
+use crate::collab::SAME_SLOT_WINDOW;
 
 const REVERSE_DEDUP_WINDOW: Duration = Duration::minutes(30);
 

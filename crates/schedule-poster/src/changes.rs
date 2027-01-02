@@ -4,6 +4,7 @@ mod decision;
 mod error;
 mod items;
 mod matching;
+mod official_match;
 mod progress;
 mod prompt;
 mod streams;
@@ -25,7 +26,7 @@ use time::{Date, OffsetDateTime};
 use super::config::Target;
 use super::dates::posted_date;
 use super::metrics::CycleResult;
-use super::service::{LOOKBACK, PURGE_BATCH, RETENTION, Shared, ago};
+use super::service::{PURGE_BATCH, RETENTION, Shared, ago};
 use super::source::{IMAGE_HOST, https_host};
 pub use case::own_words;
 use case::{Case, ENTRY_HEAD, QUOTE_HEAD, Work};
@@ -40,12 +41,6 @@ static VIDEO_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:youtube\.com/(?:live/|watch\?(?:[^\t\n\x0C\r #]*&)?v=)|youtu\.be/)([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)")
         .expect("video link pattern compiles")
 });
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct GuestMention {
-    channel_id: String,
-    post: Post,
-}
 
 fn linked_videos(texts: &[&str]) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
@@ -121,8 +116,6 @@ pub struct ChangesLoop {
     collection_attempted: bool,
     judging: HashMap<JudgeKey, OffsetDateTime>,
     matches: HashMap<MatchKey, MatchEntry>,
-    mentions: HashMap<String, HashMap<i64, Post>>,
-    staged: HashMap<JudgeKey, Vec<GuestMention>>,
 }
 
 impl ChangesLoop {
@@ -293,7 +286,6 @@ impl Shared {
         let now = self.now();
         state.incomplete.clear();
         state.collection_attempted = false;
-        state.drop_mentions_before(ago(now, LOOKBACK));
         let (mut errors, paused) = self.detect_targets(state, posted_date(now)).await;
         if let Err(error) = self
             .store
@@ -473,7 +465,7 @@ impl Shared {
         let target = scope.target;
         if scope.weekly.is_none() {
             state.collection_attempted = true;
-            budget.coverage = self.store_posts(state, scope, &schedule).await?;
+            budget.coverage = self.store_posts(scope, &schedule).await?;
             state.cover(&target.x_user_id, budget.coverage);
         }
         let pending = self

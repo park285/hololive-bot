@@ -241,6 +241,9 @@ impl Shared {
         MatchEntry { done, poster, .. }: &mut MatchEntry,
     ) -> Result<MatchDone, ChangeError> {
         if matches!(done, MatchDone::Unjudged) {
+            if let Some((changes, report)) = self.try_match_official_guest(work, prior).await? {
+                return Ok(MatchDone::matched(prior.to_vec(), changes, report));
+            }
             let changes = self.judge_changes(work, prior, poster).await?;
             *done = MatchDone::Judged {
                 prior: prior.to_vec(),

@@ -24,7 +24,7 @@ struct Candidate<'a> {
 
 fn candidates<'a>(input: &'a CollabInput, roster: &'a Roster) -> Vec<Candidate<'a>> {
     let mut seen = HashSet::new();
-    let mut result = Vec::new();
+    let mut entries = Vec::new();
     for token in input.official.iter().chain(&input.mentions) {
         let member = roster
             .find(token)
@@ -33,14 +33,23 @@ fn candidates<'a>(input: &'a CollabInput, roster: &'a Roster) -> Vec<Candidate<'
         if id == input.host || !seen.insert(id) {
             continue;
         }
-        result.push(Candidate {
-            key: format!("guest_{}", result.len()),
+        entries.push((
             id,
-            name: member.map_or(token.as_str(), |m| m.name.as_str()),
-            japanese: member.map_or("", |m| m.name_ja.as_str()),
-        });
+            member.map_or(token.as_str(), |m| m.name.as_str()),
+            member.map_or("", |m| m.name_ja.as_str()),
+        ));
     }
-    result
+    entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, name, japanese))| Candidate {
+            key: format!("guest_{index}"),
+            id,
+            name,
+            japanese,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]

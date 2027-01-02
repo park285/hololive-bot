@@ -20,6 +20,9 @@ use crate::tests::server::{Reply, Seen};
 mod collect;
 mod detect;
 mod official;
+mod official_edge;
+mod official_pov;
+mod official_regression;
 mod weekly;
 
 const MATCH_PROMPT: &str = include_str!("../prompts/match.txt");

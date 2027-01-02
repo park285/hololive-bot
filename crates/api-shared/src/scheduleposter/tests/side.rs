@@ -1,11 +1,12 @@
 use hololive_db::postgres::{Querier, Statement, Tx};
 use std::assert_matches;
 
-use super::fixture::{Fixture, SOPHIA, utc};
-use super::posts::{published_with_post, retitle};
+use super::fixture::{Fixture, SOPHIA, date, utc};
+use super::posts::{post, published_with_post, relevant, retitle};
 use crate::scheduleposter::sql::{OFFICIAL_GUEST_VIDEOS, OFFICIAL_STREAMS};
 use crate::scheduleposter::{
-    ChangeTarget, Error, Korean, OfficialStream, SlotEdit, SlotKey, read_only,
+    AnchorSyncFields, Change, ChangeKind, ChangeTarget, Error, Korean, MatchResult, OfficialStream,
+    PostStatus, RowStatus, SlotEdit, SlotKey, StreamAnchorSync, StreamPost, read_only,
 };
 
 fn korean(title: &str) -> Korean {
@@ -136,6 +137,7 @@ fn stream(video_id: &str, hour: u8, guests: &[&str], channel_id: &str) -> Offici
         starts_at: utc("2026-11-10", hour),
         guests: guests.iter().map(|&guest| guest.to_owned()).collect(),
         channel_id: channel_id.to_owned(),
+        topic_id: String::new(),
     }
 }
 
@@ -215,6 +217,7 @@ async fn holodex_guests_survive_a_newer_row_from_another_provider() {
             starts_at: utc("2026-11-10", 16),
             guests: vec!["UC_guest".to_owned()],
             channel_id: "UC_youtubejs".to_owned(),
+            topic_id: String::new(),
         })
     );
 }
@@ -295,6 +298,7 @@ async fn latest_rows_break_ties_per_video_before_filtering_ended_streams_and_rem
             starts_at: start,
             guests: vec!["name".to_owned(), "UC_guest".to_owned()],
             channel_id: "yt".to_owned(),
+            topic_id: String::new(),
         }
     );
 }
@@ -387,4 +391,265 @@ async fn polishing_a_changed_slot_rewrites_the_change_that_set_its_korean() {
     assert_eq!(polished.changes[0].title_ko, "노래방송");
     assert_eq!(polished.rows[0].title_ko, "잡담");
     assert_eq!(polished.slots()[0].row.title_ko, "노래방송");
+}
+
+#[tokio::test]
+async fn official_streams_filters_premieres_shorts_freechat_unavailable_and_cancelled() {
+    let fx = Fixture::new().await;
+    fx.exec(
+        "INSERT INTO youtube_schedule_items (group_key, provider, external_id, video_id, channel_id, title, scheduled_at, is_live, ended_at, updated_at, collabo_talent_names) VALUES \
+         ('g1', 'hololive_official', 'o1', 'vKeep000001', '', '유지 방송', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}'), \
+         ('g2', 'hololive_official', 'o2', 'vPremiere01', '', '커버곡 MV', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}'), \
+         ('g3', 'hololive_official', 'o3', 'vShort00001', '', '쇼츠', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}'), \
+         ('g4', 'hololive_official', 'o4', 'vFreeChat01', '', '대기실', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}'), \
+         ('g5', 'hololive_official', 'o5', 'vUnavail001', '', '비공개', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}'), \
+         ('g6', 'hololive_official', 'o6', 'vCancelled1', '', '취소됨', '2026-11-10T12:00:00Z', false, NULL, '2026-11-09T00:00:00Z', '{소라}')",
+        &[],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO youtube_live_sessions (video_id, channel_id, status, scheduled_start_time, topic_id, is_premiere, lifecycle_origin) VALUES \
+         ('vKeep000001', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', 'Mario_Kart', false, 'observed'), \
+         ('vPremiere01', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', '', true, 'observed'), \
+         ('vShort00001', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', '', false, 'observed'), \
+         ('vFreeChat01', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', 'FreeChat', false, 'observed'), \
+         ('vUnavail001', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', '', false, 'observed'), \
+         ('vCancelled1', 'UC_host', 'UPCOMING', '2026-11-10T12:00:00Z', '', false, 'observed')",
+        &[],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO youtube_videos (video_id, channel_id, title, is_short) VALUES \
+         ('vShort00001', 'UC_host', '쇼츠', true)",
+        &[],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO youtube_video_availability (video_id, channel_id, provider, identity_confirmed, availability, method, evidence_sha256, scheduled_for, effective_at, observed_at, received_at) VALUES \
+         ('vUnavail001', 'UC_host', 'youtubejs', true, 'PUBLIC_UNAVAILABLE', 'player_private', repeat('a', 64), '2026-11-10T12:00:00Z', '2026-11-10T12:00:00Z', '2026-11-09T01:00:00Z', '2026-11-09T01:00:00Z')",
+        &[],
+    )
+    .await;
+    fx.exec(
+        "INSERT INTO youtube_live_reconciliation_heads (video_id, status, end_reason) VALUES \
+         ('vCancelled1', 'ENDED', 'CANCELLED_BEFORE_LIVE')",
+        &[],
+    )
+    .await;
+    hololive_dbtest::confirm_collabs(&fx.db).await;
+
+    let ids = [
+        "vKeep000001",
+        "vPremiere01",
+        "vShort00001",
+        "vFreeChat01",
+        "vUnavail001",
+        "vCancelled1",
+    ]
+    .map(str::to_owned);
+    let streams = fx.store.official_streams(&ids).await.expect("streams");
+    assert_eq!(streams.len(), 1, "{streams:?}");
+    let kept = streams.get("vKeep000001").expect("kept stream");
+    assert_eq!(kept.topic_id, "Mario_Kart");
+}
+
+async fn seed_matched_added_posts(fx: &Fixture) -> crate::scheduleposter::PublishedSchedule {
+    fx.confirm_101().await;
+    assert!(fx.record(101, "2026-11-09", "잡담").await);
+    let posts = [
+        post(201, utc("2026-11-10", 3), "anchor-1"),
+        post(202, utc("2026-11-10", 4), "anchor-2"),
+        post(203, utc("2026-11-10", 5), "anchor-3"),
+    ];
+    fx.store.insert_posts(101, &posts).await.expect("insert");
+    for id in [201, 202, 203] {
+        fx.store
+            .record_decision(SOPHIA, id, &relevant())
+            .await
+            .expect("decide");
+    }
+    let mut schedule = fx.published("2026-11-10").await;
+    for (id, start, title) in [
+        (201, "19:00", "라덴의 방"),
+        (202, "20:00", "편집 예정"),
+        (203, "22:00", "철회 예정"),
+    ] {
+        let pending = fx
+            .store
+            .pending_posts(&schedule, 10)
+            .await
+            .expect("pending");
+        let read = pending.into_iter().find(|p| p.id == id).expect("post");
+        let mut added = Change::new(id, 1, ChangeKind::Added);
+        added.day = Some(date("2026-11-10"));
+        added.start = Some(start.to_owned());
+        added.status = Some(RowStatus::Planned);
+        added.text = format!("source-{id}");
+        added.title_ko = title.to_owned();
+        added.with_ko = vec!["라덴".to_owned()];
+        added.place_ko = "라덴 채널".to_owned();
+        let result = MatchResult {
+            status: PostStatus::Matched,
+            reason: String::new(),
+            changes: vec![added],
+        };
+        assert!(
+            fx.store
+                .record_match(&schedule, &read, &result)
+                .await
+                .expect("match")
+        );
+        schedule = fx.published("2026-11-10").await;
+    }
+    schedule
+}
+
+#[tokio::test]
+async fn sync_stream_anchors_updates_in_place_without_notices_and_protects_edited_and_revoked() {
+    let fx = Fixture::new().await;
+    let schedule = seed_matched_added_posts(&fx).await;
+    let edit = SlotEdit {
+        key: SlotKey::Added {
+            post_id: 202,
+            item: 1,
+        },
+        seen: schedule.updated_at().replace_nanosecond(0).expect("seen"),
+        korean: korean("관리자 수정"),
+    };
+    fx.store.polish_slot(101, &edit).await.expect("polish");
+    fx.store.revoke_post(101, 203).await.expect("revoke");
+    let schedule = fx.published("2026-11-10").await;
+    let updated_before = schedule.updated_at();
+    let notices_before = fx
+        .texts("SELECT count(*)::text FROM schedule_poster_notices")
+        .await;
+    fx.take_targets();
+
+    let syncs = [
+        (201, "anchor-1", PostStatus::Matched),
+        (202, "anchor-2", PostStatus::Matched),
+        (203, "anchor-3", PostStatus::Revoked),
+    ]
+    .map(|(id, prior, status)| StreamAnchorSync {
+        prior: StreamPost {
+            id,
+            body: prior.to_owned(),
+            status,
+            withdrawn: false,
+            posted_at: utc("2026-11-10", 3),
+            matched_current: true,
+        },
+        body: format!("{prior}-synced"),
+        fields: Some(AnchorSyncFields {
+            item: 1,
+            source_text: format!("synced-source-{id}"),
+            with_ko: vec!["라덴".to_owned(), "미코".to_owned()],
+            place_ko: String::new(),
+        }),
+    });
+    fx.store
+        .sync_stream_anchors(&schedule, &syncs)
+        .await
+        .expect("sync");
+
+    assert_eq!(
+        fx.take_targets(),
+        [ChangeTarget::Channel(SOPHIA.to_owned())]
+    );
+    let updated_after = fx.published("2026-11-10").await.updated_at();
+    assert!(
+        updated_after > updated_before,
+        "updated_at did not advance: {updated_before} -> {updated_after}"
+    );
+    assert_eq!(
+        fx.texts("SELECT count(*)::text FROM schedule_poster_notices")
+            .await,
+        notices_before
+    );
+    assert_eq!(
+        fx.texts(
+            "SELECT post_id || '|' || status || '|' || body FROM schedule_poster_posts ORDER BY post_id"
+        )
+        .await,
+        [
+            "201|matched|anchor-1-synced",
+            "202|matched|anchor-2-synced",
+            "203|revoked|anchor-3",
+        ]
+    );
+    assert_eq!(
+        fx.texts(
+            "SELECT post_id || '|' || source_text || '|' || title_ko || '|' || array_to_string(with_ko, ',') || '|' || place_ko FROM schedule_poster_changes ORDER BY post_id"
+        )
+        .await,
+        [
+            "201|synced-source-201|라덴의 방|라덴,미코|",
+            "202|source-202|관리자 수정|소라|",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn sync_stream_anchors_scopes_by_item_and_supports_body_only_sync() {
+    let fx = Fixture::new().await;
+    let schedule = seed_matched_added_posts(&fx).await;
+    fx.exec(
+        "INSERT INTO schedule_poster_changes (post_id, channel_id, item, kind, day, start_time, status, source_text, title_ko, with_ko, place_ko) VALUES \
+         (201, $1, 2, 'added', '2026-11-10', '23:00', 'planned', 'source-201-item2', '두 번째 방송', '{소라}', '소라 채널')",
+        &[&SOPHIA],
+    )
+    .await;
+
+    let syncs = [
+        StreamAnchorSync {
+            prior: StreamPost {
+                id: 201,
+                body: "anchor-1".to_owned(),
+                status: PostStatus::Matched,
+                withdrawn: false,
+                posted_at: utc("2026-11-10", 3),
+                matched_current: true,
+            },
+            body: "anchor-1-item1".to_owned(),
+            fields: Some(AnchorSyncFields {
+                item: 1,
+                source_text: "synced-item1".to_owned(),
+                with_ko: vec!["라덴".to_owned(), "토와".to_owned()],
+                place_ko: String::new(),
+            }),
+        },
+        StreamAnchorSync {
+            prior: StreamPost {
+                id: 202,
+                body: "anchor-2".to_owned(),
+                status: PostStatus::Matched,
+                withdrawn: false,
+                posted_at: utc("2026-11-10", 4),
+                matched_current: true,
+            },
+            body: "anchor-2-body-only".to_owned(),
+            fields: None,
+        },
+    ];
+    fx.store
+        .sync_stream_anchors(&schedule, &syncs)
+        .await
+        .expect("scoped sync");
+
+    assert_eq!(
+        fx.texts(
+            "SELECT post_id || '|' || item || '|' || source_text || '|' || array_to_string(with_ko, ',') || '|' || place_ko FROM schedule_poster_changes WHERE post_id IN (201, 202) ORDER BY post_id, item"
+        )
+        .await,
+        [
+            "201|1|synced-item1|라덴,토와|",
+            "201|2|source-201-item2|소라|소라 채널",
+            "202|1|source-202|라덴|라덴 채널",
+        ]
+    );
+    assert_eq!(
+        fx.texts("SELECT post_id || '|' || body FROM schedule_poster_posts WHERE post_id IN (201, 202) ORDER BY post_id")
+            .await,
+        ["201|anchor-1-item1", "202|anchor-2-body-only"]
+    );
 }

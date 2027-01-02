@@ -34,7 +34,7 @@ use connection::{begin, finish, read_only};
 pub use error::Error;
 use error::db;
 pub use image::sniff_image;
-pub use official::{StreamCorrection, StreamPost};
+pub use official::{AnchorSyncFields, StreamAnchorSync, StreamCorrection, StreamPost};
 pub use participants::Participants;
 pub use polish::{MAX_MEMO_CHARS, valid_memo};
 pub use posts::{PostSources, WeeklyPost, XPosts};

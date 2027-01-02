@@ -310,3 +310,46 @@ async fn official_and_judged_posts_remain_selectable_behind_held_unjudged_x_post
         [(201, PostStatus::Relevant), (999, PostStatus::Unjudged)]
     );
 }
+
+#[tokio::test]
+async fn note_only_content_change_updates_card_without_queuing_a_changed_notice() {
+    let fx = Fixture::new().await;
+    let (schedule, read) = published_with_post(&fx).await;
+    let mut note_only = retitle(201, "잡담");
+    note_only.changes[0].note_ko = "늦참 가능".to_owned();
+    assert!(
+        fx.store
+            .record_match(&schedule, &read, &note_only)
+            .await
+            .expect("match")
+    );
+    let updated = fx.published("2026-11-10").await;
+    assert_eq!(updated.slots()[0].row.note_ko, "늦참 가능");
+    assert_eq!(
+        fx.texts("SELECT kind FROM schedule_poster_notices ORDER BY id")
+            .await,
+        ["published"]
+    );
+
+    let second = post(202, utc("2026-11-10", 4), "제목 변경");
+    fx.store.insert_posts(101, &[second]).await.expect("insert");
+    fx.store
+        .record_decision(SOPHIA, 202, &relevant())
+        .await
+        .expect("decide");
+    let pending = fx.store.pending_posts(&updated, 10).await.expect("pending");
+    let second_read = pending
+        .into_iter()
+        .find(|post| post.id == 202)
+        .expect("post 202");
+    assert!(
+        fx.store
+            .record_match(&updated, &second_read, &retitle(202, "노래"))
+            .await
+            .expect("second match")
+    );
+    assert_eq!(
+        fx.texts("SELECT kind || ':' || COALESCE(post_id::text, '-') FROM schedule_poster_notices ORDER BY id").await,
+        ["published:-", "changed:202"]
+    );
+}
