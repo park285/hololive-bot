@@ -88,6 +88,7 @@ output link는 `https://www.youtube.com/watch?v={id}`로 canonicalize합니다.
 
 공식 collector는 `collaboTalents[].name`만 guest evidence로 보존합니다.
 호스트 자신의 이름은 제외합니다. 빈 배열은 공식 출처가 제시한 후보가 없다는 뜻입니다.
+게스트는 응답 순서대로 32명까지 저장합니다. 그보다 많으면 나머지 이름만 버리고 방송은 저장합니다.
 `youtube_schedule_items.collabo_talent_names`에는 공식 일정 이름과 Holodex 멘션 ID가 출처별로 저장됩니다. 방송 목록·일정표·호스트 알림에는 [설명란과 대조해 출연이 확인된 멤버](../services/schedule-poster-changes.md#2-1-공식-일정-출연)만 표시합니다. 게스트 구독자에게 방송 알림을 추가로 보내지 않습니다.
 
 ## Channel identity
