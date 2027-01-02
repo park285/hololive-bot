@@ -1,8 +1,13 @@
+use std::collections::BTreeMap;
+
 use hololive_api_shared::scheduleposter::Term;
 use hololive_store::member::Member;
 
 use super::super::extracted::ExtractedRow;
-use super::{earlier_renderings, forges_marker, name_table_members, poster_zone, row_line};
+use super::{
+    TranslateInput, build_translate_prompt, earlier_renderings, forges_marker, name_table_members,
+    poster_owner, poster_zone, row_line,
+};
 use crate::tests::harness::members;
 
 fn row(status: &str, text: &str) -> ExtractedRow {
@@ -107,4 +112,67 @@ fn the_name_table_keeps_current_hololive_members_with_both_names() {
         },
     ]);
     assert_eq!(name_table_members(&all).len(), count);
+}
+
+#[test]
+fn translate_prompt_keeps_static_prefix_ahead_of_dynamic_tail() {
+    let all = members();
+    let named = name_table_members(&all);
+    let first_owner = poster_owner("UCROQtXcp2loQEmvpe5rhJzQ", &all).expect("sopia");
+    let second_owner = poster_owner("UCdXAk5MpyLD8594lm_OvtGQ", &all).expect("raden");
+    let glossary = BTreeMap::from([("ホロドリ".to_owned(), "홀로도리".to_owned())]);
+    let memo = "항상 자연스러운 한국어로 쓴다.";
+    let first_renderings = BTreeMap::from([("ホラゲ".to_owned(), "공포 게임".to_owned())]);
+    let second_renderings = BTreeMap::from([("音ゲー".to_owned(), "리듬 게임".to_owned())]);
+    let first_row = row("planned", "歌枠");
+    let second_row = row("planned", "雑談");
+
+    let first = build_translate_prompt(
+        std::iter::once(&first_row),
+        &TranslateInput {
+            zone: "JST",
+            owner: first_owner,
+            named: &named,
+            glossary: &glossary,
+            renderings: &first_renderings,
+            memo,
+        },
+    );
+    let second = build_translate_prompt(
+        std::iter::once(&second_row),
+        &TranslateInput {
+            zone: "PT",
+            owner: second_owner,
+            named: &named,
+            glossary: &glossary,
+            renderings: &second_renderings,
+            memo,
+        },
+    );
+    let split = "\n\nEarlier renderings (original → Korean):";
+    let (first_prefix, first_tail) = first.split_once(split).expect("first split");
+    let (second_prefix, second_tail) = second.split_once(split).expect("second split");
+    assert_eq!(first_prefix, second_prefix);
+    assert_ne!(first_tail, second_tail);
+
+    let batch = first
+        .split_once("Batch to convert")
+        .expect("batch marker")
+        .1;
+    let positions: Vec<usize> = [
+        "Name table (",
+        "Glossary (",
+        "Editor notes (",
+        "Earlier renderings (",
+        "Poster owner:",
+        "Poster time zone:",
+        "Rows:",
+    ]
+    .into_iter()
+    .map(|heading| batch.find(heading).expect(heading))
+    .collect();
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "{positions:?}"
+    );
 }

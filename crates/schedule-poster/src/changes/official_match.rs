@@ -202,31 +202,41 @@ fn fill_from_translation(
     translated: TranslatedRow,
     fill: TranslationFill<'_>,
 ) {
-    let replaced_note = fill
-        .existing
-        .is_some_and(|slot| !slot.row.note_ko.is_empty());
+    let (tags_ko, note_ko, replaced_note) = if let Some(slot) = fill.existing {
+        let replaced_note = !slot.row.note_ko.is_empty();
+        let note = if replaced_note {
+            slot.row.note_ko.clone()
+        } else {
+            translated.note_ko.clone()
+        };
+        (
+            merge_tags_ko(&slot.row.tags_ko, &translated.tags_ko),
+            note,
+            replaced_note,
+        )
+    } else {
+        (
+            translated.tags_ko.clone(),
+            translated.note_ko.clone(),
+            false,
+        )
+    };
     let mut terms_out = translated.terms;
     terms_out.retain(|term| {
         let used_in_kept = translated.title_ko.contains(&term.ko)
-            || translated.tags_ko.iter().any(|tag| tag.contains(&term.ko));
+            || fill.with_ko.iter().any(|name| name.contains(&term.ko))
+            || fill.place_ko.contains(&term.ko)
+            || tags_ko.iter().any(|tag| tag.contains(&term.ko))
+            || note_ko.contains(&term.ko);
         let used_in_replaced = translated.place_ko.contains(&term.ko)
             || translated
                 .with_ko
                 .iter()
                 .any(|name| name.contains(&term.ko))
+            || translated.tags_ko.iter().any(|tag| tag.contains(&term.ko))
             || (replaced_note && translated.note_ko.contains(&term.ko));
         used_in_kept || !used_in_replaced
     });
-    let (tags_ko, note_ko) = if let Some(slot) = fill.existing {
-        let note = if slot.row.note_ko.is_empty() {
-            translated.note_ko
-        } else {
-            slot.row.note_ko.clone()
-        };
-        (merge_tags_ko(&slot.row.tags_ko, &translated.tags_ko), note)
-    } else {
-        (translated.tags_ko, translated.note_ko)
-    };
     let effective = TranslatedRow {
         with_ko: fill.with_ko,
         place_ko: fill.place_ko,
@@ -471,3 +481,6 @@ impl Shared {
         Ok(Some((changes, Report::default())))
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -26,7 +26,7 @@ pub(super) fn routed(seen: &Seen, decision: (u16, &'static str)) -> Reply {
     if path == "/v1beta/decisions" {
         Reply::json(decision.0, decision.1)
     } else if path.contains(":streamGenerateContent") {
-        model_reply(if seen.text().contains("Current schedule rows:") {
+        model_reply(if seen.text().contains("<current_schedule>") {
             MATCHED
         } else {
             TRANSLATED
@@ -207,7 +207,7 @@ async fn a_failed_translation_keeps_the_post_for_the_next_cycle() {
     let answer = Arc::clone(&translates);
     let fx = Pipeline::new(true, move |seen| {
         let translating = seen.path().contains(":streamGenerateContent")
-            && !seen.text().contains("Current schedule rows:");
+            && !seen.text().contains("<current_schedule>");
         match (translating, answer.load(Ordering::Relaxed)) {
             (true, true) => model_reply(TRANSLATED),
             (true, false) => model_reply(UNTRANSLATED),
@@ -271,8 +271,8 @@ struct Faults {
 impl Faults {
     fn reply(&self, seen: &Seen) -> Reply {
         let path = seen.path();
-        let translating = path.contains(":streamGenerateContent")
-            && !seen.text().contains("Current schedule rows:");
+        let translating =
+            path.contains(":streamGenerateContent") && !seen.text().contains("<current_schedule>");
         if path == "/v1beta/decisions" && seen.text().contains("おはよう") {
             Reply::json(
                 200,
@@ -309,7 +309,7 @@ fn model_calls(fx: &Pipeline, part: &str) -> usize {
 }
 
 fn match_calls(fx: &Pipeline) -> usize {
-    model_calls(fx, "Current schedule rows:")
+    model_calls(fx, "<current_schedule>")
 }
 
 #[tokio::test]
@@ -477,7 +477,7 @@ async fn readings_across_outages(
 
 async fn match_outage_reuses_the_reading(period: &'static str, extractions: usize) {
     let (fx, models) = weekly_photo(period).await;
-    let outages = [Some(PERIOD_FIELD), Some("Current schedule rows:"), None];
+    let outages = [Some(PERIOD_FIELD), Some("<current_schedule>"), None];
     assert_eq!(
         readings_across_outages(&fx, &models, outages).await,
         [(1, 1, 0), (2, 2, extractions), (2, 2, extractions)]

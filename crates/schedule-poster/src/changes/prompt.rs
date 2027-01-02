@@ -120,20 +120,73 @@ impl MatchRow {
     }
 }
 
+const XML_BOUNDARY_TAGS: [&str; 3] = ["current_schedule", "updated_schedule", "post"];
+
+fn is_boundary_tag(bytes: &[u8], start: usize) -> bool {
+    if bytes.get(start) != Some(&b'<') {
+        return false;
+    }
+    let mut pos = start + 1;
+    while bytes.get(pos).is_some_and(u8::is_ascii_whitespace) {
+        pos += 1;
+    }
+    if bytes.get(pos) == Some(&b'/') {
+        pos += 1;
+        while bytes.get(pos).is_some_and(u8::is_ascii_whitespace) {
+            pos += 1;
+        }
+    }
+    XML_BOUNDARY_TAGS.iter().any(|tag| {
+        let end = pos + tag.len();
+        end < bytes.len()
+            && bytes[pos..end].eq_ignore_ascii_case(tag.as_bytes())
+            && matches!(bytes[end], b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r')
+    })
+}
+
+pub(super) fn escape_xml_boundaries(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut last = 0;
+    for index in 0..bytes.len() {
+        if is_boundary_tag(bytes, index) {
+            out.push_str(&text[last..index]);
+            out.push_str("&lt;");
+            last = index + 1;
+        }
+    }
+    if last == 0 {
+        return text.to_owned();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+fn write_xml_section(prompt: &mut String, tag: &str, content: &str) {
+    let escaped = escape_xml_boundaries(content);
+    let _ = writeln!(prompt, "<{tag}>");
+    if !escaped.is_empty() {
+        prompt.push_str(&escaped);
+        if !escaped.ends_with('\n') {
+            prompt.push('\n');
+        }
+    }
+    let _ = write!(prompt, "</{tag}>");
+}
+
 fn prompt_head(template: &str, post: &Post, week: Week, rows: &[MatchRow]) -> String {
     let mut prompt = String::from(template);
     let _ = writeln!(prompt, "Post timestamp: {} JST", jst_clock(post.posted_at));
     let _ = writeln!(prompt, "Current week: {} to {}", week.start(), week.end());
-    prompt.push_str("Current schedule rows:\n");
     let lines: Vec<String> = rows.iter().map(MatchRow::line).collect();
-    prompt.push_str(&lines.join("\n"));
+    write_xml_section(&mut prompt, "current_schedule", &lines.join("\n"));
     prompt
 }
 
 pub(super) fn build_match_prompt(post: &Post, week: Week, rows: &[MatchRow]) -> String {
     let mut prompt = prompt_head(MATCH_PROMPT, post, week, rows);
-    prompt.push_str("\nPost text:\n");
-    prompt.push_str(&post.body);
+    prompt.push('\n');
+    write_xml_section(&mut prompt, "post", &post.body);
     prompt
 }
 
@@ -147,10 +200,10 @@ pub(super) struct PosterMatch<'a> {
 
 pub(super) fn build_poster_match_prompt(input: &PosterMatch<'_>) -> String {
     let mut prompt = prompt_head(POSTER_MATCH_PROMPT, input.post, input.week, input.rows);
-    prompt.push_str("\nUpdated weekly schedule poster rows:\n");
-    prompt.push_str(input.poster_block);
-    prompt.push_str("\nPost text:\n");
-    prompt.push_str(input.body);
+    prompt.push('\n');
+    write_xml_section(&mut prompt, "updated_schedule", input.poster_block);
+    prompt.push('\n');
+    write_xml_section(&mut prompt, "post", input.body);
     prompt
 }
 

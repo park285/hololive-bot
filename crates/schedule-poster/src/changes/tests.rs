@@ -23,6 +23,7 @@ mod official;
 mod official_edge;
 mod official_pov;
 mod official_regression;
+mod track2;
 mod weekly;
 
 const MATCH_PROMPT: &str = include_str!("../prompts/match.txt");
@@ -134,7 +135,8 @@ async fn weekly_attachment_checks_channel_year_and_week_and_preserves_text_chang
             .shared
             .judge_weekly_poster(&work, body, &photo, &[], &mut None)
             .await
-            .expect("attachment");
+            .expect("attachment")
+            .map(super::progress::JudgedChanges::into_changes);
         assert_eq!(outcome, expected);
         assert_eq!(fx.server.requests(":streamGenerateContent").len(), readings);
     }

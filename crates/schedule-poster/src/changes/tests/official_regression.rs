@@ -38,7 +38,7 @@ async fn fast_path_emits_no_t12_for_unmentioned_roster_member_and_falls_back_for
         !fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
     assert_eq!(
         fx.texts(CHANGE_FIELDS).await,
@@ -74,7 +74,7 @@ async fn fast_path_emits_no_t12_for_unmentioned_roster_member_and_falls_back_for
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
     assert!(
         !fx.texts("SELECT array_to_string(with_ko, ',') FROM schedule_poster_changes")
@@ -348,7 +348,7 @@ async fn nearby_concrete_title_placeholder_source_honorific_and_custom_place_beh
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
 
     let fx = pipeline().await;
@@ -379,7 +379,7 @@ async fn nearby_concrete_title_placeholder_source_honorific_and_custom_place_beh
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
 
     let fx = pipeline().await;

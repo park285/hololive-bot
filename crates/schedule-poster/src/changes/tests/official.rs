@@ -17,7 +17,7 @@ pub(super) fn routed(seen: &Seen) -> Reply {
     if path == "/v1beta/decisions" {
         Reply::json(200, RELEVANT)
     } else if path.contains(":streamGenerateContent") {
-        model_reply(if seen.text().contains("Current schedule rows:") {
+        model_reply(if seen.text().contains("<current_schedule>") {
             ADDED
         } else {
             TRANSLATED

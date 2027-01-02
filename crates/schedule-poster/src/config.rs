@@ -24,6 +24,17 @@ const MAX_POLL_SECONDS: i64 = 86400;
 pub const HELIUM_MODEL: &str = "gemini-helium";
 pub const NEON_MODEL: &str = "gemini-4-neon";
 pub const CARBON_MODEL: &str = "gemini-4-carbon";
+
+fn matches_model_family(model: &str, family: &str) -> bool {
+    model == family
+        || model
+            .strip_prefix(family)
+            .is_some_and(|rest| rest.starts_with(['-', '.']))
+}
+
+pub fn ignores_temperature(model: &str) -> bool {
+    matches_model_family(model, HELIUM_MODEL) || matches_model_family(model, "gemini-4")
+}
 const DEFAULT_ROWS_TIMEOUT: i64 = 180;
 const DEFAULT_EXTRACT_TIMEOUT: i64 = 900;
 const MIN_ROWS_TIMEOUT: i64 = 30;
@@ -181,7 +192,7 @@ fn defaults() -> Value {
             "glossary": {},
             "rows": {
                 "extract": stage_defaults(CARBON_MODEL, "LOW", DEFAULT_EXTRACT_TIMEOUT),
-                "translate": stage_defaults(NEON_MODEL, "MEDIUM", DEFAULT_ROWS_TIMEOUT),
+                "translate": stage_defaults(NEON_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
                 "match": stage_defaults(HELIUM_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
                 "decide": {"schedule_info_min": DEFAULT_SCHEDULE_INFO_MIN},
             },
@@ -321,6 +332,7 @@ impl RawConfig {
         }
         let rows = translation.rows.validate()?;
         validate_glossary(&translation.glossary)?;
+        warn_ignored_temperatures(&rows);
         Ok(Config {
             poll_seconds: self.poll_seconds,
             change_poll_seconds: self.change_poll_seconds,
@@ -332,6 +344,25 @@ impl RawConfig {
                 rows,
             },
         })
+    }
+}
+
+fn warn_ignored_temperatures(rows: &RowsConfig) {
+    for (stage, config) in [
+        ("extract", &rows.extract),
+        ("translate", &rows.translate),
+        ("match", &rows.matching),
+    ] {
+        if let Some(temperature) = config.temperature
+            && ignores_temperature(&config.model)
+        {
+            tracing::warn!(
+                stage,
+                model = %config.model,
+                temperature,
+                "Schedule poster stage temperature is ignored for Gemini 4 models"
+            );
+        }
     }
 }
 

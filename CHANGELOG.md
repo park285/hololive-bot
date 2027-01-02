@@ -6,6 +6,13 @@
 
 ## 미출시
 
+## r1.2.115 - 2027-01-02
+
+- 이번 배포는 중앙 API만 1.2.103으로 교체합니다. 알림 워커와 수집기, PO 발급기, DB 스키마와 게시된 메시지 문구는 바뀌지 않습니다(아래 X 수집기·유튜브 관측 항목은 소스 반영분이며 해당 서비스 다음 배포에 적용됩니다).
+- 일정 변경 감지의 대응 스키마(`MatchItem`)에 `date` 형식·`row` 최솟값·`detail_kind` 열거형과 인지 순서 `propertyOrdering`을 도입하고, 비-내용 변경·복수 공식 블록·인용 출처까지 일관되게 걸러 불필요한 재번역과 오탐을 줄입니다.
+- 변경 감지 프롬프트의 최상위 XML 경계 태그(`<current_schedule>`, `<updated_schedule>`, `<post>`) 전체를 이스케이프하고, 휴방 외 행의 `title_ko` 보존(관리자 윤문 보존)·공식 일정 용어 정합성·릴레이 방송 외부 호스트 판별을 보강합니다.
+- 일정표 행 번역 프롬프트(`prompts/translate.txt`)를 정적 프리픽스(기본 지시문·이름표·`glossary`·편집자 메모)와 동적 테일로 재배치해 Vertex 암묵적 컨텍스트 캐시 히트를 확보하고, `Schedule poster model usage` 로그에 `cached_tokens`(`cachedContentTokenCount`) 누적을 기록합니다.
+- `translation.rows.translate.thinking_level` 기본값을 `MEDIUM`에서 `LOW`로 낮추고, Gemini 4 계열(`gemini-helium`, `gemini-4-*`) Vertex 요청에서 `temperature` 직렬화를 생략합니다(기존 설정 키는 하위 호환을 위해 허용하며 경고 로그를 남깁니다).
 - Iris 연동 SDK를 Git 커밋이 아니라 crates.io에 게시된 `iris-client-rs` 0.5.0으로 고정합니다. 게시본의 소스는 이전 고정 커밋과 같아 동작은 바뀌지 않습니다. Fallback delta: none.
 - 공통 LLM 크레이트 `iris-shared-llm`을 저장소 안의 사본 대신 crates.io에 게시된 0.1.0으로 받습니다. 소스는 사본과 같아 동작은 바뀌지 않습니다. Fallback delta: none.
 - X 수집기는 X가 알려준 대기 시각과 자체 요청 상한이 겹치면 더 늦은 시각까지 기다립니다. 전에는 자체 상한의 시각이 X의 시각을 덮어써 일찍 다시 요청할 수 있었습니다. 첫 페이지가 비어 수집을 멈출 때도 응답에 적힌 한도를 지킵니다. Fallback delta: none.

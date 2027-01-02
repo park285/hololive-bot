@@ -22,9 +22,9 @@ use super::super::source::{IMAGE_HOST, https_host, quoted};
 use super::super::text::rune_count;
 use super::super::vote::zone_key;
 use super::super::zone::JST_KEY;
-use super::items::{Judged, judge_items};
+use super::items::{Judged, judge_items_with_hints};
 use super::linked_videos;
-use super::progress::PosterReading;
+use super::progress::{JudgedChanges, PosterReading};
 use super::prompt::{
     PosterMatch, PosterWindow, build_poster_match_prompt, format_extracted_poster_rows, match_rows,
     poster_judge_body,
@@ -264,7 +264,7 @@ impl Shared {
         photo: &str,
         prior: &[Change],
         held: &mut Option<PosterReading>,
-    ) -> Result<Option<Vec<Change>>, ChangeError> {
+    ) -> Result<Option<JudgedChanges>, ChangeError> {
         let (case, deadline) = (work.case, work.deadline);
         if self.judge.is_none() {
             return Ok(None);
@@ -274,10 +274,10 @@ impl Shared {
             None => held.insert(self.read_change_poster(work, photo).await?),
         };
         let PosterReading::Block(block) = reading else {
-            return Ok((case.post.kind == Some(PostKind::Weekly)).then(Vec::new));
+            return Ok((case.post.kind == Some(PostKind::Weekly)).then(JudgedChanges::default));
         };
         if block.is_empty() {
-            return Ok(Some(Vec::new()));
+            return Ok(Some(JudgedChanges::default()));
         }
         let schedule = case.schedule;
         let rows = match_rows(&apply_changes(&schedule.rows, prior));
@@ -299,7 +299,7 @@ impl Shared {
             rows: &schedule.rows,
             prior,
         };
-        Ok(Some(judge_items(&judged, &items)))
+        Ok(Some(judge_items_with_hints(&judged, &items)))
     }
 
     async fn same_week_poster(

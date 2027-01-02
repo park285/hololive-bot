@@ -516,6 +516,7 @@ pub fn log_usage(poster_id: i64, stage: &str, spent: &super::vertex::Usage) {
         stage,
         model = spent.model,
         prompt_tokens = spent.prompt,
+        cached_tokens = spent.cached,
         tool_use_prompt_tokens = spent.tool_use_prompt,
         thoughts_tokens = spent.thoughts,
         output_tokens = spent.output,

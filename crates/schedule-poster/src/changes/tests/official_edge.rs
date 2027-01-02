@@ -29,7 +29,7 @@ async fn concrete_title_on_placeholder_source_is_not_overwritten_and_tags_are_pr
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
 
     let fx = pipeline().await;
@@ -256,7 +256,7 @@ async fn midnight_straddling_placeholder_triggers_change_match_fallback() {
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
 }
 

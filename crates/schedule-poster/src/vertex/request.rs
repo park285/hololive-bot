@@ -60,6 +60,8 @@ pub struct Schema {
     #[serde(rename = "enum", skip_serializing_if = "Option::is_none")]
     pub enumeration: Option<Vec<&'static str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Box<Self>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum: Option<i64>,
@@ -83,6 +85,13 @@ impl Schema {
             description: Some(description),
             kind: "STRING",
             ..Self::default()
+        }
+    }
+
+    pub(crate) fn date(description: &'static str) -> Self {
+        Self {
+            format: Some("date"),
+            ..Self::string(description)
         }
     }
 

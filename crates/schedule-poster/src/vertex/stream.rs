@@ -70,6 +70,7 @@ pub struct Candidate {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tokens {
     pub prompt: i32,
+    pub cached: i32,
     pub candidates: i32,
     pub thoughts: i32,
 }
@@ -152,22 +153,29 @@ impl Streamed {
             return;
         };
         let prompt = hop.prompt_token_count.unwrap_or_default();
+        let cached = hop.cached_content_token_count.unwrap_or_default();
+        let tool_use_prompt = hop.tool_use_prompt_token_count.unwrap_or_default();
         let candidates = hop.candidates_token_count.unwrap_or_default();
         let thoughts = hop.thoughts_token_count.unwrap_or_default();
         self.spent.model.clone_from(&self.model);
-        self.spent.prompt += prompt;
-        self.spent.tool_use_prompt += hop.tool_use_prompt_token_count.unwrap_or_default();
-        self.spent.thoughts += thoughts;
-        self.spent.output += candidates;
+        self.spent.prompt = self.spent.prompt.saturating_add(prompt);
+        self.spent.cached = self.spent.cached.saturating_add(cached);
+        self.spent.tool_use_prompt = self.spent.tool_use_prompt.saturating_add(tool_use_prompt);
+        self.spent.thoughts = self.spent.thoughts.saturating_add(thoughts);
+        self.spent.output = self.spent.output.saturating_add(candidates);
         let total = self.response.usage.get_or_insert_default();
-        total.prompt += prompt;
-        total.candidates += candidates;
-        total.thoughts += thoughts;
+        total.prompt = total.prompt.saturating_add(prompt);
+        total.cached = total.cached.saturating_add(cached);
+        total.candidates = total.candidates.saturating_add(candidates);
+        total.thoughts = total.thoughts.saturating_add(thoughts);
     }
 
     fn merge(&mut self, chunk: Chunk) {
         if let Some(usage) = chunk.usage_metadata {
-            self.hop_usage = Some(usage);
+            match &mut self.hop_usage {
+                Some(current) => current.merge_counts(&usage),
+                None => self.hop_usage = Some(usage),
+            }
         }
         if let Some(feedback) = chunk.prompt_feedback {
             self.feedback = true;
@@ -280,6 +288,7 @@ pub(super) async fn read(
 pub struct Usage {
     pub model: String,
     pub prompt: i32,
+    pub cached: i32,
     pub tool_use_prompt: i32,
     pub thoughts: i32,
     pub output: i32,

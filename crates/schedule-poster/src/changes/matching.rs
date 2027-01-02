@@ -13,8 +13,8 @@ use super::super::models::StageError;
 use super::super::retry::{self, Hooks};
 use super::super::rows::{log_usage, retry_warning};
 use super::super::service::Shared;
-use super::items::{Judged, judge_items};
-use super::progress::{MatchDone, MatchEntry, MatchKey, PosterReading, Report};
+use super::items::{Judged, judge_items_with_hints};
+use super::progress::{JudgedChanges, MatchDone, MatchEntry, MatchKey, PosterReading, Report};
 use super::prompt::{build_match_prompt, match_rows};
 use super::split_post_photo;
 use super::{
@@ -244,16 +244,16 @@ impl Shared {
             if let Some((changes, report)) = self.try_match_official_guest(work, prior).await? {
                 return Ok(MatchDone::matched(prior.to_vec(), changes, report));
             }
-            let changes = self.judge_changes(work, prior, poster).await?;
+            let judged = self.judge_changes(work, prior, poster).await?;
             *done = MatchDone::Judged {
                 prior: prior.to_vec(),
-                changes,
+                items: judged.items,
             };
         }
-        let MatchDone::Judged { prior, changes } = &*done else {
+        let MatchDone::Judged { prior, items } = &*done else {
             return Ok(done.clone());
         };
-        let (changes, report) = self.translate_changes(work, prior, changes).await?;
+        let (changes, report) = self.translate_changes(work, prior, items).await?;
         validate_changes(&changes).map_err(|e| ChangeError::fault(REASON_INVALID_CHANGES, e))?;
         Ok(MatchDone::matched(prior.clone(), changes, report))
     }
@@ -263,15 +263,15 @@ impl Shared {
         work: &Work<'_>,
         prior: &[Change],
         poster: &mut Option<PosterReading>,
-    ) -> Result<Vec<Change>, ChangeError> {
+    ) -> Result<JudgedChanges, ChangeError> {
         let (case, deadline) = (work.case, work.deadline);
         let (body, photo) = split_post_photo(&case.post.body);
         if let Some(photo) = photo
-            && let Some(changes) = self
+            && let Some(judged) = self
                 .judge_weekly_poster(work, &body, &photo, prior, poster)
                 .await?
         {
-            return Ok(changes);
+            return Ok(judged);
         }
         let mut text_post = case.post.clone();
         text_post.body = body;
@@ -284,7 +284,7 @@ impl Shared {
         let items = self
             .match_items(schedule.poster_id, &prompt, deadline)
             .await?;
-        Ok(judge_items(
+        Ok(judge_items_with_hints(
             &Judged {
                 post: &text_post,
                 week: (schedule.week.start(), schedule.week.end()),
