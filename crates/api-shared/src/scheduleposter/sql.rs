@@ -69,10 +69,13 @@ pub(super) static NOTICE_REVISIONS: LazyLock<Statement> =
     filled!("notice_revisions", "notice_revision", NOTICE_REVISION);
 pub(super) const OFFICIAL_GUEST_VIDEOS: Statement = asset!("official_guest_videos");
 pub(super) const OFFICIAL_STREAMS: Statement = asset!("official_streams");
+pub(super) const TARGET_UPCOMING_STREAMS: Statement = asset!("target_upcoming_streams");
 pub(super) static STREAM_POSTS: LazyLock<Statement> =
     filled!("stream_posts", "post_window", POST_WINDOW);
 pub(super) static CORRECT_STREAM_POSTS: LazyLock<Statement> =
     filled!("correct_stream_posts", "post_window", POST_WINDOW);
+pub(super) static SYNC_STREAM_ANCHORS: LazyLock<Statement> =
+    filled!("sync_stream_anchors", "post_window", POST_WINDOW);
 pub(super) static PENDING_POSTS: LazyLock<Statement> =
     filled!("pending_posts", "post_window", POST_WINDOW);
 pub(super) const PENDING_ROWS: Statement = asset!("pending_rows");

@@ -8,6 +8,7 @@ use super::super::judge::ClassifyError;
 use super::super::rows::log_usage;
 use super::super::service::Shared;
 use super::split_post_photo;
+use super::streams::is_official_guest_post;
 use super::{
     Case, ChangeError, ChangesLoop, JudgeKey, PostOutcome, REASON_BAD_ANSWER, REASON_BLOCKED,
     STAGE_CHANGE_DECISION, give_up_at, log_post_failure,
@@ -74,15 +75,14 @@ impl Shared {
                         },
                     )
                     .await?;
-                Ok(self.settle_decision(state, target, schedule.poster_id, post, decision))
+                Ok(self.settle_decision(schedule.poster_id, post, decision))
             }
-            PostStatus::Relevant | PostStatus::Matched | PostStatus::MatchFailed => {
-                state.promote_mentions(&target.channel_id, post.id);
-                Ok(PostOutcome::Match)
-            }
-            PostStatus::NotRelevant | PostStatus::JudgeFailed | PostStatus::Revoked => {
-                Ok(PostOutcome::Match)
-            }
+            PostStatus::Relevant
+            | PostStatus::Matched
+            | PostStatus::MatchFailed
+            | PostStatus::NotRelevant
+            | PostStatus::JudgeFailed
+            | PostStatus::Revoked => Ok(PostOutcome::Match),
         }
     }
 
@@ -91,37 +91,48 @@ impl Shared {
         state: &mut ChangesLoop,
         case: &Case<'_>,
     ) -> Result<Option<PostDecision>, ChangeError> {
+        let Some(judge) = &self.judge else {
+            return Ok(None);
+        };
         let key = JudgeKey {
             channel_id: case.target.channel_id.clone(),
             post_id: case.post.id,
         };
-        let first_tried = *state
-            .judging
-            .entry(key.clone())
-            .or_insert_with(|| self.now());
-        let Some(judge) = &self.judge else {
-            return Ok(None);
-        };
-        let (body, photo) = split_post_photo(&case.post.body);
-        let (answer, spent) = judge.classify_post(&body).await;
-        log_usage(case.schedule.poster_id, STAGE_CHANGE_DECISION, &spent);
-        let decision = match answer {
-            Ok(answer) => decision(
-                answer,
-                self.config.translation.rows.decide.schedule_info_min,
-                photo.is_some(),
-            ),
-            Err(error) => {
-                let error = classify_error(error);
-                let deadline = give_up_at(case.post.created_at.max(first_tried));
-                let Some(reason) = self.closing_reason(&error, deadline) else {
-                    return Err(error);
-                };
-                log_post_failure(case, PostStatus::JudgeFailed, reason, &error);
-                PostDecision {
-                    status: PostStatus::JudgeFailed,
-                    reason: reason.to_owned(),
-                    answer: None,
+        let decision = if is_official_guest_post(case.post) {
+            PostDecision {
+                status: PostStatus::Relevant,
+                reason: String::new(),
+                answer: Some(PostAnswer {
+                    schedule_info: 1.0,
+                    kind: PostKind::Announce,
+                }),
+            }
+        } else {
+            let first_tried = *state
+                .judging
+                .entry(key.clone())
+                .or_insert_with(|| self.now());
+            let (body, photo) = split_post_photo(&case.post.body);
+            let (answer, spent) = judge.classify_post(&body).await;
+            log_usage(case.schedule.poster_id, STAGE_CHANGE_DECISION, &spent);
+            match answer {
+                Ok(answer) => decision(
+                    answer,
+                    self.config.translation.rows.decide.schedule_info_min,
+                    photo.is_some(),
+                ),
+                Err(error) => {
+                    let error = classify_error(error);
+                    let deadline = give_up_at(case.post.created_at.max(first_tried));
+                    let Some(reason) = self.closing_reason(&error, deadline) else {
+                        return Err(error);
+                    };
+                    log_post_failure(case, PostStatus::JudgeFailed, reason, &error);
+                    PostDecision {
+                        status: PostStatus::JudgeFailed,
+                        reason: reason.to_owned(),
+                        answer: None,
+                    }
                 }
             }
         };
@@ -136,8 +147,6 @@ impl Shared {
 
     fn settle_decision(
         &self,
-        state: &mut ChangesLoop,
-        target: &Target,
         poster_id: i64,
         post: &mut Post,
         decision: Option<PostDecision>,
@@ -158,10 +167,8 @@ impl Shared {
             "Schedule poster post judged"
         );
         if decision.status == PostStatus::Relevant {
-            state.promote_mentions(&target.channel_id, post.id);
             return PostOutcome::Match;
         }
-        state.discard_mentions(&target.channel_id, post.id);
         PostOutcome::Next
     }
 }

@@ -26,6 +26,13 @@ pub fn clip(text: &str) -> String {
     }
 }
 
+pub fn clip_chars(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((index, _)) => text[..index].to_owned(),
+        None => text.to_owned(),
+    }
+}
+
 pub fn rune_count(text: &str) -> usize {
     text.chars().count()
 }

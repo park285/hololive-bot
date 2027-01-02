@@ -71,7 +71,7 @@ pub(super) fn clock_stamp(day: Date, start: &str) -> String {
     format!("{day} {start}")
 }
 
-fn on_slot_day(slot: &Slot, day: Date) -> bool {
+pub(super) fn on_slot_day(slot: &Slot, day: Date) -> bool {
     day == slot.row.day || day == normalize_day_time(slot.row.day, &slot.row.start).0
 }
 
@@ -221,7 +221,7 @@ fn base_change(post: &Post, index: usize, kind: ChangeKind) -> Change {
     change
 }
 
-const fn set_target(change: &mut Change, slot: &Slot) {
+pub(super) const fn set_target(change: &mut Change, slot: &Slot) {
     if slot.added_post_id == 0 {
         change.slot = slot.row.ordinal;
     } else {

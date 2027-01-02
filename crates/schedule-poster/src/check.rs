@@ -24,6 +24,10 @@ static ROW_CLOCK: LazyLock<Regex> =
 static JAPANESE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[\x{3040}-\x{30ff}\x{3400}-\x{9fff}々]").expect("japanese compiles")
 });
+
+pub fn has_japanese(text: &str) -> bool {
+    JAPANESE.is_match(text)
+}
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Nd}+").expect("digits compile"));
 static NAME_SPLITTER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("[\t\n\x0c\r ★!+]+").expect("splitter compiles"));
@@ -241,6 +245,24 @@ impl<'a> RowChecker<'a> {
     }
 
     pub(super) fn warnings(&self, src: &ExtractedRow, out: &TranslatedRow) -> Vec<String> {
+        self.warnings_for(src, None, out)
+    }
+
+    pub(super) fn warnings_with_names(
+        &self,
+        src: &ExtractedRow,
+        name_source: &str,
+        out: &TranslatedRow,
+    ) -> Vec<String> {
+        self.warnings_for(src, Some(name_source), out)
+    }
+
+    fn warnings_for(
+        &self,
+        src: &ExtractedRow,
+        name_source: Option<&str>,
+        out: &TranslatedRow,
+    ) -> Vec<String> {
         let (source, korean) = row_texts(src, out);
         let mut warnings = Vec::new();
         if JAPANESE.is_match(&korean) || out.terms.iter().any(|term| JAPANESE.is_match(&term.ko)) {
@@ -258,7 +280,7 @@ impl<'a> RowChecker<'a> {
         if title_has_marker(&out.title_ko) {
             warnings.push(warning("T4 제목에 표지", &out.title_ko));
         }
-        self.name_warnings(out, &source, &mut warnings);
+        self.name_warnings(out, name_source.unwrap_or(&source), &mut warnings);
         term_warnings(out, &source, &korean, &mut warnings);
         let off = src.row_status() == Some(RowStatus::Off);
         if off != (out.title_ko == OFF_TITLE) {
@@ -369,7 +391,7 @@ pub fn verified_terms(src: &ExtractedRow, out: &TranslatedRow) -> Vec<Term> {
         .collect()
 }
 
-fn starts_with_name(text: &str, name: &str) -> bool {
+pub fn starts_with_name(text: &str, name: &str) -> bool {
     text.strip_prefix(name)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(' ') || rest.starts_with('('))
 }

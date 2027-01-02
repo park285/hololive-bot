@@ -101,6 +101,75 @@ fn fill_translated(
 }
 
 impl Shared {
+    pub(super) async fn translate_one_change(
+        &self,
+        work: &Work<'_>,
+        row: &ExtractedRow,
+        build: impl Fn(TranslatedRow, &RowChecker<'_>) -> Change + Sync,
+    ) -> Result<Change, ChangeError> {
+        let (case, members, deadline) = (work.case, work.members, work.deadline);
+        let terms = self
+            .store
+            .week_terms_for(0, case.schedule.week)
+            .await
+            .map_err(|e| ChangeError::failed("load schedule poster week terms", e))?;
+        let memo = self
+            .store
+            .translation_memo()
+            .await
+            .map_err(|e| ChangeError::failed("load schedule poster translation memo", e))?;
+        let owner = poster_owner(&case.target.channel_id, members).ok_or_else(|| {
+            ChangeError::OutcomeUnknown(Failure::new("poster owner is not in members"))
+        })?;
+        let named = name_table_members(members);
+        let prompt = build_translate_prompt(
+            std::iter::once(row),
+            &TranslateInput {
+                zone: &poster_zone(case.schedule.rows.iter().map(|r| r.tz.as_str())),
+                owner,
+                named: &named,
+                glossary: &self.config.translation.glossary,
+                renderings: &earlier_renderings(&terms),
+                memo: memo.body.as_str(),
+            },
+        );
+        let checker = RowChecker::new(owner, &named);
+        let accept = |translated: Vec<TranslatedRow>| -> Result<Change, StageError> {
+            validate_translated(1, &translated)?;
+            let Some(out) = translated.into_iter().next() else {
+                return Err(
+                    CheckError::Invalid("translated 0 rows for 1 input row".to_owned()).into(),
+                );
+            };
+            let attempt = build(out, &checker);
+            validate_changes(std::slice::from_ref(&attempt)).map_err(|source| {
+                CheckError::Rows {
+                    context: "check translated official change",
+                    source,
+                }
+            })?;
+            Ok(attempt)
+        };
+        let outcome = self
+            .translate_attempts(
+                case.schedule.poster_id,
+                STAGE_CHANGE_TRANSLATE,
+                &prompt,
+                deadline,
+                accept,
+            )
+            .await;
+        outcome.map_err(|error| {
+            let service = error.service_failure();
+            let wrapped = Failure::wrap("translate checked schedule poster changes", error);
+            if service {
+                ChangeError::ServiceFailed(wrapped)
+            } else {
+                ChangeError::OutcomeUnknown(wrapped)
+            }
+        })
+    }
+
     pub(super) async fn translate_changes(
         &self,
         work: &Work<'_>,
