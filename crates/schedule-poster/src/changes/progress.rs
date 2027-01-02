@@ -1,6 +1,53 @@
 use super::super::config::Target;
+use super::super::extracted::{DetailKind, MatchItem};
 use hololive_api_shared::scheduleposter::{Change, MatchResult, Post, PublishedSchedule};
 use time::OffsetDateTime;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ChangeHint {
+    pub detail_kind: Option<DetailKind>,
+    pub has_replaces: bool,
+}
+
+impl ChangeHint {
+    pub(super) fn from_candidate(detail_kind: Option<DetailKind>, item: &MatchItem) -> Self {
+        Self {
+            detail_kind,
+            has_replaces: !item.replaces.trim().is_empty(),
+        }
+    }
+
+    pub(super) const fn preserves_title(self) -> bool {
+        !self.has_replaces
+            && matches!(
+                self.detail_kind,
+                Some(
+                    DetailKind::Participants
+                        | DetailKind::Venue
+                        | DetailKind::AccessOrPlatform
+                        | DetailKind::RemarkOnly
+                )
+            )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct JudgedChange {
+    pub change: Change,
+    pub hint: ChangeHint,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct JudgedChanges {
+    pub items: Vec<JudgedChange>,
+}
+
+#[cfg(test)]
+impl JudgedChanges {
+    pub(super) fn into_changes(self) -> Vec<Change> {
+        self.items.into_iter().map(|entry| entry.change).collect()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Report {
@@ -40,7 +87,7 @@ pub(super) enum MatchDone {
     Unjudged,
     Judged {
         prior: Vec<Change>,
-        changes: Vec<Change>,
+        items: Vec<JudgedChange>,
     },
     Ready {
         prior: Vec<Change>,

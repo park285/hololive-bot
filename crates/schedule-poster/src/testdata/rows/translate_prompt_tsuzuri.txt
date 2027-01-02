@@ -108,9 +108,6 @@ Examples (the people, units, shows, events, and untitled works here are invented
 
 Example 1
 
-Poster owner: 星野ひかり, ひかり (Hoshino Hikari) → 호시노 히카리 / 히카리
-Poster time zone: (none)
-
 Name table (names and nicknames (romaji) → Korean full name / short name):
 星野ひかり, ひかり (Hoshino Hikari) → 호시노 히카리 / 히카리
 霧島なぎ, なぎ, なぎちゃ (Kirishima Nagi) → 키리시마 나기 / 나기
@@ -122,6 +119,9 @@ Glossary (original → Korean):
 
 Earlier renderings (original → Korean):
 呪われた旅館 → 저주받은 여관
+
+Poster owner: 星野ひかり, ひかり (Hoshino Hikari) → 호시노 히카리 / 히카리
+Poster time zone: (none)
 
 Rows:
 1. 朝活 or Minecraft
@@ -161,9 +161,6 @@ Output:
 
 Example 2
 
-Poster owner: ミラ・ヴェイル (Mira Vale) → 미라 베일 / 미라
-Poster time zone: PT
-
 Name table (names and nicknames (romaji) → Korean full name / short name):
 ミラ・ヴェイル (Mira Vale) → 미라 베일 / 미라
 ジュノ・アッシュクロフト (Juno Ashcroft) → 주노 애시크로프트 / 주노
@@ -173,6 +170,9 @@ Glossary (original → Korean):
 
 Earlier renderings (original → Korean):
 ほしぞらカップ → 별하늘 컵
+
+Poster owner: ミラ・ヴェイル (Mira Vale) → 미라 베일 / 미라
+Poster time zone: PT
 
 Rows:
 1. OFF - unpacking day!! (≧▽≦) [day off]
@@ -211,9 +211,6 @@ Output:
 ]}
 
 Batch to convert (use the reference sections that follow, not those of the examples)
-
-Poster owner: 鈴鳴つづり, つづり, すずなつづり, つーちゃん (Suzuna Tsuzuri) → 스즈나 츠즈리 / 츠즈리
-Poster time zone: (none)
 
 Name table (names and nicknames (romaji) → Korean full name / short name):
 AZKi (AZKi) → 아즈키 / 아즈키
@@ -309,6 +306,9 @@ Earlier renderings (original → Korean):
 時のオカリナ → 시간의 오카리나
 空気読み。3 → 분위기 파악 3
 音ゲー → 리듬 게임
+
+Poster owner: 鈴鳴つづり, つづり, すずなつづり, つーちゃん (Suzuna Tsuzuri) → 스즈나 츠즈리 / 츠즈리
+Poster time zone: (none)
 
 Rows:
 1. OVERWATCH @キョーコ [badges: コラボ, FPS]

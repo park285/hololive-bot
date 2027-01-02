@@ -416,7 +416,7 @@ fn correction(seen: &Seen) -> Reply {
         let text = seen.text();
         return model_reply(if text.contains("added by post 2026-12-14") {
             r#"{"items":[{"row":2,"date":"2026-12-20","start":"22:00","status":"planned","text":"","evidence":"22時"}]}"#
-        } else if text.contains("Current schedule rows:") {
+        } else if text.contains("<current_schedule>") {
             r#"{"items":[{"row":null,"date":"2026-12-20","start":"22:00","status":"planned","text":"スーパーバニーマン","evidence":"22時"}]}"#
         } else {
             r#"{"rows":[{"index":1,"title_ko":"슈퍼 버니맨","with_ko":["츠즈리"],"place_ko":"","tags_ko":[],"note_ko":"","terms":[],"doubt_ko":""}]}"#
@@ -498,7 +498,7 @@ async fn a_failed_x_timeline_still_accepts_a_confirmed_poster() {
 }
 
 fn moved_talk(seen: &Seen) -> Reply {
-    if seen.text().contains("Current schedule rows:") {
+    if seen.text().contains("<current_schedule>") {
         return model_reply(
             r#"{"items":[{"row":1,"date":"2026-12-15","start":"20:00","status":"planned","text":"科学トーク","evidence":"20時"}]}"#,
         );

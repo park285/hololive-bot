@@ -95,6 +95,17 @@ pub struct TranslatedRow {
     pub doubt_ko: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(const_into_str, serialize_all = "snake_case")]
+pub enum DetailKind {
+    None,
+    TitleOrPlan,
+    Participants,
+    Venue,
+    AccessOrPlatform,
+    RemarkOnly,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchItem {
@@ -109,13 +120,24 @@ pub struct MatchItem {
     #[serde(default, deserialize_with = "null_default")]
     pub status: String,
     #[serde(default, deserialize_with = "null_default")]
-    pub text: String,
-    #[serde(default, deserialize_with = "null_default")]
     pub evidence: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub detail_kind: String,
     #[serde(default, deserialize_with = "null_default")]
     pub new_detail: String,
     #[serde(default, deserialize_with = "null_default")]
     pub replaces: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub text: String,
+}
+
+impl MatchItem {
+    pub(super) fn detail_kind(&self) -> Result<Option<DetailKind>, strum::ParseError> {
+        if self.detail_kind.is_empty() {
+            return Ok(None);
+        }
+        self.detail_kind.parse::<DetailKind>().map(Some)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

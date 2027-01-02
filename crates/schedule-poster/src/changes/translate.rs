@@ -18,32 +18,59 @@ use super::{
     error::ChangeError,
 };
 
-use super::progress::Report;
+use super::items::airs;
+use super::progress::{ChangeHint, JudgedChange, Report};
+use crate::collab::is_placeholder_title;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Line {
     change: usize,
     row: ExtractedRow,
+    keep_title: Option<String>,
 }
 
-pub(super) fn translation_lines(rows: &[Row], prior: &[Change], changes: &[Change]) -> Vec<Line> {
-    let applied: Vec<Change> = prior.iter().chain(changes).cloned().collect();
+fn preserved_title(before: &[Slot], change: &Change, hint: ChangeHint) -> Option<String> {
+    if !hint.preserves_title() || matches!(change.kind, ChangeKind::Added | ChangeKind::Off) {
+        return None;
+    }
+    let slot = before.iter().find(|slot| change.targets(slot))?;
+    let placeholder = slot.row.edited_at.is_none()
+        && is_placeholder_title(&slot.row.title_ko, &slot.row.source_text);
+    if !airs(slot.row.status) || slot.row.title_ko.trim().is_empty() || placeholder {
+        return None;
+    }
+    Some(slot.row.title_ko.clone())
+}
+
+pub(super) fn translation_lines(
+    rows: &[Row],
+    prior: &[Change],
+    judged: &[JudgedChange],
+) -> Vec<Line> {
+    let before = apply_changes(rows, prior);
+    let applied: Vec<Change> = prior
+        .iter()
+        .chain(judged.iter().map(|entry| &entry.change))
+        .cloned()
+        .collect();
     let slots = apply_changes(rows, &applied);
-    changes
+    judged
         .iter()
         .enumerate()
-        .filter(|(_, change)| change.kind.applied() && !change.text.is_empty())
-        .filter_map(|(index, change)| {
+        .filter(|(_, entry)| entry.change.kind.applied() && !entry.change.text.is_empty())
+        .filter_map(|(index, entry)| {
             slots
                 .iter()
                 .find(|slot| {
                     slot.steps.iter().any(|step| {
-                        step.change.post_id == change.post_id && step.change.item == change.item
+                        step.change.post_id == entry.change.post_id
+                            && step.change.item == entry.change.item
                     })
                 })
                 .map(|slot| Line {
                     change: index,
                     row: slot_line(slot),
+                    keep_title: preserved_title(&before, &entry.change, entry.hint),
                 })
         })
         .collect()
@@ -79,23 +106,47 @@ pub(super) fn slot_line(slot: &Slot) -> ExtractedRow {
     row
 }
 
-fn fill_translated(
-    changes: &[Change],
+fn effective_translation(out: &TranslatedRow, keep_title: Option<&str>) -> TranslatedRow {
+    let Some(kept_title) = keep_title else {
+        return out.clone();
+    };
+    let mut terms = out.terms.clone();
+    terms.retain(|term| {
+        let used_in_kept = kept_title.contains(&term.ko)
+            || out.with_ko.iter().any(|name| name.contains(&term.ko))
+            || out.place_ko.contains(&term.ko)
+            || out.tags_ko.iter().any(|tag| tag.contains(&term.ko))
+            || out.note_ko.contains(&term.ko);
+        let used_in_replaced = out.title_ko.contains(&term.ko);
+        used_in_kept || !used_in_replaced
+    });
+    TranslatedRow {
+        title_ko: kept_title.to_owned(),
+        terms,
+        ..out.clone()
+    }
+}
+
+pub(super) fn fill_translated(
+    judged: &[JudgedChange],
     lines: &[Line],
     translated: &[TranslatedRow],
     checker: &RowChecker<'_>,
 ) -> Vec<Change> {
-    let mut filled = changes.to_vec();
+    let mut filled: Vec<Change> = judged.iter().map(|entry| entry.change.clone()).collect();
     for (line, out) in lines.iter().zip(translated) {
+        let effective = effective_translation(out, line.keep_title.as_deref());
+        let terms = verified_terms(&line.row, &effective);
+        let warnings = cap_warnings(checker.warnings(&line.row, &effective));
         let change = &mut filled[line.change];
-        change.title_ko.clone_from(&out.title_ko);
-        change.with_ko.clone_from(&out.with_ko);
-        change.place_ko.clone_from(&out.place_ko);
-        change.tags_ko.clone_from(&out.tags_ko);
-        change.note_ko.clone_from(&out.note_ko);
-        change.terms = verified_terms(&line.row, out);
-        change.doubt_ko.clone_from(&out.doubt_ko);
-        change.warnings = cap_warnings(checker.warnings(&line.row, out));
+        change.title_ko = effective.title_ko;
+        change.with_ko = effective.with_ko;
+        change.place_ko = effective.place_ko;
+        change.tags_ko = effective.tags_ko;
+        change.note_ko = effective.note_ko;
+        change.terms = terms;
+        change.doubt_ko = effective.doubt_ko;
+        change.warnings = warnings;
     }
     filled
 }
@@ -174,12 +225,15 @@ impl Shared {
         &self,
         work: &Work<'_>,
         prior: &[Change],
-        changes: &[Change],
+        judged: &[JudgedChange],
     ) -> Result<(Vec<Change>, Report), ChangeError> {
         let case = work.case;
-        let lines = translation_lines(&case.schedule.rows, prior, changes);
+        let lines = translation_lines(&case.schedule.rows, prior, judged);
         if lines.is_empty() {
-            return Ok((changes.to_vec(), Report::default()));
+            return Ok((
+                judged.iter().map(|entry| entry.change.clone()).collect(),
+                Report::default(),
+            ));
         }
         let terms = self
             .store
@@ -192,7 +246,7 @@ impl Shared {
             .await
             .map_err(|e| ChangeError::failed("load schedule poster translation memo", e))?;
         let filled = self
-            .translate_lines(work, &lines, changes, terms.as_slice(), memo.body.as_str())
+            .translate_lines(work, &lines, judged, terms.as_slice(), memo.body.as_str())
             .await?;
         Ok((
             filled,
@@ -206,7 +260,7 @@ impl Shared {
         &self,
         work: &Work<'_>,
         lines: &[Line],
-        changes: &[Change],
+        judged: &[JudgedChange],
         terms: &[Term],
         memo: &str,
     ) -> Result<Vec<Change>, ChangeError> {
@@ -229,7 +283,7 @@ impl Shared {
         let checker = RowChecker::new(owner, &named);
         let accept = |translated: Vec<TranslatedRow>| -> Result<Vec<Change>, StageError> {
             validate_translated(lines.len(), &translated)?;
-            let attempt = fill_translated(changes, lines, &translated, &checker);
+            let attempt = fill_translated(judged, lines, &translated, &checker);
             validate_changes(&attempt).map_err(|source| CheckError::Rows {
                 context: "check translated changes",
                 source,

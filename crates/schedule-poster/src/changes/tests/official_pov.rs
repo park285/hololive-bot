@@ -458,6 +458,6 @@ async fn ambiguous_untimed_same_day_row_falls_back_to_change_match() {
         fx.server
             .requests(":streamGenerateContent")
             .iter()
-            .any(|seen| seen.text().contains("Current schedule rows:"))
+            .any(|seen| seen.text().contains("<current_schedule>"))
     );
 }

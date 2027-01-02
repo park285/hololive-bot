@@ -218,3 +218,24 @@ fn load_config_checks_the_path_and_size() {
         Err(ConfigError::Read)
     );
 }
+
+#[test]
+fn gemini_4_stage_temperature_stays_accepted_for_backward_compatibility() {
+    let config = change_config(
+        "",
+        r#""extract":{"temperature":0.2},"translate":{"temperature":0.4},"match":{"temperature":0.0}"#,
+    )
+    .expect("legacy temperature keys remain accepted");
+    assert_eq!(config.translation.rows.extract.temperature, Some(0.2));
+    assert_eq!(config.translation.rows.translate.temperature, Some(0.4));
+    assert_eq!(config.translation.rows.matching.temperature, Some(0.0));
+    assert!(ignores_temperature(HELIUM_MODEL));
+    assert!(ignores_temperature("gemini-helium-001"));
+    assert!(ignores_temperature("gemini-helium-preview"));
+    assert!(ignores_temperature("gemini-4"));
+    assert!(ignores_temperature(NEON_MODEL));
+    assert!(ignores_temperature(CARBON_MODEL));
+    assert!(ignores_temperature("gemini-4.0-flash"));
+    assert!(!ignores_temperature("gemini-40-flash"));
+    assert!(!ignores_temperature("gemini-2.5-pro"));
+}

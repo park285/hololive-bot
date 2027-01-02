@@ -55,9 +55,16 @@ fn reply(seen: &Seen) -> Reply {
     let request: serde_json::Value = serde_json::from_str(&seen.text()).expect("request");
     let input: serde_json::Value =
         serde_json::from_str(request["input"].as_str().expect("input")).expect("facts");
-    assert_eq!(
-        request["questions"].as_object().expect("questions").len(),
-        4
+    let questions = request["questions"].as_object().expect("questions");
+    assert_eq!(questions.len(), 4);
+    assert_eq!(input["host_name"], "Juufuutei Raden");
+    assert_eq!(input["host_japanese"], "儒烏風亭らでん");
+    assert!(
+        questions
+            .values()
+            .all(|q| q["instructions"].as_str().is_some_and(|text| {
+                text.contains("host_name/host_japanese") && text.contains("relay")
+            }))
     );
     let candidates = input["candidates"].as_array().expect("candidates");
     let ids: Vec<&str> = candidates
@@ -213,5 +220,98 @@ async fn blocked_failed_and_partial_answers_stay_unpublished() {
         assert!(!process(&fx.shared).await.expect("same request"));
         assert_eq!(guests(&fx).await, Vec::<String>::new());
         assert_eq!(fx.server.requests("/v1beta/decisions").len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn relay_timetable_slots_for_other_channels_are_classified_with_host_context() {
+    let relay_description = "【クリスマスリレー】\n19:00 儒烏風亭らでん (この枠)\n20:00 @OtonoseKanade\n21:00 @SorashinaSopia";
+    let fx = Pipeline::new(true, move |seen| {
+        let request: serde_json::Value = serde_json::from_str(&seen.text()).expect("request");
+        let input: serde_json::Value =
+            serde_json::from_str(request["input"].as_str().expect("input")).expect("facts");
+        assert_eq!(input["host_name"], "Juufuutei Raden");
+        assert_eq!(input["host_japanese"], "儒烏風亭らでん");
+        let candidates = input["candidates"].as_array().expect("candidates");
+        let questions = request["questions"].as_object().expect("questions");
+        let mut answers = json!({});
+        for (index, candidate) in candidates.iter().enumerate() {
+            let key = format!("guest_{index}");
+            let prompt = questions[&key]["instructions"]
+                .as_str()
+                .expect("instructions");
+            assert!(prompt.contains("リレー/relay"), "{prompt}");
+            let choice = if candidate["id"] == SOPIA {
+                "unknown"
+            } else {
+                "absent"
+            };
+            answers[key] = json!({"type": "choice", "choice": choice, "confidence": 0.95});
+        }
+        Reply::json(200, json!({"answers": answers}).to_string())
+    })
+    .await;
+    seed(&fx, relay_description).await;
+    assert!(process(&fx.shared).await.expect("relay review"));
+    assert_eq!(guests(&fx).await, Vec::<String>::new());
+    assert_eq!(
+        fx.texts("SELECT unnest(uncertain) FROM youtube_collab_decisions")
+            .await,
+        [SOPIA]
+    );
+    assert!(
+        fx.texts("SELECT unnest(absent) FROM youtube_collab_decisions")
+            .await
+            .iter()
+            .any(|id| id == KANADE)
+    );
+}
+
+#[tokio::test]
+async fn external_or_empty_host_falls_back_cleanly_in_evidence_and_question() {
+    for host_id in ["UC_external_host_00000000", ""] {
+        let expected_host = host_id.to_owned();
+        let fx = Pipeline::new(true, move |seen| {
+            let request: serde_json::Value = serde_json::from_str(&seen.text()).expect("request");
+            let input: serde_json::Value =
+                serde_json::from_str(request["input"].as_str().expect("input")).expect("facts");
+            assert_eq!(input["host_name"], expected_host);
+            assert_eq!(input["host_japanese"], "");
+            let candidates = input["candidates"].as_array().expect("candidates");
+            let questions = request["questions"].as_object().expect("questions");
+            let mut answers = json!({});
+            for (index, _) in candidates.iter().enumerate() {
+                let key = format!("guest_{index}");
+                let prompt = questions[&key]["instructions"]
+                    .as_str()
+                    .expect("instructions");
+                assert!(
+                    prompt.contains("the channel identified in host_name/title/description"),
+                    "{prompt}"
+                );
+                assert!(!prompt.contains("host_name/host_japanese"), "{prompt}");
+                answers[key] = json!({"type": "choice", "choice": "absent", "confidence": 0.95});
+            }
+            Reply::json(200, json!({"answers": answers}).to_string())
+        })
+        .await;
+        let lease = fx.db.pool().acquire().await.expect("admin");
+        let query = Statement::asset("INSERT INTO youtube_schedule_items (group_key,provider,external_id,video_id,channel_id,title,scheduled_at,collabo_talent_names,description) VALUES
+          ('g','hololive_official','o',$1,'','外部リレー配信',$2,'{音乃瀬奏}',''),
+          ('g','holodex','h',$1,$3,'外部リレー配信',$2,ARRAY[$4::text],'20:00 @OtonoseKanade')");
+        lease
+            .execute(
+                &query,
+                &[
+                    &VIDEO,
+                    &(fx.shared.now() + time::Duration::hours(3)),
+                    &host_id,
+                    &KANADE,
+                ],
+            )
+            .await
+            .expect("seed external host");
+        assert!(process(&fx.shared).await.expect("external host review"));
+        assert_eq!(guests(&fx).await, Vec::<String>::new());
     }
 }

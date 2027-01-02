@@ -2,15 +2,19 @@ use hololive_api_shared::scheduleposter::{
     Change, ChangeKind, MAX_CHANGE_TEXT_CHARS, MAX_ROWS, Post, Row, RowStatus, Slot, apply_changes,
     normalize_day_time,
 };
-use time::Date;
+use time::{Date, OffsetDateTime};
 
 use super::super::check::valid_clock;
 use super::super::dates::{jst_clock, parse_date, posted_date};
-use super::super::extracted::MatchItem;
+use super::super::extracted::{DetailKind, MatchItem};
 use super::super::prompt::forges_marker;
 use super::super::text::{drop_spaces, loose, lower_char, nfkc, rune_count};
-use super::case::own_words;
+use super::case::{ENTRY_HEAD, own_words};
+use super::progress::{ChangeHint, JudgedChange, JudgedChanges};
+use super::streams::cluster::{EntryRole, ParsedEntry, parse_entry};
+use super::streams::is_official_guest_post;
 use super::translate::slot_line;
+use crate::collab::title_signals_multi_pov;
 
 const MAX_MATCH_ZONE_CHARS: usize = 40;
 const MOMENT_KINDS: [ChangeKind; 4] = [
@@ -37,6 +41,7 @@ struct Candidate {
     day: Date,
     start: Option<String>,
     status: RowStatus,
+    detail_kind: Option<DetailKind>,
     text: String,
     target: Option<usize>,
 }
@@ -110,17 +115,205 @@ pub(super) fn fold_item_text(text: &str) -> String {
     folded
 }
 
+#[cfg(test)]
 pub(super) fn judge_items(input: &Judged<'_>, items: &[MatchItem]) -> Vec<Change> {
-    let (mut changes, base) = judge_candidates(input, items);
-    for (change, item) in changes.iter_mut().zip(items) {
-        if change.kind == ChangeKind::ContentChanged
-            && let Some(slot) = base.iter().find(|slot| change.targets(slot))
-            && !new_source_detail(input, item, slot)
+    judge_items_with_hints(input, items).into_changes()
+}
+
+pub(super) fn judge_items_with_hints(input: &Judged<'_>, items: &[MatchItem]) -> JudgedChanges {
+    let (mut changes, candidates, base) = judge_candidate_details(input, items);
+    for ((change, candidate), item) in changes.iter_mut().zip(&candidates).zip(items) {
+        let Some(slot) = base.iter().find(|slot| change.targets(slot)) else {
+            continue;
+        };
+        if change.kind == ChangeKind::ContentChanged {
+            if !keeps_content_change(input, item, candidate.detail_kind, slot) {
+                change.kind = ChangeKind::Same;
+            }
+        } else if matches!(
+            change.kind,
+            ChangeKind::TimeChanged
+                | ChangeKind::Confirmed
+                | ChangeKind::Moved
+                | ChangeKind::MovedOut
+                | ChangeKind::Tentative
+                | ChangeKind::Cancelled
+        ) && !change.text.is_empty()
+            && candidate.detail_kind.is_some()
+            && !keeps_content_change(input, item, candidate.detail_kind, slot)
         {
-            change.kind = ChangeKind::Same;
+            change.text.clear();
         }
     }
-    changes
+    let items = changes
+        .into_iter()
+        .zip(&candidates)
+        .zip(items)
+        .map(|((change, candidate), item)| JudgedChange {
+            change,
+            hint: ChangeHint::from_candidate(candidate.detail_kind, item),
+        })
+        .collect();
+    JudgedChanges { items }
+}
+
+fn keeps_content_change(
+    input: &Judged<'_>,
+    item: &MatchItem,
+    detail_kind: Option<DetailKind>,
+    slot: &Slot,
+) -> bool {
+    match detail_kind {
+        Some(DetailKind::None) => return false,
+        Some(DetailKind::Venue) if blocked_official_venue(input, item, slot) => return false,
+        Some(
+            DetailKind::TitleOrPlan
+            | DetailKind::Participants
+            | DetailKind::Venue
+            | DetailKind::AccessOrPlatform
+            | DetailKind::RemarkOnly,
+        )
+        | None => {}
+    }
+    new_source_detail(input, item, slot)
+}
+
+fn official_blocks(body: &str) -> Vec<&str> {
+    body.match_indices(ENTRY_HEAD)
+        .filter(|(index, _)| *index == 0 || body[..*index].ends_with("\n\n"))
+        .map(|(index, _)| {
+            let rest = &body[index..];
+            rest.split_once("\n\n").map_or(rest, |(block, _)| block)
+        })
+        .collect()
+}
+
+fn non_official_body(post: &Post) -> &str {
+    if is_official_guest_post(post) {
+        return "";
+    }
+    post.body
+        .match_indices(ENTRY_HEAD)
+        .find(|(index, _)| *index == 0 || post.body[..*index].ends_with("\n\n"))
+        .map_or(post.body.as_str(), |(index, _)| {
+            post.body[..index].trim_end_matches('\n')
+        })
+}
+
+fn official_block_fields(block: &str) -> Vec<String> {
+    block
+        .lines()
+        .filter(|line| {
+            ["Title:", "Channel:", "With:", "Start:"]
+                .iter()
+                .any(|label| line.starts_with(label))
+        })
+        .map(drop_spaces)
+        .collect()
+}
+
+fn text_copies_official_block(text: &str, block: &str) -> bool {
+    let fields = official_block_fields(block);
+    if fields.is_empty() {
+        return false;
+    }
+    text.lines()
+        .flat_map(|line| line.split(" / "))
+        .map(drop_spaces)
+        .any(|part| !part.is_empty() && fields.iter().any(|field| field == &part))
+}
+
+fn entry_matches_moment(parsed: &ParsedEntry<'_>, item: &MatchItem, slot: &Slot) -> bool {
+    if !slot.row.start.is_empty() && parsed.start == clock_stamp(slot.row.day, &slot.row.start) {
+        return true;
+    }
+    if let (Some(day), Some(start)) = (parse_date(&item.date), item.start.as_deref()) {
+        return parsed.start == clock_stamp(day, start);
+    }
+    false
+}
+
+fn entry_matches_day(parsed: &ParsedEntry<'_>, item: &MatchItem, slot: &Slot) -> bool {
+    let Some(day) = parsed.starts_at.map(OffsetDateTime::date) else {
+        return false;
+    };
+    on_slot_day(slot, day) || parse_date(&item.date).is_some_and(|want| want == day)
+}
+
+fn guest_venue_blocked(parsed: &ParsedEntry<'_>, slot: &Slot) -> bool {
+    parsed.role == EntryRole::Guest
+        && (!slot.row.place_ko.trim().is_empty()
+            || title_signals_multi_pov(parsed.title)
+            || parsed.channel.is_none()
+            || slot_signals_multi_pov(slot))
+}
+
+fn slot_signals_multi_pov(slot: &Slot) -> bool {
+    title_signals_multi_pov(&slot.row.source_text)
+        || title_signals_multi_pov(&slot.row.title_ko)
+        || slot
+            .steps
+            .iter()
+            .any(|step| title_signals_multi_pov(&step.change.text))
+}
+
+fn blocked_official_venue(input: &Judged<'_>, item: &MatchItem, slot: &Slot) -> bool {
+    let parsed_blocks: Vec<(&str, ParsedEntry<'_>)> = official_blocks(&input.post.body)
+        .into_iter()
+        .filter_map(|block| parse_entry(block).map(|parsed| (block, parsed)))
+        .collect();
+    if parsed_blocks.is_empty() {
+        return false;
+    }
+    let evidence = drop_spaces(&item.evidence);
+    let quote = item.new_detail.trim();
+    let copies_official = parsed_blocks
+        .iter()
+        .any(|(block, _)| text_copies_official_block(&item.text, block));
+    let non_official = non_official_body(input.post);
+    if !non_official.is_empty()
+        && !copies_official
+        && !evidence.is_empty()
+        && drop_spaces(non_official).contains(&evidence)
+        && (quote.is_empty() || non_official.contains(quote))
+    {
+        return false;
+    }
+    let cited: Vec<&(&str, ParsedEntry<'_>)> = parsed_blocks
+        .iter()
+        .filter(|(block, _)| {
+            text_copies_official_block(&item.text, block)
+                || (!evidence.is_empty() && drop_spaces(block).contains(&evidence))
+        })
+        .collect();
+    let pool: Vec<&ParsedEntry<'_>> = if cited.is_empty() {
+        parsed_blocks.iter().map(|(_, parsed)| parsed).collect()
+    } else {
+        cited.into_iter().map(|(_, parsed)| parsed).collect()
+    };
+    let moment_matched: Vec<&ParsedEntry<'_>> = pool
+        .iter()
+        .copied()
+        .filter(|parsed| entry_matches_moment(parsed, item, slot))
+        .collect();
+    let day_matched: Vec<&ParsedEntry<'_>> = if moment_matched.is_empty() {
+        pool.iter()
+            .copied()
+            .filter(|parsed| entry_matches_day(parsed, item, slot))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let targets = if !moment_matched.is_empty() {
+        &moment_matched
+    } else if !day_matched.is_empty() {
+        &day_matched
+    } else {
+        &pool
+    };
+    targets
+        .iter()
+        .any(|parsed| guest_venue_blocked(parsed, slot))
 }
 
 fn new_source_detail(input: &Judged<'_>, item: &MatchItem, slot: &Slot) -> bool {
@@ -175,6 +368,14 @@ pub(super) fn judge_candidates(
     input: &Judged<'_>,
     items: &[MatchItem],
 ) -> (Vec<Change>, Vec<Slot>) {
+    let (changes, _, base) = judge_candidate_details(input, items);
+    (changes, base)
+}
+
+fn judge_candidate_details(
+    input: &Judged<'_>,
+    items: &[MatchItem],
+) -> (Vec<Change>, Vec<Candidate>, Vec<Slot>) {
     let post = input.post;
     let mut judge = ItemJudge {
         posted: jst_clock(post.posted_at),
@@ -212,7 +413,7 @@ pub(super) fn judge_candidates(
         })
         .collect();
     judge.reject_collisions(input, &mut changes, &candidates);
-    (changes, judge.base)
+    (changes, candidates, judge.base)
 }
 
 fn base_change(post: &Post, index: usize, kind: ChangeKind) -> Change {
@@ -240,6 +441,7 @@ impl ItemJudge {
             day: Date::MIN,
             start: item.start.clone(),
             status: RowStatus::Planned,
+            detail_kind: None,
             text: fold_item_text(&item.text),
             target: None,
         };
@@ -259,6 +461,7 @@ impl ItemJudge {
             item.start.as_deref().unwrap_or_default(),
             item.tz.as_deref().unwrap_or_default(),
             item.status.as_str(),
+            item.detail_kind.as_str(),
             item.text.as_str(),
             item.evidence.as_str(),
         ];
@@ -266,7 +469,8 @@ impl ItemJudge {
             && rune_count(&item.evidence) <= MAX_CHANGE_TEXT_CHARS
             && rune_count(item.tz.as_deref().unwrap_or_default()) <= MAX_MATCH_ZONE_CHARS;
         let clock = item.start.as_deref().is_none_or(valid_clock);
-        let (Some(day), Some(status)) = (day, status) else {
+        let detail_kind = item.detail_kind().ok();
+        let (Some(day), Some(status), Some(detail_kind)) = (day, status, detail_kind) else {
             return Some(REJECT_FORMAT);
         };
         if !sized || !clock || texts.iter().any(|text| text.contains('\0')) {
@@ -274,6 +478,7 @@ impl ItemJudge {
         }
         candidate.day = day;
         candidate.status = status;
+        candidate.detail_kind = detail_kind;
         None
     }
 

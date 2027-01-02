@@ -163,6 +163,7 @@ async fn continuation_hops_resend_the_request_with_the_token_and_sum_usage() {
         Usage {
             model: matching.model.clone(),
             prompt: 2010,
+            cached: 0,
             tool_use_prompt: 0,
             thoughts: 9,
             output: 8
@@ -458,4 +459,120 @@ async fn oversized_event_chunk_is_rejected() {
     let request = requests::match_request(&matching, "p");
     let (result, _) = call(&vertex, &matching.model, &request, None).await;
     assert_matches!(result, Err(VertexError::InvalidChunk));
+}
+
+#[tokio::test]
+async fn cached_tokens_merge_across_chunks_and_sum_across_continuation_hops() {
+    let hop1_a = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"items\":"}]}}],"usageMetadata":{"promptTokenCount":5000,"cachedContentTokenCount":4200}}"#;
+    let hop1_b = r#"{"candidates":[{"finishReason":"CONTINUATION","continuationToken":"hop-cache"}],"usageMetadata":{"candidatesTokenCount":10,"thoughtsTokenCount":6}}"#;
+    let hop2 = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"[]}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5100,"cachedContentTokenCount":4300,"candidatesTokenCount":8,"thoughtsTokenCount":4}}"#;
+    let server = stream_server(vec![
+        vec![hop1_a.to_owned(), hop1_b.to_owned()],
+        vec![hop2.to_owned()],
+    ])
+    .await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, spent) = call(&vertex, &matching.model, &request, None).await;
+    let response = result.expect("response");
+    assert_eq!(response.content().as_deref(), Some(r#"{"items":[]}"#));
+    assert_eq!(
+        spent,
+        Usage {
+            model: matching.model.clone(),
+            prompt: 10_100,
+            cached: 8_500,
+            tool_use_prompt: 0,
+            thoughts: 10,
+            output: 18,
+        }
+    );
+    assert_eq!(
+        response.usage,
+        Some(stream::Tokens {
+            prompt: 10_100,
+            cached: 8_500,
+            candidates: 18,
+            thoughts: 10,
+        })
+    );
+}
+
+#[test]
+fn gemini_4_models_omit_temperature_while_other_models_keep_it() {
+    let stage = |model: &str| RowStageConfig {
+        model: model.to_owned(),
+        thinking_level: ThinkingLevel::Low,
+        temperature: Some(0.3),
+        timeout_seconds: 180,
+    };
+    for model in ["gemini-helium", "gemini-4-neon", "gemini-4-carbon"] {
+        let cfg = stage(model);
+        let (_, extract_cfg) = requests::extract_request(&cfg, &image(), "p");
+        let (_, translate_cfg) = requests::translate_request(&cfg, "p");
+        let (_, match_cfg) = requests::match_request(&cfg, "p");
+        assert_eq!(extract_cfg.temperature, None, "{model}");
+        assert_eq!(translate_cfg.temperature, None, "{model}");
+        assert_eq!(match_cfg.temperature, None, "{model}");
+        let encoded = String::from_utf8(request::encode(&[], &match_cfg, None)).expect("utf8");
+        assert!(!encoded.contains("temperature"), "{model}: {encoded}");
+    }
+    let legacy = stage("gemini-2.5-pro");
+    let (_, match_cfg) = requests::match_request(&legacy, "p");
+    assert_eq!(match_cfg.temperature, Some(0.3));
+    let encoded = String::from_utf8(request::encode(&[], &match_cfg, None)).expect("utf8");
+    assert!(encoded.contains("\"temperature\":0.3"), "{encoded}");
+}
+
+#[tokio::test]
+async fn continuation_hop_usage_saturates_instead_of_overflowing() {
+    let hop1 = serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "{\"items\":"}]}, "finishReason": "CONTINUATION", "continuationToken": "hop-sat"}],
+        "usageMetadata": {
+            "promptTokenCount": i32::MAX - 5,
+            "cachedContentTokenCount": i32::MAX - 3,
+            "candidatesTokenCount": i32::MAX - 2,
+            "thoughtsTokenCount": i32::MAX - 1,
+            "toolUsePromptTokenCount": i32::MAX - 4
+        }
+    })
+    .to_string();
+    let hop2 = serde_json::json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "[]}"}]}, "finishReason": "STOP"}],
+        "usageMetadata": {
+            "promptTokenCount": 100,
+            "cachedContentTokenCount": 100,
+            "candidatesTokenCount": 100,
+            "thoughtsTokenCount": 100,
+            "toolUsePromptTokenCount": 100
+        }
+    })
+    .to_string();
+    let server = stream_server(vec![vec![hop1], vec![hop2]]).await;
+    let vertex = fixture::vertex(&server.url);
+    let (_, _, matching) = stages();
+    let request = requests::match_request(&matching, "p");
+    let (result, spent) = call(&vertex, &matching.model, &request, None).await;
+    let response = result.expect("response");
+    assert_eq!(
+        spent,
+        Usage {
+            model: matching.model.clone(),
+            prompt: i32::MAX,
+            cached: i32::MAX,
+            tool_use_prompt: i32::MAX,
+            thoughts: i32::MAX,
+            output: i32::MAX,
+        }
+    );
+    assert_eq!(
+        response.usage,
+        Some(stream::Tokens {
+            prompt: i32::MAX,
+            cached: i32::MAX,
+            candidates: i32::MAX,
+            thoughts: i32::MAX,
+        })
+    );
 }

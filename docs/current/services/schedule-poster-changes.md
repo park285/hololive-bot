@@ -20,8 +20,9 @@
   X 글은 `x_user_id`가 있는 대상의 것만 읽고(유튜브 커뮤니티 글은 보지 않음), `x_user_id`가 없는 대상은 공식 일정 출연(아래 2-1), 주간 일정표 간 합방(아래 2-2)을 받습니다.
   기동 로그 `Starting schedule poster service`의 `change_detection`, `change_poll_interval`, `rows_match_model`, `rows_match_thinking_level`, `schedule_info_min`으로 확인합니다.
 - 설정: `translation.rows.match`는 대응 단계의 Vertex 호출 설정이며 `rows.extract`·`rows.translate`와 같은 키(`model`, `thinking_level`, `temperature`, `timeout_seconds`)를 받고 기본값은 `gemini-helium` `LOW` 180초입니다.
+  Gemini 4 계열(`gemini-helium`·`gemini-4-neon`·`gemini-4-carbon`)은 `temperature`를 무시하므로 설정 키는 하위 호환으로 허용하되 명시 시 경고 로그를 남기고 요청 직렬화에서는 생략합니다.
   `translation.rows.decide.schedule_info_min`(0 초과 1 미만, 기본 0.7)은 판별 기준값이며, 바꿔도 이미 판별한 글은 다시 판별하지 않습니다.
-  변경의 재번역은 `rows.translate` 설정을 씁니다.
+  변경의 재번역은 `rows.translate` 설정을 쓰며, 모든 Vertex 호출 로깅(`Schedule poster model usage`)에 `cached_tokens`를 함께 남깁니다.
 
 ## 처리 흐름
 
@@ -64,7 +65,7 @@ collector가 `x_timeline_posts`에 모아 둔 그 계정의 게시물을 읽어(
 
 공식 일정 이름과 Holodex 멘션은 출연 후보입니다. 두 출처가 일치해도 출연 확정으로 보지 않습니다.
 일정 수집만 Holodex `/live`에 `include=mentions,description`을 요청합니다. 멘션 중 감시 대상 채널에서 송출자를 뺀 ID를 정렬해 최대 32개까지 받습니다.
-공식 일정 이름과 채널 ID가 같은 멤버로 풀리면 한 번만 묻습니다. 일정 포스터 서비스와 `SCHEDULE_POSTER_GEMINI_API_KEY_FILE`이 설정되어 있으면 변경 감지 주기와 별개로 Gemini Decisions(`gemini-decision-2`)가 공개 제목·설명에서 각 후보의 참석, 불참, 불명을 판정합니다. 영상별로 한 요청에 묶으며 채팅 명령이나 알림 발송 중에는 호출하지 않습니다.
+공식 일정 이름과 채널 ID가 같은 멤버로 풀리면 한 번만 묻습니다. 일정 포스터 서비스와 `SCHEDULE_POSTER_GEMINI_API_KEY_FILE`이 설정되어 있으면 변경 감지 주기와 별개로 Gemini Decisions(`gemini-decision-2`)가 호스트 정보(`host_name`·`host_japanese`)와 공개 제목·설명에서 각 후보의 참석, 불참, 불명을 판정하며, 릴레이(リレー/relay) 타임테이블에 적힌 타 채널 슬롯 안내는 참석으로 보지 않습니다. 영상별로 한 요청에 묶으며 채팅 명령이나 알림 발송 중에는 호출하지 않습니다.
 시작 예정 시각이 지난 24시간부터 앞으로 8일 사이인 일정 중 설명과 후보가 있는 건을 대상으로 합니다. 한 건 처리 후 10초, 대상이 없으면 30초, 실패하면 1분 뒤 다음 건을 찾습니다. 영상·송출 채널·제목·설명·후보가 바뀌지 않으면 재시작해도 다시 요청하지 않습니다.
 참석·불참은 해당 선택의 신뢰도가 0.5를 넘어야 확정하며, 나머지 선택지의 합보다 높지 않으면 불명으로 둡니다.
 판정 대기·결과 미수신(`requested`), 차단(`blocked`), 실패(`failed`)는 모델의 불명 답변과 구분합니다. 같은 입력의 요청을 자동으로 재전송하지 않습니다. 설명이 없거나 유효한 참석 판정이 없으면 게스트로 표시하거나 그 멤버의 일정을 만들지 않습니다. 방송 자체는 유지합니다.
@@ -121,7 +122,7 @@ Info `Schedule poster post judged`(`status`, `schedule_info`, `kind`)를 남깁�
 같은 시각 충돌·당일 미기재(`start=""`)·휴방 칸·2시간 이내 인접 합방 후보가 없는 명백한 신규 일정은 대응 모델 없이 `added`로 만들고 제목만 `rows.translate`로 번역하며 `with_ko`·`place_ko`는 멤버 명단과 시점 정보로 합성합니다.
 같은 시각 기존 칸이 관리자 미편집 자리표시자(`コラボ`·`합방`·`미정`·`???` 등)이면 `content_changed`(기존 칸이 `tentative`이면 `confirmed`)로 제목만 번역해 채우고 기존 태그·메모를 보존하며, 기존 구체 제목과 겹치는 방송이면 `planned`이고 참가자 변동 및 다중 시점 `place_ko` 제거가 없을 때 모델 호출 없이 `same`으로 닫고 `tentative` 확정이거나 참가자 변경·다중 시점 `place_ko` 제거가 필요하면 기존 `title_ko`를 유지한 채 `confirmed`/`content_changed`로 반영합니다.
 당일 미기재 행, 휴방 칸, 인접 시각 후보, 겹치지 않는 기존 제목, 로스터 외 일본어 외부 게스트 포함 등 의미 해석이나 번역이 필요한 경우에만 아래 일반 텍스트 대응(`rows.match`)으로 넘어갑니다.
-일반 텍스트 대응은 대응 모델(`rows.match`)에 검증한 지시문(`prompts/match.txt`), 글 본문과 게시 시각, 앞선 글의 변경까지 적용한 지금 일정 행을 주고, 검색 없이 JSON 스키마 구조화 출력으로 항목(20개 이하)마다 행 번호(없으면 null), 날짜, 시작 시각, 시간대, 상태, 글이 더한 내용(`text`), 근거 원문(`evidence`), 새 사실을 나타내는 짧은 원문 인용(`new_detail`), 교체되는 기존 문구(`replaces`)를 받습니다.
+일반 텍스트 대응은 대응 모델(`rows.match`)에 검증한 지시문(`prompts/match.txt`), 게시 시각, 그리고 최상위 XML 경계(`<current_schedule>`, `<post>`, 포스터 비교 시 `<updated_schedule>`, 내부 경계 태그 여닫음 전체 이스케이프)로 감싼 현재 일정 행과 본문을 주고, 검색 없이 JSON 스키마 구조화 출력으로 항목(20개 이하)마다 행 번호(`minimum: 1`, 없으면 null), 날짜(`format: "date"`), 시작 시각, 시간대, 상태, 근거 원문(`evidence`), 변경 분류(`detail_kind`: `none`·`title_or_plan`·`participants`·`venue`·`access_or_platform`·`remark_only`, 복수 변경 시 `title_or_plan > participants > venue > access_or_platform > remark_only > none` 우선순위), 새 사실을 나타내는 짧은 원문 인용(`new_detail`), 교체되는 기존 문구(`replaces`), 글이 더한 내용(`text`)을 이 인지 순서로 받습니다.
 추가 정보에는 `replaces`를 비웁니다.
 `text`에는 행이 이미 말한 방송을 다른 이름이나 더 넓은 이름(방송 종류, 해시태그, 애칭)으로 부르거나, 인사·홍보하거나, 행이 이미 정한 게임·기획 안에서 할 일을 말한 부분은 넣지 않게 지시합니다.
 공식 일정 블록의 방송은 블록의 시작 시각으로 한 항목을 내고 제목·채널·함께하는 사람 줄을 `text`로 옮기되, 글쓴이의 말이 그 방송의 날짜·시각·상태를 다르게 말하면 글쓴이의 말을 따르게 지시합니다.
@@ -131,9 +132,11 @@ Info `Schedule poster post judged`(`status`, `schedule_info`, `kind`)를 남깁�
 
 검증·판정(`crates/schedule-poster/src/changes/items.rs`): 항목마다 형식·근거·대상 칸·날짜·시각을 검사하고, 통과한 항목을 대상 칸과 견줘 `same`, `time_changed`, `confirmed`, `tentative`, `cancelled`, `off`, `added`, `moved`, `moved_out`(주 밖으로 옮김, 원래 날짜에 취소로 남음), `content_changed`로 판정합니다.
 24시 이상 표기(29:59까지)는 다음 날 시각으로 바꿔 견주고 저장 값은 글이 말한 표기 그대로 둡니다.
-통과하지 못한 항목은 `rejected`와 사유 코드로 남습니다: `format`(날짜·시각·상태 형식이 틀리거나, `text`·근거가 500자, 시간대가 40자를 넘거나, 잘못된 UTF-8이나 NUL 문자가 있음), `foreign_zone`(시간대가 빈 값도 `JST`도 아님), `evidence`(근거가 비었거나, 공백과 줄바꿈을 모두 뺀 본문에 없음), `text_marker`(`text`에 코드가 붙이는 표지의 여는 쪽 `[update:`, `[badges:`, `[day off`, `[cancelled`가 있음, 대소문자 무시), `no_such_row`(없는 행 번호, 대상 칸 없는 취소, 방송 칸이 있는 날의 대상 없는 휴방), `date_range`(게시일과 주 첫날 가운데 늦은 날보다 이르거나, 주 밖으로 옮기는 것이 아닌데 주 마지막 날보다 늦음), `row_date`(취소·휴방의 날짜가 대상 칸의 표기 날짜와도, 24시 이상 표기를 바꾼 날짜와도 다름), `past_time`(추가·옮김·확정·시각 변경이 정한 시각이 게시 시각보다 이름. 이미 시작한 칸의 내용 변경·시각 변경 등인데 근거가 글쓴이 본인의 말이 아니라 인용한 글이나 공식 일정 블록에만 있는 항목도 같은 사유로 거절하며, 방송 뒤 감사 글·시작 알림에 딸린 지난 안내나 지연 시작 시각을 대응 모델이 항목으로 내기 때문. 지난 방송의 취소·휴방은 반영), `no_content`(대상 칸도 내용도 없는 새 방송), `slot_limit`(칸이 100개를 넘음), `duplicate_row`(한 글의 두 항목이 같은 칸을 가리킴), `time_collision`(글의 모든 항목을 반영한 뒤 같은 날 다른 방송 칸과 시작 시각이 같음. 걸린 항목을 빼고 다시 판정).
+통과하지 못한 항목은 `rejected`와 사유 코드로 남습니다: `format`(날짜·시각·상태·`detail_kind` 형식이 틀리거나, `text`·근거가 500자, 시간대가 40자를 넘거나, 잘못된 UTF-8이나 NUL 문자가 있음), `foreign_zone`(시간대가 빈 값도 `JST`도 아님), `evidence`(근거가 비었거나, 공백과 줄바꿈을 모두 뺀 본문에 없음), `text_marker`(`text`에 코드가 붙이는 표지의 여는 쪽 `[update:`, `[badges:`, `[day off`, `[cancelled`가 있음, 대소문자 무시), `no_such_row`(없는 행 번호, 대상 칸 없는 취소, 방송 칸이 있는 날의 대상 없는 휴방), `date_range`(게시일과 주 첫날 가운데 늦은 날보다 이르거나, 주 밖으로 옮기는 것이 아닌데 주 마지막 날보다 늦음), `row_date`(취소·휴방의 날짜가 대상 칸의 표기 날짜와도, 24시 이상 표기를 바꾼 날짜와도 다름), `past_time`(추가·옮김·확정·시각 변경이 정한 시각이 게시 시각보다 이름. 이미 시작한 칸의 내용 변경·시각 변경 등인데 근거가 글쓴이 본인의 말이 아니라 인용한 글이나 공식 일정 블록에만 있는 항목도 같은 사유로 거절하며, 방송 뒤 감사 글·시작 알림에 딸린 지난 안내나 지연 시작 시각을 대응 모델이 항목으로 내기 때문. 지난 방송의 취소·휴방은 반영), `no_content`(대상 칸도 내용도 없는 새 방송), `slot_limit`(칸이 100개를 넘음), `duplicate_row`(한 글의 두 항목이 같은 칸을 가리킴), `time_collision`(글의 모든 항목을 반영한 뒤 같은 날 다른 방송 칸과 시작 시각이 같음. 걸린 항목을 빼고 다시 판정).
 
-날짜·시각·상태가 그대로인 칸은 재번역 전에 추가로 확인합니다.
+날짜·시각·상태가 그대로인 칸(`content_changed`)과 기존 칸을 겨냥한 시각·확정·이동·미정·취소 변경(`added`·`off` 제외)은 재번역 전에 `detail_kind`·원문 근거를 추가로 확인합니다.
+`detail_kind`가 `none`이거나 새 원문 근거가 검증되지 않으면 `content_changed`는 `same`으로 강등하고, 다른 대상 변경(`detail_kind`가 명시된 경우)은 유출된 `text`를 비워 불필요한 재번역과 제목 드리프트를 막습니다.
+`venue`는 본문·인용 글의 직접 근거 없이 게스트 `Official schedule entry` 블록에서 유래한 항목에 대해, 기존 슬롯의 `place_ko`가 이미 확정돼 있거나 다중 시점(Multi-POV)이거나 해당 블록에 `Channel:` 줄이 없을 때 차단합니다(`remark_only` 자체는 카드 `note_ko` 반영을 위해 유지하며, 카톡 변경 알림 억제는 알림 단계에서 핵심 한국어 필드 비교로 `note_ko`만 바뀐 `content_changed`를 제외하는 방식으로 처리합니다).
 `new_detail`이 게시물이나 수정 포스터 원문과 `text` 양쪽에 실제로 있고, 앞선 글까지 반영한 칸에 없는 정보여야 합니다.
 같은 칸의 직전 안내를 이미 `same`으로 처리했고 같은 설명이 다시 들어오면 재번역하지 않습니다.
 원문을 비교할 때는 유니코드 호환 문자를 정규화하고 대소문자·공백·문장 부호 차이를 무시합니다.
@@ -144,7 +147,8 @@ Info `Schedule poster post judged`(`status`, `schedule_info`, `kind`)를 남깁�
 
 ### 7. 재번역
 
-카드에 변화를 만드는 변경 가운데 `text`가 있는 것만, 그 칸의 원문과 앞선 변경 메모를 행 번역과 같은 지시문(이름표, `glossary`, 같은 주에 먼저 정한 표기)으로 번역 모델에 보내 한국어 제목·함께하는 사람·장소·태그·메모를 채웁니다.
+카드에 변화를 만드는 변경 가운데 `text`가 있는 것만, 그 칸의 원문과 앞선 변경 메모를 행 번역과 같은 지시문(정적 프리픽스인 기본 지시문·이름표·`glossary`·편집자 메모를 앞에 고정하고 변동되는 같은 주 표기·포스터 주인·시간대·행을 뒤에 배치)으로 번역 모델에 보내 한국어 제목·함께하는 사람·장소·태그·메모를 채웁니다.
+변경 종류가 `added`·`off`가 아니고 기존 칸의 상태가 예정·미정이며 `title_ko`가 관리자 미편집 자리표시자(`edited_at` 없음)가 아닌 확정 제목이고, `detail_kind`가 `participants`·`venue`·`access_or_platform`·`remark_only`이며 `replaces`가 비어 있으면, 재번역 결과에서 기존 `title_ko`를 유지한 뒤 최종 결과 기준으로 `terms`와 경고를 검증합니다.
 변경 메모(`[update: …]`)는 칸과 앞선 메모 가운데 어긋나는 부분만 바꾸며, 방송 시간대·장르·"방송" 같은 일반적인 말은 칸이 정한 방송 이름을 바꾸지도 거기에 더해지지도 않게 지시합니다.
 행 번역과 같은 검사와 경고를 거치고 검증되지 않은 표기는 저장하지 않습니다.
 저장 직전에 `content_changed` 항목마다 앞선 글까지 반영한 해당 칸과 재번역 결과를 비교합니다.

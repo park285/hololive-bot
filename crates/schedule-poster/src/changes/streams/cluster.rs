@@ -63,6 +63,9 @@ pub fn parse_entry(block: &str) -> Option<ParsedEntry<'_>> {
     let mut channel = None;
     let mut with = Vec::new();
     for line in lines {
+        if line.is_empty() {
+            break;
+        }
         if let Some(value) = line.strip_prefix("Channel: ") {
             channel = Some(value);
         } else if let Some(value) = line.strip_prefix("With: ") {

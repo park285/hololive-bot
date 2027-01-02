@@ -151,6 +151,16 @@ pub fn build_translate_prompt<'a>(
     input: &TranslateInput<'_>,
 ) -> String {
     let mut prompt = String::from(TRANSLATE_BASE);
+    prompt.push_str("\nName table (names and nicknames (romaji) → Korean full name / short name):");
+    for member in input.named {
+        prompt.push('\n');
+        prompt.push_str(&name_table_line(member));
+    }
+    prompt.push_str("\n\nGlossary (original → Korean):");
+    write_pairs(&mut prompt, input.glossary);
+    write_editor_notes(&mut prompt, input.memo);
+    prompt.push_str("\n\nEarlier renderings (original → Korean):");
+    write_pairs(&mut prompt, input.renderings);
     let zone = if input.zone.is_empty() {
         "(none)"
     } else {
@@ -158,19 +168,9 @@ pub fn build_translate_prompt<'a>(
     };
     let _ = write!(
         prompt,
-        "\nPoster owner: {}\nPoster time zone: {zone}\n\nName table (names and nicknames (romaji) → Korean full name / short name):",
+        "\n\nPoster owner: {}\nPoster time zone: {zone}\n\nRows:",
         name_table_line(input.owner)
     );
-    for member in input.named {
-        prompt.push('\n');
-        prompt.push_str(&name_table_line(member));
-    }
-    prompt.push_str("\n\nGlossary (original → Korean):");
-    write_pairs(&mut prompt, input.glossary);
-    prompt.push_str("\n\nEarlier renderings (original → Korean):");
-    write_pairs(&mut prompt, input.renderings);
-    write_editor_notes(&mut prompt, input.memo);
-    prompt.push_str("\n\nRows:");
     for (index, row) in rows.into_iter().enumerate() {
         prompt.push('\n');
         prompt.push_str(&row_line(index + 1, row));
