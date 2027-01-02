@@ -51,7 +51,7 @@ LEFT JOIN youtube_broadcast_type_decisions d
   ON d.video_id = s.video_id
  AND d.title = s.title
  AND d.outcome = 'decided'
- AND d.confidence >= 0.3
+ AND d.confidence >= $4
 LEFT JOIN youtube_live_reconciliation_heads r ON r.video_id = s.video_id
 UNION ALL
 SELECT i.video_id,
@@ -99,7 +99,7 @@ LEFT JOIN youtube_broadcast_type_decisions d
  AND d.video_id = i.video_id
  AND d.title = COALESCE(NULLIF(s.title::text, ''), i.title)
  AND d.outcome = 'decided'
- AND d.confidence >= 0.3
+ AND d.confidence >= $4
 LEFT JOIN youtube_live_reconciliation_heads r ON i.video_id <> '' AND r.video_id = i.video_id
 WHERE COALESCE(NULLIF(s.channel_id::text, ''), i.channel_id) = $1
   AND i.scheduled_at >= $2

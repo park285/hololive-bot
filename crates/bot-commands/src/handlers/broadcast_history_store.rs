@@ -1,11 +1,13 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use hololive_api_shared::broadcasttype::MIN_DECISION_CONFIDENCE;
 use hololive_db::postgres::{self, Pool, Querier, Row, Statement, Template};
 use time::OffsetDateTime;
 
 use crate::broadcasttype::{
-    Decision, Signals, Type, VideoInput, classify_video, normalize_topic_id, topic_matches,
+    Decision, Signals, Type, VideoInput, classify_video_with_min_confidence, normalize_topic_id,
+    topic_matches,
 };
 
 pub const DEFAULT_HISTORY_LIMIT: usize = 8;
@@ -89,6 +91,7 @@ pub enum BroadcastHistoryStoreError {
 pub struct PgBroadcastHistoryStore {
     pool: Pool,
     query_budget: Duration,
+    min_decision_confidence: f64,
 }
 
 impl PgBroadcastHistoryStore {
@@ -96,6 +99,7 @@ impl PgBroadcastHistoryStore {
         Self {
             pool,
             query_budget: HISTORY_QUERY_BUDGET,
+            min_decision_confidence: MIN_DECISION_CONFIDENCE,
         }
     }
 
@@ -105,7 +109,7 @@ impl PgBroadcastHistoryStore {
     ) -> Result<BroadcastHistoryResult, BroadcastHistoryStoreError> {
         let limit = clamp_query_limit(query.limit);
         let deadline = Instant::now() + self.query_budget;
-        let mut collector = Collector::new(query, limit, deadline);
+        let mut collector = Collector::new(query, limit, deadline, self.min_decision_confidence);
         let outcome = tokio::time::timeout_at(
             tokio::time::Instant::from_std(deadline),
             collector.collect(&self.pool),
@@ -149,7 +153,9 @@ impl PgBroadcastHistoryStore {
                 .query_opt(&GET_ENDED_BROADCAST, &[&video_id])
                 .await
                 .map_err(BroadcastHistoryStoreError::Query)?;
-            row.as_ref().map(decode_broadcast_row).transpose()
+            row.as_ref()
+                .map(|row| decode_broadcast_row(row, self.min_decision_confidence))
+                .transpose()
         })
         .await
         .map_err(|_| BroadcastHistoryStoreError::Query(postgres::Error::DeadlineExceeded))?
@@ -162,6 +168,7 @@ struct Collector<'a> {
     limit: usize,
     page_size: usize,
     deadline: Instant,
+    min_decision_confidence: f64,
     result: BroadcastHistoryResult,
     cursor_at: Option<OffsetDateTime>,
     cursor_video_id: String,
@@ -169,7 +176,12 @@ struct Collector<'a> {
 }
 
 impl<'a> Collector<'a> {
-    fn new(query: &'a BroadcastHistoryQuery, limit: usize, deadline: Instant) -> Self {
+    fn new(
+        query: &'a BroadcastHistoryQuery,
+        limit: usize,
+        deadline: Instant,
+        min_decision_confidence: f64,
+    ) -> Self {
         let page_size = if query.broadcast_type.is_none() && query.topic_id.is_empty() {
             limit
         } else {
@@ -181,6 +193,7 @@ impl<'a> Collector<'a> {
             limit,
             page_size,
             deadline,
+            min_decision_confidence,
             result: BroadcastHistoryResult {
                 entries: Vec::with_capacity(limit),
                 truncated: false,
@@ -250,7 +263,9 @@ impl<'a> Collector<'a> {
             ],
         )
         .await?;
-        rows.iter().map(decode_broadcast_row).collect()
+        rows.iter()
+            .map(|row| decode_broadcast_row(row, self.min_decision_confidence))
+            .collect()
     }
 
     fn append_matches(&mut self, page: Vec<EndedBroadcast>) {
@@ -336,7 +351,10 @@ pub(super) fn sort_time(entry: &EndedBroadcast) -> OffsetDateTime {
         .unwrap_or(entry.last_seen_at)
 }
 
-fn decode_broadcast_row(row: &Row) -> Result<EndedBroadcast, BroadcastHistoryStoreError> {
+fn decode_broadcast_row(
+    row: &Row,
+    min_decision_confidence: f64,
+) -> Result<EndedBroadcast, BroadcastHistoryStoreError> {
     let video_id: String = col(row, 0)?;
     let channel_id: String = col(row, 1)?;
     let topic_id: String = col(row, 4)?;
@@ -355,7 +373,7 @@ fn decode_broadcast_row(row: &Row) -> Result<EndedBroadcast, BroadcastHistorySto
                 })
             }),
     };
-    let broadcast_type = classify_video(
+    let broadcast_type = classify_video_with_min_confidence(
         VideoInput {
             video_id: &video_id,
             channel_id: &channel_id,
@@ -363,6 +381,7 @@ fn decode_broadcast_row(row: &Row) -> Result<EndedBroadcast, BroadcastHistorySto
             title: &title,
         },
         signals,
+        min_decision_confidence,
     );
     Ok(EndedBroadcast {
         video_id,

@@ -83,7 +83,7 @@ LEFT JOIN youtube_broadcast_type_decisions d
   ON d.video_id = c.video_id
  AND d.title = COALESCE(NULLIF(s.title::text, ''), h.title, o.title, '')
  AND d.outcome = 'decided'
- AND d.confidence >= 0.3
+ AND d.confidence >= $3
 LEFT JOIN youtube_live_reconciliation_heads r ON r.video_id = c.video_id
 WHERE COALESCE(s.started_at, s.scheduled_start_time, h.scheduled_at, o.scheduled_at) >= $1
   AND COALESCE(s.started_at, s.scheduled_start_time, h.scheduled_at, o.scheduled_at) < $2
