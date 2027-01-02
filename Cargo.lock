@@ -2071,9 +2071,9 @@ dependencies = [
 
 [[package]]
 name = "iris-shared-logging"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd5fe133943fbc0643f63f789fec631c53bfa271ebdbb2bbfc766af1cdf6c14b"
+checksum = "702a6ccb9d291e4408a9cafe7e71619a450eb5ee425c8d94df825ab0ff513ebd"
 dependencies = [
  "bytes",
  "flate2",
@@ -2113,9 +2113,9 @@ dependencies = [
 
 [[package]]
 name = "iris-shared-templates-sqlite"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4048ab79b1b03192b622e76c56a102e2cf2cbb394678afc1a355ec820961f1d"
+checksum = "19670f5880e6575faf25073a929da25700add726091b466e06a0e1bdb4150781"
 dependencies = [
  "aws-lc-rs",
  "iris-shared-sqlitedb",
@@ -2126,6 +2126,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
