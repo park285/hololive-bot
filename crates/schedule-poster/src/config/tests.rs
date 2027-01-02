@@ -35,7 +35,7 @@ fn defaults_fill_every_omitted_key() {
         config.translation.rows,
         RowsConfig {
             extract: stage(CARBON_MODEL, ThinkingLevel::Low, 900),
-            translate: stage(NEON_MODEL, ThinkingLevel::Medium, 180),
+            translate: stage(NEON_MODEL, ThinkingLevel::Low, 180),
             matching: stage(HELIUM_MODEL, ThinkingLevel::Low, 180),
             decide: DecideConfig {
                 schedule_info_min: 0.7

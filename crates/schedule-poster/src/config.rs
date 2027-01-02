@@ -192,7 +192,7 @@ fn defaults() -> Value {
             "glossary": {},
             "rows": {
                 "extract": stage_defaults(CARBON_MODEL, "LOW", DEFAULT_EXTRACT_TIMEOUT),
-                "translate": stage_defaults(NEON_MODEL, "MEDIUM", DEFAULT_ROWS_TIMEOUT),
+                "translate": stage_defaults(NEON_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
                 "match": stage_defaults(HELIUM_MODEL, "LOW", DEFAULT_ROWS_TIMEOUT),
                 "decide": {"schedule_info_min": DEFAULT_SCHEDULE_INFO_MIN},
             },

@@ -17,8 +17,8 @@ admin plane은 `SCHEDULE_POSTER_CONFIG_FILE`이 있으면 X·유튜브의 멤버
 대상은 1~60개이고, `poll_seconds`는 600~86400이고 기본 3600, `location`은 생략하면 `global`입니다.
 `project`와 `location`은 일정표 행 추출·번역과 변경 감지가 함께 쓰는 Vertex client의 설정입니다.
 `glossary`(선택, 200개 이하, 원문·번역 각 1~80자, 제어 문자 불가)는 멤버 이름 밖의 용어 표기입니다.
-`translation.rows.extract`·`translation.rows.translate`(선택)는 일정표 행 단계의 Vertex 호출 설정이며, 단계마다 `model`, `thinking_level`(`MINIMAL`·`LOW`·`MEDIUM`·`HIGH`), `temperature`(0~2, 생략하면 요청에 넣지 않아 모델 기본값), `timeout_seconds`(요청 하나의 상한, 30~900)를 둡니다.
-생략한 키는 기본값(추출 `gemini-4-carbon` `LOW` 900초, 번역 `gemini-4-neon` `MEDIUM` 180초)을 쓰고, 한 단계의 일부 키만 넣어도 나머지는 기본값입니다.
+`translation.rows.extract`·`translation.rows.translate`(선택)는 일정표 행 단계의 Vertex 호출 설정이며, 단계마다 `model`, `thinking_level`(`MINIMAL`·`LOW`·`MEDIUM`·`HIGH`), `temperature`(0~2, 생략하면 요청에 넣지 않아 모델 기본값이며 Gemini 4 계열(`gemini-helium`, `gemini-4-*`)은 설정에 있어도 요청에서 생략하고 경고 로그를 남김), `timeout_seconds`(요청 하나의 상한, 30~900)를 둡니다.
+생략한 키는 기본값(추출 `gemini-4-carbon` `LOW` 900초, 번역 `gemini-4-neon` `LOW` 180초)을 쓰고, 한 단계의 일부 키만 넣어도 나머지는 기본값입니다.
 설정 파일에 적은 키는 기본값보다 앞서므로, `translation.rows.extract`나 `translation.rows.translate`에 `model`·`thinking_level`·`timeout_seconds`를 직접 적어 둔 설정은 그 단계의 기본값이 바뀌어도 적어 둔 값을 계속 씁니다.
 예: `"rows":{"translate":{"thinking_level":"HIGH"}}`.
 변경 감지의 `change_poll_seconds`, `translation.rows.match`, `translation.rows.decide`는 [일정 변경 감지](schedule-poster-changes.md)에 있습니다.
@@ -184,7 +184,7 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
   저장하는 원문은 그대로입니다.
   전각 대괄호나 공백이 섞인 꼴(`［day off］`, `[ day off]`)은 표지와 다른 글자라 바꾸지 않습니다.
   경고를 붙인 최종 행에도 저장 검증을 다시 돌려, 통과하지 못하면(경고에 든 제어 문자 등) 그 시도를 버리고 다시 요청합니다.
-  지시문(`prompts/translate.txt`, SHA-256 앞 12자리 `06d2d03104db`)은 농담·말장난도 그 말이 조건·재방송·제한 같은 계획 사실을 말하면 그 사실을 해당 칸에 평이한 말로 옮기고 말장난만 빼게 지시합니다.
+  지시문(`prompts/translate.txt`, SHA-256 앞 12자리 `fe49469cc767`)은 농담·말장난도 그 말이 조건·재방송·제한 같은 계획 사실을 말하면 그 사실을 해당 칸에 평이한 말로 옮기고 말장난만 빼게 지시합니다.
   시청자에게 가져오거나 준비하거나 보내 달라고 청하는 것과 시청 방법을 청하는 말은 메모(`note_ko`)에 둡니다.
   이름표는 지시문을 검증한 하니스와 같은 78명·같은 표기입니다.
   이름표와 추출의 이름 목록에 들어가는 멤버 값(일본어·로마자·한국어 이름, 별칭)은 제어 문자나 구분자(` → `) 검사 없이 지시문에 그대로 넣습니다.
@@ -246,7 +246,7 @@ summary의 `pendingCount`와 검토 대기 목록(`status=pending_review`)도 �
 - 번역 메모: 관리자가 쓰는 메모 한 건(`schedule_poster_translation_memo`, 4000자)입니다.
   `GET /api/holo/schedule-posters/memo`가 `body`, `revision`, `updatedAt`(저장한 적이 없으면 null)을 돌려주고, `POST /api/holo/schedule-posters/memo`(본문 `expectedRevision`, `body`)가 줄바꿈을 `\n`으로 맞추고 앞뒤 공백을 뺀 본문을 저장해 새 `revision`을 돌려줍니다.
   revision이 다르면 409 `revision_conflict`, 본문이 4000자를 넘거나 줄바꿈 밖의 제어 문자가 있으면 400입니다.
-  본문이 있으면 행 번역과 변경 재번역 지시문의 `Earlier renderings` 절 뒤, `Rows` 절 앞에 `Editor notes` 절로 붙습니다(빈 줄은 빼고 줄 순서대로).
+  본문이 있으면 행 번역과 변경 재번역 지시문의 `Glossary` 절 뒤, `Earlier renderings` 절 앞에 `Editor notes` 절로 붙습니다(빈 줄은 빼고 줄 순서대로).
   절 머리말은 메모를 맞는 행마다 적용하고 규칙이나 다른 참고 절과 다르면 메모를 따르라고 지시합니다.
   본문이 비면 지시문은 메모가 없던 때와 바이트 단위로 같습니다.
   메모는 저장한 뒤의 번역부터 쓰이고 이미 저장한 행과 변경은 바꾸지 않으므로, 지금 일정표에 반영하려면 다시 뽑습니다.
