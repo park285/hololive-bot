@@ -6,10 +6,11 @@ use hololive_alarm_core::payload::Stream;
 use hololive_shared::rfc3339::Timestamp;
 use time::{Duration, OffsetDateTime};
 
+use super::Error;
 use super::scan::{Loaded, Rooms, Shared, Streams};
 use super::sessions::{Session, Settlements, Windows};
+use super::stream::channel_of;
 use super::targets::ChannelRooms;
-use super::{Error, channel_of};
 
 #[cfg(test)]
 mod tests;

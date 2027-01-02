@@ -25,14 +25,11 @@ pub use consumer::{
     TIME_FINALIZATION_NEW_WINDOW,
 };
 pub use error::{Error, Invalid, TextProblem};
-use failure::millis;
 pub use finalize::Reconcile;
 pub use observation::Observation;
 pub use report::RetentionResult;
 pub use repository::Repository;
-use repository::{begin, finish};
 pub use retention::{MAX_RETENTION_BATCH_SIZE, RetentionBudget, RetentionConfig, retention_tables};
-use rows::column;
 pub use types::{
     Claim, ClaimKey, ClaimOptions, ClaimWork, ClaimedBatch, ContractVersion, DeadLetterInput,
     MAX_ATTEMPTS, MAX_CLAIM_BATCH_SIZE, Reconciled, ReleaseInput, ReplayEpoch,

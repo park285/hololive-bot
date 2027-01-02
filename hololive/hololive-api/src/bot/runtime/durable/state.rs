@@ -20,8 +20,7 @@ pub(super) const MAX_WAKE_TIMERS: usize = 1024;
 
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 
-pub(super) type SampleFuture =
-    Pin<Box<dyn Future<Output = Result<QueueValues, DurabilityError>> + Send>>;
+type SampleFuture = Pin<Box<dyn Future<Output = Result<QueueValues, DurabilityError>> + Send>>;
 
 pub(super) type SampleSource = Box<dyn Fn() -> SampleFuture + Send + Sync>;
 
@@ -166,7 +165,7 @@ impl<B, I> DurableState<B, I> {
     }
 }
 
-pub(super) trait ReadySnapshotRepo: Send + Sync + Clone + 'static {
+trait ReadySnapshotRepo: Send + Sync + Clone + 'static {
     fn snapshot(
         &self,
     ) -> impl Future<
@@ -194,7 +193,7 @@ impl ReadySnapshotRepo for ReplyOutboxRepository {
     }
 }
 
-pub(super) fn new_queue_sampler<R: ReadySnapshotRepo>(repo: R) -> Arc<QueueSampler<SampleSource>> {
+fn new_queue_sampler<R: ReadySnapshotRepo>(repo: R) -> Arc<QueueSampler<SampleSource>> {
     let source: SampleSource = Box::new(move || {
         let repo = repo.clone();
         Box::pin(async move {

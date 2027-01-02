@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 
 use super::DEADLINE;
 
-pub(super) const RESUME: Statement = Statement::asset(include_str!("queries/resume.sql"));
+const RESUME: Statement = Statement::asset(include_str!("queries/resume.sql"));
 
 const LIST_PAUSES: Statement = Statement::asset(include_str!("queries/list_pauses.sql"));
 

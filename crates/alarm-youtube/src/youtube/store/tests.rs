@@ -8,9 +8,10 @@ use hololive_model::contracts::youtube::OutboxKind;
 
 use super::ledger::{LedgerWrite, record_ledger};
 use super::{
-    ApplyOutcome, Config, Delivery, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
+    ApplyOutcome, Config, FailureCause, FrozenRequest, HandoffAdmission, LedgerRecord,
     RequestDraft, Route, Store, StoreError,
 };
+use crate::youtube::delivery::Delivery;
 use crate::youtube::lifecycle::Failure;
 use crate::youtube::resolver::InvariantReason;
 use crate::youtube::{DeliveryStatus, LedgerStatus};

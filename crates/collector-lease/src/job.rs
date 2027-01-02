@@ -6,7 +6,7 @@ use super::error::Error;
 
 pub const MAX_SUBJECT_BYTES: usize = 256;
 
-pub const MAX_JOB_KEY_BYTES: usize = 512;
+const MAX_JOB_KEY_BYTES: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct JobSpec {
@@ -81,7 +81,7 @@ pub fn job_key(kind: JobKind, subject: &str) -> Result<String, Error> {
     Ok(key)
 }
 
-pub fn bounded_token(value: &str, max: usize) -> bool {
+fn bounded_token(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max && value.trim() == value
 }
 

@@ -1,8 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(super) const UNSET_CLOCK_BEFORE_EPOCH: Duration = Duration::from_hours(17_259_888);
+const UNSET_CLOCK_BEFORE_EPOCH: Duration = Duration::from_hours(17_259_888);
 
-pub(super) fn stored_unset_clock() -> SystemTime {
+fn stored_unset_clock() -> SystemTime {
     UNIX_EPOCH - UNSET_CLOCK_BEFORE_EPOCH
 }
 

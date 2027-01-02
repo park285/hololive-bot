@@ -124,21 +124,42 @@ fn status_warnings(got: &[&ExtractedRow]) -> Vec<String> {
     )]
 }
 
-type Field = (&'static str, fn(&ExtractedRow) -> String);
+#[derive(Clone, Copy)]
+enum Field {
+    Date,
+    Start,
+    End,
+    Zone,
+}
 
-const FIELDS: [Field; 4] = [
-    ("날짜", |row| row.date.clone()),
-    ("시작", |row| clock_shown(row.start.as_deref())),
-    ("끝", |row| clock_shown(row.end.as_deref())),
-    ("시간대", |row| zone_key(row.tz.as_deref())),
-];
+impl Field {
+    const ALL: [Self; 4] = [Self::Date, Self::Start, Self::End, Self::Zone];
 
-fn set_field(row: &mut ExtractedRow, index: usize, from: &ExtractedRow, got: &[&ExtractedRow]) {
-    match index {
-        0 => row.date.clone_from(&from.date),
-        1 => row.start.clone_from(&from.start),
-        2 => row.end.clone_from(&from.end),
-        _ => row.tz = voted_zone(got, from),
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Date => "날짜",
+            Self::Start => "시작",
+            Self::End => "끝",
+            Self::Zone => "시간대",
+        }
+    }
+
+    fn shown(self, row: &ExtractedRow) -> String {
+        match self {
+            Self::Date => row.date.clone(),
+            Self::Start => clock_shown(row.start.as_deref()),
+            Self::End => clock_shown(row.end.as_deref()),
+            Self::Zone => zone_key(row.tz.as_deref()),
+        }
+    }
+
+    fn assign(self, row: &mut ExtractedRow, from: &ExtractedRow, got: &[&ExtractedRow]) {
+        match self {
+            Self::Date => row.date.clone_from(&from.date),
+            Self::Start => row.start.clone_from(&from.start),
+            Self::End => row.end.clone_from(&from.end),
+            Self::Zone => row.tz = voted_zone(got, from),
+        }
     }
 }
 
@@ -146,13 +167,13 @@ fn vote_row(got: &[&ExtractedRow], runs: usize) -> ExtractedRow {
     let mut row = got[0].clone();
     let mut notes = status_warnings(got);
     row.status = vote_status(got);
-    for (index, (name, value)) in FIELDS.iter().enumerate() {
-        let mut values: Vec<String> = got.iter().map(|candidate| value(candidate)).collect();
+    for field in Field::ALL {
+        let mut values: Vec<String> = got.iter().map(|candidate| field.shown(candidate)).collect();
         if let Some(winner) = majority(&values) {
-            set_field(&mut row, index, got[winner], got);
+            field.assign(&mut row, got[winner], got);
         } else {
             values.sort_unstable();
-            let detail = format!("{name} {}", values.join("/"));
+            let detail = format!("{} {}", field.name(), values.join("/"));
             notes.push(warning("E7 실행 간 값 불일치", &detail));
         }
     }

@@ -5,8 +5,8 @@ use hololive_youtube_canonical::model::LiveStatus;
 use hololive_youtube_reconcile::live::{Clock, EndReason, PendingEnd, SessionState, State};
 
 use super::super::super::error::Error;
-use super::super::super::rows::column;
 use super::super::clock::loaded_clock;
+use crate::rows::column;
 
 const LOAD_SESSIONS: Statement =
     Statement::asset(include_str!("../../queries/load_live_sessions.sql"));

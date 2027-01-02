@@ -19,14 +19,14 @@ pub(super) const MIGRATION_SQL: &str = include_str!("migrations/0001_bot_plane.s
 
 pub(super) const MEDIA_MIGRATION_SQL: &str = include_str!("migrations/0002_reply_media.sql");
 
-pub(super) const IMAGES_MIGRATION_NAME: &str = "0001_kakao_official_images.sql";
+const IMAGES_MIGRATION_NAME: &str = "0001_kakao_official_images.sql";
 
-pub(super) const IMAGES_MIGRATION_SQL: &str =
+const IMAGES_MIGRATION_SQL: &str =
     include_str!("migrations/official_images/0001_kakao_official_images.sql");
 
-pub(super) type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
 
-pub(super) const WRITER_STATEMENT_CACHE_CAPACITY: usize = 128;
+const WRITER_STATEMENT_CACHE_CAPACITY: usize = 128;
 
 pub struct Tx<'a>(&'a Transaction<'a>);
 
@@ -53,7 +53,7 @@ impl<'a> std::ops::Deref for Tx<'a> {
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum Handle {
+enum Handle {
     Owner(Arc<Db<Owner>>),
     Attached(Arc<Db<Attached>>),
 }

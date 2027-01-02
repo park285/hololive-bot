@@ -338,7 +338,7 @@ collector 하나는 쿠키 파일의 X 계정 하나로만 읽습니다.
 저장하는 글은 대상 계정이 직접 쓴 글입니다. 자기 글에 단 답글은 `reply`로 표시해 함께 저장하고, 리포스트는 저장하지 않습니다.
 고정 글은 저장하지만 수집 범위 계산에는 쓰지 않습니다.
 본문은 t.co 주소를 원래 주소로 바꾸고, 남은 t.co 주소를 지우고, HTML entity 다섯 가지를 되돌립니다. 긴 글은 전체 본문을 씁니다. jsonb가 담지 못하는 NUL 문자는 본문·이름·사진 주소에서 공백으로 바꿉니다.
-사진 주소는 `pbs.twimg.com`의 `?name=orig` 형식입니다. 행 형식은 `hololive_model::contracts::xtimeline::Post`(schema version 1)입니다.
+사진 주소는 `pbs.twimg.com`의 `?name=orig` 형식입니다. 행 형식은 `hololive_model::contracts::xtimeline::Post`(schema version 1)입니다. 인용한 글을 해석하지 못하면 WARN 로그 `X quoted post is unreadable`에 게시물 번호와 원인을 남기고 인용 없이 저장합니다.
 
 실패하면 `x_timeline_fail`이 사유(`last_error`)를 남기고 연속 실패 횟수(`failures`)를 올립니다.
 
@@ -352,7 +352,7 @@ collector 하나는 쿠키 파일의 X 계정 하나로만 읽습니다.
 | `publish` | DB 기록 실패 | 그 대상만 다음 수집 간격 뒤 |
 
 성공한 응답의 남은 요청 한도(`x-rate-limit-remaining`)가 50 미만이면 읽은 데까지 발행하고 한도가 초기화될 때까지 그 계정을 쉽니다.
-계정이 쉬기 시작하면 사유를 WARN 로그 `X timeline account is on hold`로 남깁니다. `request_budget`은 X의 남은 한도가 적거나 위 1시간 상한을 다 쓴 경우입니다.
+계정이 쉬기 시작하면 사유를 WARN 로그 `X timeline account is on hold`로 남깁니다. `request_budget`은 X의 남은 한도가 적거나 위 1시간 상한을 다 쓴 경우입니다. 두 조건이 겹치면 더 늦은 시각까지 쉽니다.
 `session_rejected`가 이어지면 쿠키가 만료됐거나 계정이 잠긴 것이므로 쿠키 파일을 교체해야 합니다.
 요청 수와 응답 코드는 `hololive_http_client_requests_total{client="x_timeline"}`로 볼 수 있습니다.
 

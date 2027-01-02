@@ -1,5 +1,3 @@
-pub use super::delivery::Delivery;
-
 mod aggregate;
 mod apply;
 mod claim;

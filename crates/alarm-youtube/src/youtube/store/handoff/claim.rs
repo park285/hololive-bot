@@ -9,7 +9,7 @@ use crate::youtube::fence::{self, Observation};
 pub(super) const CLAIM_DUE: Statement =
     Statement::asset(include_str!("../../queries/handoff_claim_due.sql"));
 
-pub(super) const REQUEST_LOCK: Statement =
+const REQUEST_LOCK: Statement =
     Statement::asset(include_str!("../../queries/handoff_request_lock.sql"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]

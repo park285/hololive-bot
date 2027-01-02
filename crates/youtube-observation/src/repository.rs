@@ -58,7 +58,9 @@ pub async fn finish<T>(
             Ok(value)
         }
         Err(error) => {
-            tx.rollback().await.ok();
+            if let Err(rollback) = tx.rollback().await {
+                tracing::error!(error = %rollback, "observation transaction rollback failed");
+            }
             Err(error)
         }
     }

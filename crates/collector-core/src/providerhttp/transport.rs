@@ -6,7 +6,7 @@ use hololive_model::contracts::sourceobservation::{CollectionErrorCode, FailureC
 use crate::collecterr::{self, CollectError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Transport {
+enum Transport {
     Timeout,
     Transient,
     Unclassified,
@@ -29,7 +29,7 @@ pub(super) fn transport_error(action: &str, error: &(dyn StdError + 'static)) ->
     }
 }
 
-pub(super) fn transport_class(error: &(dyn StdError + 'static)) -> Transport {
+fn transport_class(error: &(dyn StdError + 'static)) -> Transport {
     let mut tls = false;
     let mut incomplete_body = false;
     let mut connect = false;
@@ -54,7 +54,7 @@ pub(super) fn transport_class(error: &(dyn StdError + 'static)) -> Transport {
     Transport::Unclassified
 }
 
-pub(super) fn io_error<'a>(link: &'a (dyn StdError + 'static)) -> Option<&'a io::Error> {
+fn io_error<'a>(link: &'a (dyn StdError + 'static)) -> Option<&'a io::Error> {
     link.downcast_ref::<io::Error>()
 }
 
@@ -66,7 +66,7 @@ pub(super) fn timed_out(link: &(dyn StdError + 'static)) -> bool {
         || io_error(link).is_some_and(|io| io.kind() == io::ErrorKind::TimedOut)
 }
 
-pub(super) fn tls_failure(link: &(dyn StdError + 'static)) -> bool {
+fn tls_failure(link: &(dyn StdError + 'static)) -> bool {
     link.is::<rustls::Error>()
 }
 
@@ -75,6 +75,6 @@ pub(super) fn incomplete(link: &(dyn StdError + 'static)) -> bool {
         .is_some_and(hyper::Error::is_incomplete_message)
 }
 
-pub(super) fn permission_denied(link: &(dyn StdError + 'static)) -> bool {
+fn permission_denied(link: &(dyn StdError + 'static)) -> bool {
     io_error(link).is_some_and(|io| io.kind() == io::ErrorKind::PermissionDenied)
 }
