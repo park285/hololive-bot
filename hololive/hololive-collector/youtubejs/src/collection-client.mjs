@@ -230,6 +230,7 @@ function inspectRawTab(raw, channelId, tab, loaded = false) {
     (returnedId === undefined && !entries.some(entry => entry.browseId === channelId)))) {
     throw drift("channel metadata identity is missing or inconsistent");
   }
+  if (tab === "about") return null;
 
   if (entries.filter(entry => entry.renderer.selected === true).length > 1) {
     throw drift("requested channel tab is not selected uniquely");

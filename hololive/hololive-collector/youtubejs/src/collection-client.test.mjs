@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Innertube } from "youtubei.js";
-import { createCollectionClient } from "./collection-client.mjs";
+import { createCollectionClient, inspectChannelTab } from "./collection-client.mjs";
 import { fetchContentFeed } from "./fetch-content.mjs";
 import { fetchCommunityFeed } from "./fetch-community.mjs";
 import { fetchChannelFeed } from "./fetch-channel.mjs";
@@ -430,6 +430,14 @@ test("metadata checks the final channel identity before requesting about", async
     await rejectsDrift(metadata, [final]);
     await rejectsDrift(metadata, [navigate("featured"), final]);
   }
+});
+
+test("metadata identity does not depend on unrelated tab links", async () => {
+  const unlinked = tabNode("store");
+  delete unlinked.tabRenderer.endpoint.commandMetadata;
+  const { client } = await localClient([page([tabNode("featured", true), unlinked])]);
+  const channel = await client.getChannel("UC_TEST");
+  assert.equal(inspectChannelTab(channel, "about", false, "UC_TEST"), null);
 });
 
 test("metadata keeps its original about tab and shares the native actions and session", async () => {
