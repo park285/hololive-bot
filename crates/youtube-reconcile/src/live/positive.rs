@@ -2,7 +2,8 @@ use std::time::SystemTime;
 
 use hololive_youtube_canonical::model::LiveStatus;
 
-use super::{Evidence, LifecycleOrigin, Session, SessionFact, SessionState};
+use super::model::{Evidence, LifecycleOrigin, SessionFact, SessionState};
+use super::session::Session;
 use crate::Outcome;
 
 fn schedule_observed_at(fact: &SessionFact, evidence: &Evidence) -> SystemTime {

@@ -2,7 +2,7 @@ use std::assert_matches;
 
 use hololive_model::contracts::xtimeline::{Author, Post, Quote};
 
-use super::{DecodeError, Link, decode, display_text, posted_at};
+use super::{DecodeError, Link, Tweet, decode, display_text, posted_at};
 
 const MEMBER: &str = "1000000000000000001";
 const PAGE: &[u8] = include_bytes!("testdata/profile_timeline.json");
@@ -147,6 +147,24 @@ fn an_unreadable_post_of_another_account_does_not_fail_the_page() {
     let read = decode(&body, MEMBER).expect("page");
     assert_eq!(read.posts, decode(PAGE, MEMBER).expect("fixture").posts);
     assert_eq!((read.entries, read.oldest_entry), (6, Some(870)));
+}
+
+#[test]
+fn an_unreadable_quote_keeps_the_post_and_names_what_is_missing() {
+    let page = String::from_utf8(PAGE.to_vec()).expect("fixture");
+    let undated = page.replacen("Wed Dec 30 21:00:00 +0000 2026", "yesterday", 1);
+    assert_ne!(undated, page);
+    let posts = decode(undated.as_bytes(), MEMBER).expect("page").posts;
+    let quoting = posts.iter().find(|post| post.id == "890").expect("post");
+    assert_eq!(quoting.quote, None);
+
+    let unsigned: Tweet = serde_json::from_value(serde_json::json!({
+        "__typename": "Tweet",
+        "rest_id": "880",
+        "legacy": {"created_at": "Wed Dec 30 21:00:00 +0000 2026"}
+    }))
+    .expect("quoted post");
+    assert_matches!(unsigned.quote(), Err(DecodeError::Post("author")));
 }
 
 #[test]

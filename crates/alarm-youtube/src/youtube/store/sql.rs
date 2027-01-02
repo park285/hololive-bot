@@ -6,7 +6,7 @@ use hololive_db::postgres::{Statement, Template};
 pub(super) const ROOM_PAUSE: Statement =
     Statement::asset(include_str!("../queries/handoff_room_pause.sql"));
 
-pub(super) const ERROR_CHARS: usize = 500;
+const ERROR_CHARS: usize = 500;
 
 pub(super) fn compose(
     template: &'static str,

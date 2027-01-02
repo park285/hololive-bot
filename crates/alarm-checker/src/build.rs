@@ -7,11 +7,12 @@ use hololive_shared::privacylog::identifier_token;
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
+use super::Error;
 use super::dedup::{ScheduleChange, Subject};
 use super::policy::{Window, minutes_until};
 use super::scan::{Context, Shared, Work};
+use super::stream::{channel_of, ensure_scheduled, is_upcoming};
 use super::tier::LIVE_CATCHUP_WINDOW;
-use super::{Error, channel_of, ensure_scheduled, is_upcoming};
 
 #[cfg(test)]
 mod tests;

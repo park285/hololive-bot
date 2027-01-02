@@ -15,7 +15,7 @@ pub(super) struct Quality {
     pub(super) continuity: Continuity,
 }
 
-pub(super) fn envelope_spec<'a>(
+fn envelope_spec<'a>(
     input: &'a RunInput,
     kind: Kind,
     quality: &Quality,

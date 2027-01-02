@@ -5,7 +5,7 @@ use super::{
     evaluate_failure, evaluate_revive,
 };
 use crate::youtube::DeliveryStatus::{self, Failed, Pending, Quarantined, Sending, Sent};
-use crate::youtube::store::Delivery;
+use crate::youtube::delivery::Delivery;
 
 const BACKOFF: Duration = Duration::from_secs(30);
 

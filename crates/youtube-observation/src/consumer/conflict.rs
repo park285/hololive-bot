@@ -3,7 +3,7 @@ use hololive_db::postgres::{Querier, Statement};
 use super::super::error::Error;
 use super::super::observation::Observation;
 
-pub(super) const PERSIST_CONFLICT: Statement =
+const PERSIST_CONFLICT: Statement =
     Statement::asset(include_str!("../queries/persist_reconcile_conflict.sql"));
 
 pub(super) const KEEP_EXISTING: &str = "KEEP_EXISTING";

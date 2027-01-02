@@ -20,6 +20,7 @@ use crate::xtimeline::client::{Budget, ClientError, Fetched, Timeline};
 use crate::xtimeline::wire::Page;
 
 mod functions;
+mod hold;
 
 const COLLECTOR_ROLE: &str = "hololive_collector_c";
 const OTHER_SLOT_ROLE: &str = "hololive_collector_d";

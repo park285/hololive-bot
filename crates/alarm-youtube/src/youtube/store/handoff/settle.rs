@@ -591,7 +591,7 @@ fn reissued_from(state: &RequestState, claim: &HandoffClaim) -> bool {
         && state.settled_claim_xid.as_deref() == Some(claim.claim_xid.as_str())
 }
 
-pub(super) fn miss_outcome(error: &StoreError) -> ApplyOutcome {
+fn miss_outcome(error: &StoreError) -> ApplyOutcome {
     match error {
         StoreError::Fence(miss) if miss.only_missing() => ApplyOutcome::Missing,
         StoreError::Fence(_) => ApplyOutcome::Conflict,

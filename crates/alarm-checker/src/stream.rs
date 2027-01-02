@@ -6,7 +6,7 @@ use super::dedup;
 
 pub const UPCOMING: &str = "upcoming";
 
-pub const PAST: &str = "past";
+const PAST: &str = "past";
 
 pub fn is_upcoming(stream: &Stream) -> bool {
     stream.status == UPCOMING

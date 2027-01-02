@@ -4,6 +4,7 @@ use hololive_db::postgres::{
 use hololive_shared::rfc3339::Timestamp;
 use time::OffsetDateTime;
 
+use super::error::{contended, db};
 use super::model::{
     GroupItem, quarantine_ids, replay_block, stored, validate_replay, validate_settlement,
 };
@@ -14,7 +15,7 @@ use super::sql::{
 use super::{
     Action, ActionPage, Delivery, DeliveryId, Detail, Error, FAILURE_BREAKDOWN_LIMIT,
     FailureBreakdown, FailureCount, Filter, MAX_REPLAY_SIZE, PAGE_SIZE, Page, Replay, Replayed,
-    Repository, Revision, Settle, SettleAction, Status, StatusCount, Summary, contended, db,
+    Repository, Revision, Settle, SettleAction, Status, StatusCount, Summary,
 };
 
 fn get<'a, T: FromSql<'a>>(row: &'a Row, index: usize, action: &'static str) -> Result<T, Error> {

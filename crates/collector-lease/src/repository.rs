@@ -19,7 +19,7 @@ use super::{
     release::{ReleaseReason, release_jitter},
 };
 
-pub const MAX_OWNER_BYTES: usize = 128;
+const MAX_OWNER_BYTES: usize = 128;
 
 const LOCK_PROJECTION_GUARD: Statement =
     Statement::asset(include_str!("queries/lock_projection_guard_share.sql"));

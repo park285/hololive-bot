@@ -2,9 +2,11 @@ use std::time::Instant;
 
 use hololive_db::postgres::Statement;
 
+use super::Repository;
 use super::error::Error;
+use super::repository::{begin, finish};
+use super::rows::column;
 use super::types::{ReplayEpoch, ReplayEpochActivation, ReplayEpochInput, validate_text};
-use super::{Repository, begin, column, finish};
 
 const ACTIVATE: Statement = Statement::asset(include_str!("queries/activate_replay_epoch_tx.sql"));
 const ACTION: &str = "activate source observation replay epoch";
