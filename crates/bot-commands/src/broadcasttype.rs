@@ -6,9 +6,9 @@ mod rules;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use classify::classify_video_with_min_confidence;
 pub use classify::{
-    Decision, MIN_DECISION_CONFIDENCE, Signals, VideoInput, classify_video, normalize_topic_id,
-    topic_matches,
+    Decision, Signals, VideoInput, classify_video, normalize_topic_id, topic_matches,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, strum::IntoStaticStr)]

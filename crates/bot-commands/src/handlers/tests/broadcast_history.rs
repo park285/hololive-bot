@@ -494,3 +494,135 @@ async fn broadcast_history_handler_covers_group_graduated_and_archive_unavailabl
         formatter.resolve_error(ErrorKey::GraduatedMemberBlocked)
     );
 }
+
+#[derive(Clone, Copy)]
+struct DecisionSeed {
+    stored_title: &'static str,
+    outcome: &'static str,
+    broadcast_type: Option<&'static str>,
+    confidence: Option<f64>,
+}
+
+const fn decided_seed(title: &'static str, confidence: f64) -> DecisionSeed {
+    DecisionSeed {
+        stored_title: title,
+        outcome: "decided",
+        broadcast_type: Some("membership"),
+        confidence: Some(confidence),
+    }
+}
+
+async fn seed_decision_boundary_sessions(pool: &Pool) {
+    let lease = pool.acquire().await.expect("lease");
+    let now = test_now();
+    let cases = [
+        (
+            "dec00000299",
+            "Plain 0.299",
+            Some(decided_seed("Plain 0.299", 0.299)),
+        ),
+        (
+            "dec00000300",
+            "Plain 0.300",
+            Some(decided_seed("Plain 0.300", 0.300)),
+        ),
+        (
+            "dec00000301",
+            "Plain 0.301",
+            Some(decided_seed("Plain 0.301", 0.301)),
+        ),
+        (
+            "dec00000400",
+            "Plain 0.400",
+            Some(decided_seed("Plain 0.400", 0.400)),
+        ),
+        (
+            "dec00000500",
+            "Plain 0.500",
+            Some(decided_seed("Plain 0.500", 0.500)),
+        ),
+        ("dec0000none", "Plain Missing", None),
+        (
+            "dec0000blkd",
+            "Plain Blocked",
+            Some(DecisionSeed {
+                stored_title: "Plain Blocked",
+                outcome: "blocked",
+                broadcast_type: None,
+                confidence: None,
+            }),
+        ),
+        (
+            "dec0000titl",
+            "Plain Current",
+            Some(decided_seed("Plain Stale", 0.95)),
+        ),
+    ];
+    for (idx, (id, title, decision)) in cases.into_iter().enumerate() {
+        let ended = now - Duration::minutes(i64::try_from(idx + 1).expect("idx"));
+        let session_stmt = Statement::asset(
+            "INSERT INTO youtube_live_sessions(video_id, channel_id, status, title, topic_id, ended_at, last_seen_at, lifecycle_origin) VALUES ($1, 'UC-dec', 'ENDED', $2, '', $3, $3, 'observed')",
+        );
+        lease
+            .execute(&session_stmt, &[&id, &title, &ended])
+            .await
+            .expect("insert session");
+        if let Some(spec) = decision {
+            let decision_stmt = Statement::asset(
+                "INSERT INTO youtube_broadcast_type_decisions(video_id, title, outcome, broadcast_type, confidence, model) VALUES ($1, $2, $3, $4, $5, 'gemini-decision-2')",
+            );
+            lease
+                .execute(
+                    &decision_stmt,
+                    &[
+                        &id,
+                        &spec.stored_title,
+                        &spec.outcome,
+                        &spec.broadcast_type,
+                        &spec.confidence,
+                    ],
+                )
+                .await
+                .expect("insert decision");
+        }
+    }
+}
+
+#[tokio::test]
+async fn pg_broadcast_history_store_enforces_shared_decision_confidence_and_title_match() {
+    let db = TestDatabase::new().await;
+    let pool = db.open_role_pool("hololive_runtime").await;
+    seed_decision_boundary_sessions(&pool).await;
+
+    let default_store = PgBroadcastHistoryStore::new(pool.clone());
+    for (id, expected) in [
+        ("dec00000299", Type::Unknown),
+        ("dec00000300", Type::Membership),
+        ("dec00000301", Type::Membership),
+        ("dec00000400", Type::Membership),
+        ("dec00000500", Type::Membership),
+        ("dec0000none", Type::Unknown),
+        ("dec0000blkd", Type::Unknown),
+        ("dec0000titl", Type::Unknown),
+    ] {
+        let got = default_store
+            .get_ended_broadcast(id)
+            .await
+            .expect("query")
+            .expect("row");
+        assert_eq!(got.broadcast_type, expected, "default {id}");
+    }
+
+    let stricter_store = PgBroadcastHistoryStore::new(pool).with_min_decision_confidence(0.5);
+    for (id, expected) in [
+        ("dec00000400", Type::Unknown),
+        ("dec00000500", Type::Membership),
+    ] {
+        let got = stricter_store
+            .get_ended_broadcast(id)
+            .await
+            .expect("query")
+            .expect("row");
+        assert_eq!(got.broadcast_type, expected, "stricter {id}");
+    }
+}

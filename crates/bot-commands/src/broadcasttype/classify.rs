@@ -1,7 +1,7 @@
+use hololive_api_shared::broadcasttype::MIN_DECISION_CONFIDENCE;
+
 use super::Type;
 use super::rules::{Rules, TitleRule, normalize_text, normalize_topic};
-
-pub const MIN_DECISION_CONFIDENCE: f64 = 0.3;
 
 const TITLE_TAG_DELIMS: [(&str, &str); 4] = [("【", "】"), ("〖", "〗"), ("≪", "≫"), ("◤", "◢")];
 
@@ -66,6 +66,14 @@ pub fn topic_matches(topic_id: &str, wanted: &str) -> bool {
 }
 
 pub fn classify_video(video: VideoInput<'_>, signals: Signals) -> Type {
+    classify_video_with_min_confidence(video, signals, MIN_DECISION_CONFIDENCE)
+}
+
+pub fn classify_video_with_min_confidence(
+    video: VideoInput<'_>,
+    signals: Signals,
+    min_decision_confidence: f64,
+) -> Type {
     let kind = classify_text(video.topic_id, video.title);
     if let Some(review) = Rules::embedded().reviewed_videos.get(video.video_id)
         && review.channel_id == video.channel_id
@@ -81,7 +89,7 @@ pub fn classify_video(video: VideoInput<'_>, signals: Signals) -> Type {
     }
     signals
         .decision
-        .filter(|decision| decision.confidence >= MIN_DECISION_CONFIDENCE)
+        .filter(|decision| decision.confidence >= min_decision_confidence)
         .map_or(Type::Unknown, |decision| decision.kind)
 }
 

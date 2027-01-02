@@ -1,11 +1,14 @@
 use std::collections::{BTreeMap, HashSet};
 
+use hololive_api_shared::broadcasttype::MIN_DECISION_CONFIDENCE;
 use hololive_shared::rfc3339::Timestamp;
 use serde::Deserialize;
 
 use super::classify::classify_text;
 use super::rules::{RULES_JSON, RawGameTagRules, RawTitleRule, Rules};
-use super::{Decision, MIN_DECISION_CONFIDENCE, Signals, Type, VideoInput, classify_video};
+use super::{
+    Decision, Signals, Type, VideoInput, classify_video, classify_video_with_min_confidence,
+};
 use crate::thumbnails::is_valid_youtube_video_id;
 
 const CORPUS_JSON: &str = include_str!("corpus.json");
@@ -297,6 +300,39 @@ fn classifies_video_with_review_and_signal_precedence() {
             case.title,
         );
     }
+}
+
+#[test]
+fn classifies_video_decision_confidence_boundaries_and_custom_threshold() {
+    let input = VideoInput {
+        video_id: "00000000000",
+        channel_id: "",
+        topic_id: "",
+        title: REVIEWED_TALK_TITLE,
+    };
+    let decided = |confidence| Signals {
+        player_members_only: false,
+        decision: Some(Decision {
+            kind: Type::Talk,
+            confidence,
+        }),
+    };
+    for (signals, expected) in [
+        (Signals::default(), Type::Unknown),
+        (decided(0.299), Type::Unknown),
+        (decided(0.300), Type::Talk),
+        (decided(0.301), Type::Talk),
+    ] {
+        assert_eq!(classify_video(input, signals), expected, "{signals:?}");
+    }
+    assert_eq!(
+        classify_video_with_min_confidence(input, decided(0.400), 0.5),
+        Type::Unknown
+    );
+    assert_eq!(
+        classify_video_with_min_confidence(input, decided(0.500), 0.5),
+        Type::Talk
+    );
 }
 
 #[derive(Deserialize)]
